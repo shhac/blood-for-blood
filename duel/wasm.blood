@@ -29,7 +29,8 @@ pub fn duel_frame(mut w: duel.World) {
     if w.phase == duel.FINISHED { w.settle() } else { w.frame() }
 }
 
-/// Heart fields by number: x, y, vx, vy, charge, held, active, aim x, aim y, clash wait.
+/// Heart fields by number: x, y, vx, vy, charge, held, active, aim x, aim y, clash wait, then
+/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups.
 @export("duel_heart")
 pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
     let p: u64 = side.to_u64()
@@ -44,11 +45,16 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
         6 => h.active.to_f32()
         7 => w.inputs[p].aim_x
         8 => w.inputs[p].aim_y
-        _ => h.clash_wait
+        9 => h.clash_wait
+        10 => h.dealt.to_f32()
+        11 => h.fed.to_f32()
+        12 => h.strikes.to_f32()
+        _ => h.spoiled.to_f32()
     }
 }
 
-/// Match fields by number: time left, phase, winner, then running totals for effects and sound.
+/// Match fields by number: time left, phase, winner, running totals for effects and sound,
+/// then the forecast for your shot: quality, depth, drops knocked loose, cost.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -61,7 +67,11 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         6 => w.absorbed.to_f32()
         7 => w.clashes.to_f32()
         8 => w.clash_x
-        _ => w.clash_y
+        9 => w.clash_y
+        10 => w.aim.quality.to_f32()
+        11 => w.aim.depth
+        12 => w.aim.knock
+        _ => w.aim.cost
     }
 }
 

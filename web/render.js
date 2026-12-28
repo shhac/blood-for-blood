@@ -8,7 +8,7 @@ layout(location=0) in vec2 corner;
 layout(location=1) in float px; layout(location=2) in float py;
 layout(location=3) in float vx; layout(location=4) in float vy;
 layout(location=5) in float flight; layout(location=6) in float owner;
-uniform float back;
+uniform float back, mist;
 out vec2 uv; flat out vec4 kind;
 void main() {
   vec2 v = vec2(vx, vy);
@@ -17,11 +17,20 @@ void main() {
   // Drops in the air stretch along their path, like a real spurt.
   float stretch = flying ? 1.0 + min(speed / 210.0, 1.3) : 1.0 + min(speed / 900.0, 0.25);
   float size = flying ? 6.2 : 7.4;
+  float shade = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
+  vec2 lag = vec2(0.0);
+  if (mist > 0.0) {
+    // A second pass trails fine droplets behind anything in the air.
+    if (!flying) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    size = 3.0 + 1.6 * shade;
+    stretch = 1.0;
+    lag = v * (0.022 + 0.03 * shade) + vec2(-v.y, v.x) * (shade - 0.5) * 0.035;
+  }
   vec2 along = speed > 1.0 ? v / speed : vec2(1.0, 0.0);
   vec2 off = along * corner.x * size * stretch + vec2(-along.y, along.x) * corner.y * size / sqrt(stretch);
-  vec2 p = vec2(px, py) - v * back + off;
+  vec2 p = vec2(px, py) - v * back - lag + off;
   uv = corner;
-  kind = vec4(owner == 1.0, owner == 2.0, owner == 0.0 || owner > 2.0, flying);
+  kind = vec4(owner == 1.0, owner == 2.0, owner == 0.0 || owner > 2.0, shade);
   gl_Position = vec4(p / vec2(${WIDTH}.0, ${HEIGHT}.0) * 2.0 - 1.0, 0.0, 1.0);
 }`;
 const SPLAT_FS = `#version 300 es
@@ -47,14 +56,57 @@ void main() {
   color = vec4(smoothstep(0.55, 1.6, f.rgb) * 0.42, 1.0);
 }`;
 
+const NOISE = `float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float cloud(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+`;
+
+// The basin's own pattern never changes, so it's drawn once into a texture: how far stains creep
+// (red, green), how evenly they dry (blue) and the distance to the nearest crack (alpha).
+const WARE_FS = `#version 300 es
+precision highp float;
+uniform vec2 size;
+out vec4 color;
+${NOISE}// Three layers of cloud, each turned so the grid underneath never shows.
+float mottle(vec2 p) {
+  const mat2 turn = mat2(1.6, 1.2, -1.2, 1.6);
+  p = turn * p;
+  float a = cloud(p);
+  p = turn * p + 7.3;
+  a += 0.5 * cloud(p);
+  p = turn * p + 3.1;
+  return (a + 0.25 * cloud(p)) / 1.75;
+}
+float line(vec2 p, vec2 a, vec2 b) {
+  vec2 q = p - a, d = b - a;
+  return length(q - d * clamp(dot(q, d) / dot(d, d), 0.0, 1.0));
+}
+
+// Two old cracks in the basin, mended with gold.
+float crack(vec2 w) {
+  w += vec2(cloud(w * 0.35) - 0.5, cloud(w * 0.35 + 9.0) - 0.5) * 3.0;
+  float a = min(min(line(w, vec2(252, 0), vec2(243, 21)), line(w, vec2(243, 21), vec2(256, 40))), min(line(w, vec2(256, 40), vec2(249, 58)), line(w, vec2(243, 21), vec2(228, 30))));
+  float b = min(min(line(w, vec2(61, 180), vec2(70, 158)), line(w, vec2(70, 158), vec2(60, 143))), line(w, vec2(70, 158), vec2(87, 149)));
+  return min(a, b);
+}
+
+void main() {
+  vec2 w = gl_FragCoord.xy / size * vec2(${WIDTH}.0, ${HEIGHT}.0);
+  color = vec4(mottle(w * 0.15), mottle(w * 0.15 + 31.0), mottle(w * 0.045 + 5.0), min(crack(w) / 6.0, 1.0));
+}`;
+
 const LOOK_FS = `#version 300 es
 precision highp float;
-uniform sampler2D field, stain;
-uniform vec2 origin; uniform mat2 toWorld; uniform vec2 light; uniform float gain, px, flash;
+uniform sampler2D field, stain, ware;
+uniform vec2 origin; uniform mat2 toWorld; uniform vec2 light; uniform float gain, px, flash, time;
 uniform vec4 hearts[2]; // x, y, seconds since the last beat, strength
 out vec4 color;
 const vec2 BASIN = vec2(${WIDTH}.0, ${HEIGHT}.0);
 const float EDGE = 0.62;
+const vec3 GOLD = vec3(0.83, 0.60, 0.25);
 
 vec4 F(vec2 w) { return texture(field, clamp(w / BASIN, 0.0, 1.0)) / gain; }
 float total(vec2 w) { vec4 f = F(w); return f.r + f.g + f.b; }
@@ -63,8 +115,10 @@ float wall(vec2 w) {
   vec2 q = abs(w - BASIN * 0.5) - (BASIN * 0.5 - 46.0);
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 46.0;
 }
-float noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-float box(vec2 p, vec2 b, float soft) {
+vec2 wallSlope(vec2 w) {
+  return vec2(wall(w + vec2(0.5, 0.0)) - wall(w - vec2(0.5, 0.0)), wall(w + vec2(0.0, 0.5)) - wall(w - vec2(0.0, 0.5)));
+}
+${NOISE}float box(vec2 p, vec2 b, float soft) {
   vec2 d = abs(p) - b;
   return (1.0 - smoothstep(-soft, soft, d.x)) * (1.0 - smoothstep(-soft, soft, d.y));
 }
@@ -76,26 +130,94 @@ vec2 ripple(vec2 w, vec4 h) {
   return q / r * cos(front * 0.62) * exp(-front * front * 0.012) * exp(-h.z * 2.6) * h.w;
 }
 
+// The room, as seen in a wet surface: a tall window to the upper left, a dim lamp opposite.
+vec3 room(vec3 r) {
+  float along = dot(r.xy, light), over = dot(r.xy, vec2(-light.y, light.x));
+  float pane = box(vec2(along - 0.58, abs(over) - 0.17), vec2(0.17, 0.135), 0.03);
+  float glow = exp(-dot(vec2(along - 0.55, over) * 1.7, vec2(along - 0.55, over) * 1.7));
+  float lamp = exp(-dot(vec2(along + 0.72, over - 0.25) * 4.0, vec2(along + 0.72, over - 0.25) * 4.0));
+  return vec3(1.0, 0.97, 0.93) * (pane * 0.85 + glow * 0.16) + vec3(1.0, 0.62, 0.36) * lamp * 0.30;
+}
+
 vec3 porcelain(vec2 w, float d) {
   vec2 c = (w - BASIN * 0.5) / BASIN;
-  vec3 base = mix(vec3(0.90, 0.865, 0.81), vec3(0.965, 0.945, 0.91), 0.5 - dot(c, light) * 0.9);
+  vec3 base = mix(vec3(0.885, 0.85, 0.80), vec3(0.965, 0.945, 0.91), 0.5 - dot(c, light) * 0.9);
   // The wall throws a shadow on the lit side and catches light on the other.
-  vec2 slope = vec2(wall(w + vec2(0.5, 0.0)) - wall(w - vec2(0.5, 0.0)), wall(w + vec2(0.0, 0.5)) - wall(w - vec2(0.0, 0.5)));
   float curve = smoothstep(-26.0, 0.0, d);
-  base *= 1.0 + curve * curve * dot(slope, light) * -0.42;
+  base *= 1.0 + curve * curve * dot(wallSlope(w), light) * -0.42;
   base *= 1.0 - 0.10 * curve;
   // Pressed rings around the centre.
   float r = length(w - BASIN * 0.5);
   for (int i = 0; i < 2; i++) {
     float ring = r - (i == 0 ? 30.0 : 33.5);
-    float side = dot(normalize(w - BASIN * 0.5 + 0.001), light);
-    base *= 1.0 - 0.10 * side * ring * exp(-ring * ring * 1.6);
+    base *= 1.0 - 0.10 * dot(normalize(w - BASIN * 0.5 + 0.001), light) * ring * exp(-ring * ring * 1.6);
   }
-  vec3 s = texture(stain, clamp(w / BASIN, 0.0, 1.0)).rgb;
-  base = mix(base, base * vec3(0.86, 0.40, 0.38), s.r);
-  base = mix(base, base * vec3(0.52, 0.49, 0.53), s.g);
-  base = mix(base, base * vec3(0.90, 0.68, 0.65), s.b * 0.8);
+  vec4 glaze = texture(ware, w / BASIN);
+  float k = glaze.a * 6.0;
+  float seam = 1.0 - smoothstep(0.45, 0.45 + max(px, 0.25), k);
+  base *= 1.0 - 0.16 * exp(-k * 1.3);
+  base = mix(base, GOLD * (0.72 + 0.75 * (seam > 0.0 ? cloud(w * 1.4) : 0.0)), seam);
+  // Old blood dries darker at its edge, and fresh smears stay wet enough to shine.
+  // Its edge wanders a little, as liquid does when it creeps over a glaze.
+  vec2 uv = clamp((w + (glaze.rg - 0.5) * 3.4) / BASIN, 0.0, 1.0);
+  vec3 s = texture(stain, uv).rgb;
+  vec2 e = vec2(0.9) / BASIN;
+  vec3 gx = texture(stain, uv + vec2(e.x, 0)).rgb - texture(stain, uv - vec2(e.x, 0)).rgb;
+  vec3 gy = texture(stain, uv + vec2(0, e.y)).rgb - texture(stain, uv - vec2(0, e.y)).rgb;
+  vec3 ring = clamp(sqrt(gx * gx + gy * gy) * 1.4, 0.0, 0.35) * smoothstep(0.02, 0.12, s);
+  s *= 0.74 + 0.52 * glaze.b;
+  base = mix(base, base * vec3(0.80, 0.27, 0.25), clamp(s.r + ring.r, 0.0, 1.0));
+  base = mix(base, base * vec3(0.42, 0.38, 0.46), clamp(s.g + ring.g, 0.0, 1.0));
+  base = mix(base, base * vec3(0.88, 0.60, 0.57), clamp(s.b * 0.8 + ring.b * 0.7, 0.0, 1.0));
+  float wet = smoothstep(0.30, 0.42, max(s.r, s.g));
+  base += wet * 0.05 * smoothstep(0.50, 0.70, glaze.b);
   return base;
+}
+
+vec3 liquid(vec2 w, vec4 f, float t) {
+  const float e = 1.1;
+  float right = total(w + vec2(e, 0.0)), left = total(w - vec2(e, 0.0)), down = total(w + vec2(0.0, e)), up = total(w - vec2(0.0, e));
+  vec2 lip = vec2(bulge(right) - bulge(left), bulge(down) - bulge(up));
+  // Wider taps make a pool swell towards its middle, and the drops underneath ruffle the top.
+  vec2 swell = vec2(bulge(total(w + vec2(8.0, 0.0))) - bulge(total(w - vec2(8.0, 0.0))), bulge(total(w + vec2(0.0, 8.0))) - bulge(total(w - vec2(0.0, 8.0))));
+  vec2 ruffle = vec2(right - left, down - up);
+  float deep = bulge(t);
+  vec3 share = pow(f.rgb / max(t, 0.001), vec3(5.0));
+  share /= share.r + share.g + share.b + 1e-5;
+  // Every drop has its own shade, so the pools show streaks that fold and stretch as they flow.
+  float streak = clamp((f.a / max(t, 0.001) - 0.5) * 3.4, -1.0, 1.0);
+  vec2 tilt = -lip * 1.7 - swell * 0.42 - ruffle * 0.18 * deep;
+  tilt += (ripple(w, hearts[0]) * share.r + ripple(w, hearts[1]) * share.g) * deep;
+  vec3 n = normalize(vec3(tilt, 1.0));
+
+  vec3 crimson = mix(vec3(0.88, 0.075, 0.09), vec3(0.50, 0.004, 0.028), deep);
+  crimson *= 1.0 + streak * 0.33 * deep;
+  crimson.r += max(streak, 0.0) * 0.09 * deep;
+  vec3 ink = mix(vec3(0.20, 0.16, 0.25), vec3(0.030, 0.022, 0.046), smoothstep(0.0, 0.75, deep));
+  // The rival's blood has an oily film that turns violet and teal with the angle and the flow.
+  float film = n.x * 1.9 - n.y * 1.3 + streak * 1.15 + time * 0.05;
+  vec3 oil = 0.5 + 0.5 * cos(6.2832 * (film + vec3(0.02, 0.36, 0.72)));
+  oil = mix(vec3(0.42, 0.30, 0.78), oil * vec3(0.62, 0.62, 0.95), 0.55);
+  ink += oil * (0.022 + 0.24 * pow(1.0 - n.z, 0.9) + 0.040 * max(streak, 0.0)) * smoothstep(0.1, 0.8, deep);
+  vec3 loose = mix(vec3(0.90, 0.55, 0.50), vec3(0.64, 0.23, 0.23), deep) * (1.0 + streak * 0.16);
+  vec3 body = crimson * share.r + ink * share.g + loose * share.b;
+
+  // Where two sides press together, the front line goes dark.
+  float a = max(f.r, max(f.g, f.b));
+  float second = t - a - min(f.r, min(f.g, f.b));
+  body *= 1.0 - 0.6 * smoothstep(0.5, 1.0, second / max(a, 0.001));
+
+  vec3 l = normalize(vec3(light, 0.85));
+  body *= 0.48 + 0.72 * max(dot(n, l), 0.0);
+  // Light passes through thin edges on the far side and glows.
+  float through = (1.0 - deep) * smoothstep(0.0, 0.8, dot(n.xy, -light));
+  body += (vec3(0.75, 0.09, 0.06) * share.r + vec3(0.16, 0.09, 0.30) * share.g + vec3(0.50, 0.22, 0.18) * share.b) * through * 0.75;
+  vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+  float fresnel = 0.55 + 0.45 * pow(1.0 - n.z, 1.5);
+  body += room(r) * fresnel;
+  body += vec3(0.42, 0.36, 0.46) * smoothstep(0.02, 0.75, dot(r.xy, light)) * (0.06 + 0.26 * share.g);
+  body += pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 160.0) * 0.35;
+  return body;
 }
 
 void main() {
@@ -103,61 +225,44 @@ void main() {
   float d = wall(w);
   vec3 c;
   if (d > 0.0) {
-    // A thick glazed rim, then the dark table under it.
+    // A thick glazed rim with a gilded line, then the dark stone table under it.
     float rim = 7.0;
-    vec2 slope = vec2(wall(w + vec2(0.5, 0.0)) - wall(w - vec2(0.5, 0.0)), wall(w + vec2(0.0, 0.5)) - wall(w - vec2(0.0, 0.5)));
+    vec2 slope = wallSlope(w);
     float t = d / rim * 2.0 - 1.0;
     vec3 n = normalize(vec3(slope * t * 1.1, 1.0));
     vec3 l = normalize(vec3(light, 0.9));
-    vec3 glaze = vec3(0.93, 0.90, 0.85) * (0.52 + 0.5 * max(dot(n, l), 0.0));
-    glaze += pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 70.0) * 0.5;
-    vec3 table = vec3(0.074, 0.039, 0.043) * (1.0 + 0.7 * exp(-d * 0.02));
-    table *= 1.0 - 0.75 * exp(-max(wall(w + light * 7.0) - rim, 0.0) * 0.11);
+    float lit = 0.52 + 0.5 * max(dot(n, l), 0.0);
+    float shine = pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 70.0);
+    vec3 glaze = vec3(0.93, 0.90, 0.85) * lit;
+    // The glaze picks up the colour of blood lying against it.
+    vec4 near = F(w - slope * (d + 5.0));
+    float sum = near.r + near.g + near.b;
+    vec3 tint = (near.r * vec3(0.72, 0.05, 0.06) + near.g * vec3(0.10, 0.07, 0.16) + near.b * vec3(0.78, 0.42, 0.40)) / max(sum, 0.001);
+    glaze = mix(glaze, tint * lit * 1.3, smoothstep(0.6, 2.2, sum) * 0.42 * (1.0 - smoothstep(0.0, 4.5, d)));
+    float gilt = smoothstep(4.55 - px, 4.55 + px, d) * (1.0 - smoothstep(5.75 - px, 5.75 + px, d));
+    glaze = mix(glaze, GOLD * (0.42 + 1.0 * lit * lit) * (0.88 + 0.24 * cloud(w * 0.8)), gilt);
+    glaze += shine * mix(0.5, 0.9, gilt) * mix(vec3(1.0), vec3(1.0, 0.86, 0.55), gilt);
+    float vein = abs(cloud(w * 0.018 + cloud(w * 0.05) * 1.3) - 0.5);
+    vec3 table = mix(vec3(0.070, 0.036, 0.041), vec3(0.115, 0.050, 0.056), cloud(w * 0.03 + 4.0));
+    table += vec3(0.10, 0.045, 0.045) * exp(-vein * 70.0) * 0.55;
+    table *= 1.0 + 0.7 * exp(-d * 0.02);
+    table *= 1.0 - 0.80 * exp(-max(wall(w + light * 7.0) - rim, 0.0) * 0.11);
     c = mix(glaze, table, smoothstep(rim - px, rim + px, d));
   } else {
     c = porcelain(w, d);
     vec4 f = F(w);
     float t = f.r + f.g + f.b;
-    // Blood sits above the glaze, so it casts a soft shadow.
-    c *= 1.0 - 0.34 * smoothstep(0.35, 1.5, total(w + light * 2.4)) * (1.0 - smoothstep(EDGE, EDGE + 0.2, t));
+    // Blood sits above the glaze: a soft shadow, with a little red light leaking through it.
+    vec4 over = F(w + light * 2.6);
+    float shade = smoothstep(0.35, 1.5, over.r + over.g + over.b);
+    vec3 leak = mix(vec3(0.60, 0.50, 0.50), vec3(0.78, 0.46, 0.44), over.r / max(over.r + over.g + over.b, 0.001));
+    c *= mix(vec3(1.0), leak, shade * 0.75);
     float cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
-    if (cover > 0.0) {
-      const float e = 1.1;
-      float hx = bulge(total(w + vec2(e, 0.0))) - bulge(total(w - vec2(e, 0.0)));
-      float hy = bulge(total(w + vec2(0.0, e))) - bulge(total(w - vec2(0.0, e)));
-      // Wider taps make a pool swell towards its middle, and the drops underneath ruffle the top.
-      vec2 swell = vec2(bulge(total(w + vec2(8.0, 0.0))) - bulge(total(w - vec2(8.0, 0.0))), bulge(total(w + vec2(0.0, 8.0))) - bulge(total(w - vec2(0.0, 8.0))));
-      vec2 ruffle = vec2(total(w + vec2(e, 0.0)) - total(w - vec2(e, 0.0)), total(w + vec2(0.0, e)) - total(w - vec2(0.0, e)));
-      float deep = bulge(t);
-      vec3 share = pow(f.rgb / max(t, 0.001), vec3(5.0));
-      share /= share.r + share.g + share.b + 1e-5;
-      vec2 tilt = -vec2(hx, hy) * 1.7 - swell * 0.42 - ruffle * 0.16 * deep + (ripple(w, hearts[0]) * share.r + ripple(w, hearts[1]) * share.g) * deep;
-      vec3 n = normalize(vec3(tilt, 1.0));
-      vec3 crimson = mix(vec3(0.86, 0.07, 0.10), vec3(0.56, 0.005, 0.035), deep);
-      vec3 ink = mix(vec3(0.20, 0.17, 0.24), vec3(0.028, 0.022, 0.040), smoothstep(0.0, 0.75, deep));
-      vec3 loose = mix(vec3(0.88, 0.55, 0.50), vec3(0.66, 0.27, 0.26), deep);
-      vec3 body = crimson * share.r + ink * share.g + loose * share.b;
-      // Where two sides press together, the front line goes dark.
-      float a = max(f.r, max(f.g, f.b));
-      float second = t - a - min(f.r, min(f.g, f.b));
-      body *= 1.0 - 0.55 * smoothstep(0.55, 1.0, second / max(a, 0.001));
-      vec3 l = normalize(vec3(light, 0.85));
-      body *= 0.50 + 0.70 * max(dot(n, l), 0.0);
-      vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
-      float along = dot(r.xy, light), over = dot(r.xy, vec2(-light.y, light.x));
-      // A window reflected in the surface: two panes with a bar between.
-      float pane = box(vec2(along - 0.60, abs(over) - 0.17), vec2(0.15, 0.13), 0.035);
-      float gloss = pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 120.0);
-      float rimLight = pow(1.0 - n.z, 2.0) * max(-along, 0.0);
-      // A broad, dim sky glow shows the shape of the big pools, most of all the black one.
-      body += vec3(0.42, 0.36, 0.44) * smoothstep(0.02, 0.75, along) * (0.10 + 0.34 * share.g);
-      body += vec3(1.0, 0.96, 0.92) * (pane * 0.62 + gloss * 0.30) + vec3(0.55, 0.42, 0.42) * rimLight * 0.6;
-      c = mix(c, body, cover * mix(mix(0.90, 1.0, smoothstep(0.0, 0.3, deep)), 0.80, share.b));
-    }
+    if (cover > 0.0) c = mix(c, liquid(w, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
     c *= 1.0 - 0.32 * smoothstep(-5.0, 0.0, d);
   }
   c = mix(c, vec3(1.0, 0.95, 0.92), flash * (d < 0.0 ? 0.35 : 0.06));
-  c += (noise(gl_FragCoord.xy) - 0.5) / 160.0;
+  c += (hash(gl_FragCoord.xy) - 0.5) / 160.0;
   color = vec4(c, 1.0);
 }`;
 
@@ -196,7 +301,7 @@ export function makeRenderer(canvas) {
     return { tex, fb, w, h, ok: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE };
   };
 
-  let splat, look, mark, field, stain, gain, quad, buffers, vao, plain;
+  let splat, look, mark, field, stain, ware, gain, quad, buffers, vao, plain;
   const setup = () => {
     splat = program(SPLAT_VS, SPLAT_FS);
     look = program(FULL_VS, LOOK_FS);
@@ -227,10 +332,22 @@ export function makeRenderer(canvas) {
       return b;
     });
   };
+  const glazeOnce = () => {
+    const p = program(FULL_VS, WARE_FS);
+    ware = target(gl.RGBA8, gl.UNSIGNED_BYTE, WIDTH * 4, HEIGHT * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ware.fb);
+    gl.viewport(0, 0, ware.w, ware.h);
+    gl.useProgram(p.p);
+    gl.uniform2f(p.u.size, ware.w, ware.h);
+    gl.bindVertexArray(plain);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.deleteProgram(p.p);
+  };
   setup();
+  glazeOnce();
   let lost = false, tick = 0;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
-  canvas.addEventListener('webglcontextrestored', () => { setup(); lost = false; });
+  canvas.addEventListener('webglcontextrestored', () => { setup(); glazeOnce(); lost = false; });
 
   const clean = () => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
@@ -257,7 +374,10 @@ export function makeRenderer(canvas) {
     gl.uniform1f(splat.u.back, back);
     gl.uniform1f(splat.u.gain, gain);
     gl.bindVertexArray(vao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, arrays[0].length);
+    for (const mist of [0, 1]) {
+      gl.uniform1f(splat.u.mist, mist);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, arrays[0].length);
+    }
 
     gl.bindVertexArray(plain);
     gl.activeTexture(gl.TEXTURE0);
@@ -286,9 +406,13 @@ export function makeRenderer(canvas) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, stain.tex);
     gl.uniform1i(look.u.field, 0);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, ware.tex);
     gl.uniform1i(look.u.stain, 1);
+    gl.uniform1i(look.u.ware, 2);
     gl.uniform1f(look.u.gain, gain);
     gl.uniform1f(look.u.flash, flash);
+    gl.uniform1f(look.u.time, (performance.now() / 1000) % 1000);
     gl.uniform4fv(look.u['hearts[0]'], hearts);
     gl.uniform1f(look.u.px, 0.75 / view.scale);
     // gl_FragCoord counts up from the bottom; screen and world both count down from the top.

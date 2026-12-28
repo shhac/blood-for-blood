@@ -24,8 +24,12 @@ Then open <http://localhost:8137>.
 
 ## Rules
 
-- **Firing** spends your blood and kicks you backwards. A longer charge flies further and hits harder.
+- **Firing** spends your blood and kicks you backwards. A longer charge flies further and hits harder, and every shot weakens with distance.
 - **Hits** knock enemy blood loose. Weak shots get absorbed and feed your enemy.
+- **The aim line** shows what your shot will do: a grey cross misses, a pink shield feeds your enemy, and a gold burst or heart is worth firing.
+- **Hitting someone who's charging** spoils their shot.
+- **Firing along the wall** slides you out of a corner.
+- **Falling behind** makes your hits stronger.
 - **Loose blood** is pale and belongs to nobody. Touch it to soak it up.
 - **When hearts touch,** both bleed. The faster one bleeds half as much.
 - **Holding less** makes you smaller and quicker.
@@ -44,9 +48,11 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `duel/world.blood` | Match state and the Basin |
 | `duel/fluid.blood` | The liquid |
 | `duel/rules.blood` | Jets, soaking up, clashes, winning |
-| `duel/rival.blood` | The CPU rival |
+| `duel/forecast.blood` | What the shot you're charging will do |
+| `duel/rival.blood` | The CPU rival, which adjusts to how well you do |
 | `duel/balance.blood` | Simulated matches for tuning |
 | `web/` | The page, renderer, input and sound |
+| `web/art/` | The two hearts, whole and cracked |
 
 ## License
 

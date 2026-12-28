@@ -14,10 +14,12 @@
 <canvas id="liquid" aria-hidden="true"></canvas>
 <canvas id="marks" aria-hidden="true"></canvas>
 
+<div id="danger" aria-hidden="true"></div>
+
 <header id="hud">
-  <div class="score you"><span>You</span><b id="held-you">500</b></div>
+  <div class="score you"><img src="art/heart-you.webp" alt=""><span>You</span><b id="held-you">500</b><svg class="crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg></div>
   <time id="clock">1:30</time>
-  <div class="score rival"><b id="held-rival">500</b><span>Rival</span></div>
+  <div class="score rival"><svg class="crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><b id="held-rival">500</b><span>Rival</span><img src="art/heart-rival.webp" alt=""></div>
   <div id="vial" aria-hidden="true"><i id="vial-you"></i><i id="vial-rival"></i></div>
 </header>
 
@@ -29,18 +31,14 @@
   <p class="pitch">Your blood is your health, your ammo and your score. Hold the most after 90 seconds.</p>
   <button id="start" type="button">Start the duel</button>
   <dl class="keys">
-    <div><dt>Swim</dt><dd>WASD or arrow keys</dd></div>
-    <div><dt>Aim</dt><dd>Mouse</dd></div>
-    <div><dt>Fire</dt><dd>Hold to charge, release</dd></div>
-  </dl>
-  <dl class="keys touch">
-    <div><dt>Swim</dt><dd>Left thumb</dd></div>
-    <div><dt>Aim and charge</dt><dd>Right thumb</dd></div>
-    <div><dt>Fire</dt><dd>Let go</dd></div>
+    <div><dt><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/></svg>Swim</dt><dd class="keyboard">WASD or arrow keys</dd><dd class="thumbs">Left thumb</dd></div>
+    <div><dt><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>Aim</dt><dd class="keyboard">Mouse</dd><dd class="thumbs">Right thumb</dd></div>
+    <div><dt><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></svg>Fire</dt><dd class="keyboard">Hold, then release</dd><dd class="thumbs">Hold, then let go</dd></div>
   </dl>
 </main>
 
 <section id="result" class="panel" aria-live="polite">
+  <img id="trophy" src="art/heart-you.webp" alt="">
   <h2 id="verdict"></h2>
   <p class="pitch" id="tally"></p>
   <button id="again" type="button">Rematch</button>
@@ -51,7 +49,10 @@
   <button id="resume" type="button">Keep fighting</button>
 </section>
 
-<button id="mute" type="button" aria-pressed="false">Sound on</button>
+<nav id="tools">
+  <button id="pause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button id="mute" type="button" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z"/><path class="on" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button>
+</nav>
 <script type="module" src="main.js"></script>
 </body>
 </html>

@@ -9,6 +9,27 @@ const SOAK_SECONDS: f32 = 0.25
 const SPILL_SECONDS: f32 = 0.55
 /// A drop holding this much punch or more knocks an enemy drop loose. Below it, it gets absorbed.
 const ONE_PUNCH: f32 = 1.0
+/// Charge a heart loses for each drop knocked out of it, so a quick jab spoils a big wind-up.
+const RATTLE: f32 = 0.1
+/// How long a spoiled heart has to wait before it can charge again.
+const RATTLED_SECONDS: f32 = 0.8
+/// Punch a jet drop loses for each unit it flies, so close shots hurt and distance protects.
+pub const PUNCH_FADE: f32 = 0.016
+/// Speed a heart picks up for each jet drop that lands in its blood.
+const SHOVE: f32 = 6.0
+/// Extra punch for a heart that is 500 drops behind.
+const UNDERDOG: f32 = 1.6
+/// Extra recoil when firing along a wall: the way out of a corner.
+const WALL_SLIP: f32 = 2.4
+
+/// How many enemy drops each jet drop can knock loose as it leaves the heart.
+/// Whoever is behind hits harder, so a losing round can still turn.
+pub fn World.first_punch(w: World, p: u64, power: f32) -> f32 {
+    let most: u32 = 0
+    for q: u64 in 0..SIDES { if w.hearts[q].active == 1 { most = std.num.max(most, w.hearts[q].held) } }
+    let behind: f32 = std.f32.clamp((most.to_f32() - w.hearts[p].held.to_f32()) / 500.0, 0.0, 1.0)
+    1.6 + 3.2 * power + UNDERDOG * behind * (0.4 + 0.6 * power)
+}
 
 pub fn jet_drops(power: f32) -> u32 { (9.0 + 27.0 * power).to_u32() }
 
@@ -20,6 +41,9 @@ pub fn World.frame(mut w: World) {
     }
     w.substep(SUBSTEP)
     w.substep(SUBSTEP)
+    let aim: Input = w.inputs[0]
+    let power: f32 = w.hearts[0].charge
+    w.aim = if power > 0.0 { w.forecast(0, aim.aim_x, aim.aim_y, power) } else { no_forecast() }
     w.time_left = std.f32.max(w.time_left - SUBSTEP * 2.0, 0.0)
     w.judge()
 }
@@ -83,10 +107,23 @@ priv fn World.fire_drop(mut w: World, p: u64) {
     w.vx[i] = (h.jet_x - h.jet_y * spread) * speed
     w.vy[i] = (h.jet_y + h.jet_x * spread) * speed
     w.flight[i] = 0.5 + 0.4 * h.jet_power
-    w.punch[i] = 1.0 + 3.0 * h.jet_power
-    let kick: f32 = 4.6 * agility(h.held)
+    w.punch[i] = w.first_punch(p, h.jet_power)
+    // Jet drops never soak, so this marks one that hasn't landed yet.
+    w.soak[i] = 1.0
+    let (ix, iy) = inside_basin(h.x, h.y, HEART_RADIUS + 9.0)
+    let wall: f32 = length(ix - h.x, iy - h.y)
+    let along: bool = wall > 0.5 && ((ix - h.x) * h.jet_x + (iy - h.y) * h.jet_y).abs() < wall * 0.5
+    let kick: f32 = 4.6 * agility(h.held) * (if along { WALL_SLIP } else { 1.0 })
     w.hearts[p].vx -= h.jet_x * kick
     w.hearts[p].vy -= h.jet_y * kick
+    if along {
+        // Slipping along a wall carries the whole pool, or its blood would be left for the attacker.
+        for j: u64 in 0..DROPS {
+            if w.owner[j].to_u64() != p + 1 || w.flight[j] > 0.0 { continue }
+            w.vx[j] -= h.jet_x * kick * 0.9
+            w.vy[j] -= h.jet_y * kick * 0.9
+        }
+    }
 }
 
 pub fn World.nearest_held(w: World, p: u64, x: f32, y: f32) -> Option<u64> {
@@ -231,18 +268,28 @@ priv fn World.land_jets(mut w: World, dt: f32) {
             w.soak[i] = -0.15
             continue
         }
+        w.punch[i] -= length(w.vx[i], w.vy[i]) * dt * PUNCH_FADE
         if w.strike_heart(i, mine) { continue }
         let n: u64 = w.neighbours(w.x[i], w.y[i], 3.6, mut near)
         for k: u64 in 0..n {
             let j: u64 = near[k].to_u64()
             let theirs: u8 = w.owner[j]
             if theirs == 0 || theirs == mine || w.flight[j] > 0.0 { continue }
+            if w.soak[i] > 0.0 {
+                w.soak[i] = 0.0
+                let q: u64 = theirs.to_u64() - 1
+                let shove: f32 = SHOVE * agility(w.hearts[q].held) / length(w.vx[i], w.vy[i])
+                w.hearts[q].vx += w.vx[i] * shove
+                w.hearts[q].vy += w.vy[i] * shove
+            }
             if w.punch[i] < ONE_PUNCH {
                 w.owner[i] = theirs
                 w.flight[i] = 0.0
+                w.soak[i] = 0.0
                 w.vx[i] *= 0.25
                 w.vy[i] *= 0.25
                 w.absorbed += 1
+                w.hearts[mine.to_u64() - 1].fed += 1
             } else {
                 // Splashes out to the sides and back, so the shooter can reach what it knocked loose.
                 let turn: f32 = w.random(0.9, 2.7) * (if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 })
@@ -251,12 +298,24 @@ priv fn World.land_jets(mut w: World, dt: f32) {
                 let s: f32 = turn.sin() * speed
                 w.spray(j, w.vx[i] * c - w.vy[i] * s, w.vy[i] * c + w.vx[i] * s)
                 w.punch[i] -= 1.0
+                w.rattle(theirs.to_u64() - 1)
                 w.vx[i] *= 0.9
                 w.vy[i] *= 0.9
                 w.hits += 1
+                w.hearts[mine.to_u64() - 1].dealt += 1
             }
             break
         }
+    }
+}
+
+priv fn World.rattle(mut w: World, p: u64) {
+    if w.hearts[p].charge <= 0.0 { return }
+    w.hearts[p].charge -= RATTLE
+    if w.hearts[p].charge <= 0.0 {
+        w.hearts[p].charge = 0.0
+        w.hearts[p].reload = RATTLED_SECONDS
+        w.hearts[p].spoiled += 1
     }
 }
 
@@ -272,6 +331,7 @@ priv fn World.strike_heart(mut w: World, i: u64, mine: u8) -> bool {
         // In proportion to size, so a lead doesn't turn straight into a rout.
         w.spill(p, 1 + h.held / 250)
         w.heart_hits += 1
+        w.hearts[mine.to_u64() - 1].strikes += 1
         return true
     }
     false

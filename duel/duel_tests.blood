@@ -116,4 +116,77 @@ test "holding the most when time runs out wins" {
     assert w.winner == 2
 }
 
+/// Side 1 fires one jet at side 2 from `gap` away, and we count what it knocks loose.
+priv fn dealt_from(gap: f32, power: f32) -> u32 {
+    let w = World.basin(11)
+    for i: u64 in 0..DROPS {
+        if w.owner[i] == 2 { w.x[i] += w.hearts[0].x + gap - 242.0 }
+    }
+    w.hearts[1].x = w.hearts[0].x + gap
+    w.inputs[0] = Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y: 0.0, fire: 0 }
+    w.hearts[0].charge = power
+    w.play(50)
+    w.hearts[0].dealt
+}
+
+test "close shots hit harder than long ones, and big ones harder than small" {
+    assert dealt_from(85.0, 1.0) > dealt_from(165.0, 1.0)
+    assert dealt_from(85.0, 1.0) > dealt_from(85.0, 0.1) * 3
+}
+
+test "a quick hit spoils a shot being charged" {
+    let w = World.basin(12)
+    w.inputs[1] = Input { move_x: 0.0, move_y: 0.0, aim_x: -1.0, aim_y: 0.0, fire: 1 }
+    w.play(20)
+    assert w.hearts[1].charge > 0.2
+    for i: u64 in 0..DROPS {
+        if w.owner[i] == 2 { w.x[i] -= 70.0 }
+    }
+    w.hearts[1].x -= 70.0
+    w.hearts[0].charge = 0.1
+    w.play(20)
+    assert w.hearts[1].spoiled == 1
+}
+
+priv fn slid(y: f32) -> f32 {
+    let w = World.basin(13)
+    for i: u64 in 0..DROPS {
+        if w.owner[i] == 1 {
+            let (_x, inside) = inside_basin(160.0, w.y[i] + y - 90.0, 2.0)
+            w.y[i] = inside
+        }
+    }
+    w.hearts[0].y = y
+    let from: f32 = w.hearts[0].x
+    w.inputs[0].aim_x = -1.0
+    w.hearts[0].charge = 0.15
+    w.play(30)
+    w.hearts[0].x - from
+}
+
+test "firing along a wall throws you further than in open water" {
+    assert slid(HEIGHT - HEART_RADIUS) > slid(90.0) * 1.6
+}
+
+test "whoever is behind hits harder" {
+    let w = World.basin(14)
+    let even: f32 = w.first_punch(0, 1.0)
+    w.spill(0, 300)
+    w.count_held()
+    assert w.first_punch(0, 1.0) > even
+    assert w.first_punch(1, 1.0) == even
+}
+
+test "the forecast knows a miss from a good shot" {
+    let w = World.basin(15)
+    w.play(30)
+    assert w.forecast(0, -1.0, 0.0, 1.0).quality == MISS
+    for i: u64 in 0..DROPS {
+        if w.owner[i] == 2 { w.x[i] -= 75.0 }
+    }
+    w.hearts[1].x -= 75.0
+    assert w.forecast(0, 1.0, 0.0, 1.0).quality >= PAYS
+    assert w.forecast(0, 1.0, 0.0, 0.05).quality == FEEDS
+}
+
 test "browser entry points run" { assert duel.wasm.root(7) == 500.0 }

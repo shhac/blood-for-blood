@@ -1,6 +1,6 @@
 // Every sound is synthesised, so there's nothing to download.
 export function makeSound() {
-  let ctx, out, hiss, charge, muted = false, lastSplat = 0;
+  let ctx, out, world, muffle, hiss, charge, muted = false, lastSplat = 0;
   const start = () => {
     if (ctx) { ctx.resume(); return; }
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -10,18 +10,24 @@ export function makeSound() {
     out.gain.value = muted ? 0 : 0.8;
     const squash = ctx.createDynamicsCompressor();
     out.connect(squash).connect(ctx.destination);
+    muffle = ctx.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.value = 18000;
+    world = ctx.createGain();
+    world.connect(muffle).connect(out);
     hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = hiss.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const tone = ctx.createOscillator(), level = ctx.createGain();
     tone.type = 'triangle';
     level.gain.value = 0;
-    tone.connect(level).connect(out);
+    tone.connect(level).connect(world);
     tone.start();
     charge = { tone, level };
   };
-  const thump = (at, from, to, long, loud) => {
+  const thump = (at, from, to, long, loud, shape = 'sine') => {
     const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = shape;
     o.frequency.setValueAtTime(from, at);
     o.frequency.exponentialRampToValueAtTime(to, at + long);
     g.gain.setValueAtTime(0.0001, at);
@@ -44,7 +50,7 @@ export function makeSound() {
     g.gain.exponentialRampToValueAtTime(0.0001, at + long);
     const p = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
     if (p.pan) p.pan.value = pan;
-    s.connect(f).connect(g).connect(p).connect(out);
+    s.connect(f).connect(g).connect(p).connect(world);
     s.start(at, Math.random() * 0.5);
     s.stop(at + long + 0.02);
   };
@@ -52,7 +58,20 @@ export function makeSound() {
   return {
     start,
     mute(on) { muted = on; if (ctx) out.gain.setTargetAtTime(on ? 0 : 0.8, ctx.currentTime, 0.02); },
-    beat(loud) { if (ready()) { thump(ctx.currentTime, 62, 38, 0.16, 0.5 * loud); thump(ctx.currentTime + 0.17, 52, 34, 0.14, 0.32 * loud); } },
+    // The lub-dub under everything. `fear` runs from 0, calm, to 1, nearly dead. Phone speakers can't
+    // play the low thump, so each beat also has a higher knock they can.
+    beat(fear) {
+      if (!ready()) return;
+      const at = ctx.currentTime, loud = 0.30 + fear * 0.70, gap = 0.24 - fear * 0.09;
+      for (const [t, f, k] of [[at, 1, 1], [at + gap, 0.84, 0.68]]) {
+        thump(t, 78 * f, 40 * f, 0.20, 0.75 * loud * k);
+        thump(t, 205 * f, 82 * f, 0.085, 0.42 * loud * k, 'triangle');
+      }
+      // Close to death, the rest of the world goes muffled.
+      muffle.frequency.setTargetAtTime(fear > 0.75 ? 1100 : 18000, at, 0.25);
+    },
+    good() { if (ready()) thump(ctx.currentTime, 880, 860, 0.09, 0.10, 'triangle'); },
+    spoil(pan) { if (ready()) { wet(2600, 700, 0.16, 0.5, 3, pan); thump(ctx.currentTime, 330, 95, 0.2, 0.4, 'triangle'); } },
     charging(level) {
       if (!ready()) return;
       charge.level.gain.setTargetAtTime(level > 0 ? 0.02 + level * 0.05 : 0, ctx.currentTime, 0.02);

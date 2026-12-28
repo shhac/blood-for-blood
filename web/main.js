@@ -5,9 +5,12 @@ import { makeSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
-const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9 };
+const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13 };
+// What the forecast says about your shot, from ../duel/forecast.blood.
+const MISS = 0, FEEDS = 1, PAYS = 2, HEART_SHOT = 3;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const touchy = matchMedia('(hover: none) and (pointer: coarse)');
 const query = new URLSearchParams(location.search);
 
 const liquid = $('liquid'), marks = $('marks'), pen = marks.getContext('2d');
@@ -37,19 +40,40 @@ const match = (field) => blood.duel_match(world, field);
 
 // ── Screen ───────────────────────────────────────────────────────────────────────────────────
 const view = { x: 0, y: 0, scale: 1, turned: false };
-let base = { x: 0, y: 0 }, dpr = 1;
+let base = { x: 0, y: 0 }, dpr = 1, sharpness = 2;
 function resize() {
-  dpr = Math.min(devicePixelRatio || 1, 2);
+  dpr = Math.min(devicePixelRatio || 1, sharpness);
   for (const c of [liquid, marks]) {
     c.width = Math.round(innerWidth * dpr);
     c.height = Math.round(innerHeight * dpr);
   }
   // On a tall screen the basin turns on its side, with you at the bottom.
   view.turned = innerHeight > innerWidth;
-  const top = 84 * dpr, foot = 50 * dpr, side = 18 * dpr;
+  const short = !view.turned && innerHeight <= 480, thumbs = view.turned && touchy.matches;
+  const top = ($('hud').getBoundingClientRect().bottom + 8) * dpr, side = (thumbs ? 8 : 18) * dpr;
+  // Upright on a phone, the thumbs get the space below the basin.
+  const foot = (thumbs ? 146 : short ? 30 : 50) * dpr;
   const across = view.turned ? HEIGHT : WIDTH, down = view.turned ? WIDTH : HEIGHT;
   view.scale = Math.min((liquid.width - side * 2) / (across + 14), (liquid.height - top - foot) / (down + 14));
-  base = { x: (liquid.width - across * view.scale) / 2, y: top + (liquid.height - top - foot - down * view.scale) / 2 };
+  base = { x: (liquid.width - across * view.scale) / 2, y: top + (liquid.height - top - foot - down * view.scale) * (thumbs ? 0.12 : 0.5) };
+}
+// If frames keep coming late, draw fewer pixels. If that doesn't help, put them back and leave it.
+const pace = { lag: STEP, late: 0, before: 0, trial: 0, done: false };
+function keepPace(dt) {
+  if (pace.done || dt > 0.25) return;
+  pace.lag += (dt - pace.lag) * 0.05;
+  if (pace.before) {
+    if ((pace.trial += dt) < 2) return;
+    if (pace.lag > pace.before * 0.9) { sharpness = Math.min(2, sharpness / 0.7); pace.done = true; resize(); }
+    pace.before = pace.trial = pace.late = 0;
+    return;
+  }
+  pace.late = pace.lag > 1 / 48 ? pace.late + dt : 0;
+  if (pace.late < 1.5) return;
+  if (dpr <= 1) { pace.done = true; return; }
+  pace.before = pace.lag;
+  sharpness = Math.max(1, dpr * 0.7);
+  resize();
 }
 const toScreen = (x, y) => view.turned
   ? [view.x + y * view.scale, view.y + (WIDTH - x) * view.scale]
@@ -137,8 +161,9 @@ function padMenus() {
 }
 
 // ── Flow between screens ─────────────────────────────────────────────────────────────────────
-// The rival's skill, 0 to 100. It sharpens when you win and eases off when you lose. Simulated
-// casual players win about four rounds in five at 45 and just over half at 60: see tools/balance.ps1.
+// The rival's skill, 0 to 100. It sharpens when you win and eases off when you lose. A simulated
+// casual player wins four rounds in five at 25, about half to two thirds at 65 to 80, and one in
+// four at 95: see tools/balance.ps1.
 let nerve = 45;
 try { nerve = Math.min(95, Math.max(25, Number(localStorage.getItem('bfb-nerve')) || 45)); } catch { /* private window */ }
 let screen = 'loading', demo = true, intro = 0, outro = 0;
@@ -147,9 +172,10 @@ const newSeed = () => query.has('seed') ? Number(query.get('seed')) >>> 0 : (Mat
 function reset(isDemo) {
   demo = isDemo;
   blood.duel_start(world, newSeed(), nerve, isDemo ? 1 : 0);
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, charge: [0, 0], time: 90 };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, charge: [0, 0], spoiled: [0, 0], since: [0, 0], shot: null, quality: MISS };
   steady = [500, 500];
   floats.length = splashes.length = 0;
+  fear = [0, 0];
   freeze = trauma = flash = outro = 0;
   renderer.clean();
 }
@@ -157,7 +183,7 @@ function begin() {
   sound.start();
   dropInput();
   reset(false);
-  intro = 1.5;
+  intro = 2.1;
   lesson = learned() ? LESSONS.length : 0;
   lessonAge = 0;
   show('play');
@@ -168,6 +194,7 @@ function resume() { dropInput(); clock = performance.now(); show('play'); $('res
 function finish() {
   const you = heart(0, HEART.held), them = heart(1, HEART.held), winner = match(MATCH.winner);
   const out = match(MATCH.time) > 0;
+  $('trophy').src = winner === 2 ? 'art/heart-you-cracked.webp' : 'art/heart-you.webp';
   $('verdict').textContent = winner === 1 ? (out ? 'You bled them dry' : 'You win') : winner === 2 ? (out ? 'Bled dry' : 'You lose') : 'Dead even';
   const next = Math.min(95, Math.max(25, nerve + (winner === 1 ? 12 : winner === 2 ? -8 : 0)));
   const mood = next > nerve ? ' It will be sharper next time.' : next < nerve ? ' It will be a little easier next time.' : '';
@@ -180,37 +207,45 @@ function finish() {
 function toggleMute() {
   const on = $('mute').getAttribute('aria-pressed') !== 'true';
   $('mute').setAttribute('aria-pressed', on);
-  $('mute').textContent = on ? 'Sound off' : 'Sound on';
   sound.mute(on);
 }
 $('start').onclick = $('again').onclick = begin;
 $('resume').onclick = resume;
+$('pause').onclick = () => { $('pause').blur(); pause(); };
 $('mute').onclick = () => { toggleMute(); $('mute').blur(); };
 addEventListener('blur', () => { dropInput(); if (!query.has('nopause')) pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 // ── First-match hints: each one waits until you've done it ───────────────────────────────────
-const touchy = matchMedia('(hover: none) and (pointer: coarse)');
 const LESSONS = [
   { text: () => touchy.matches ? 'Drag with your left thumb to swim' : 'Swim with WASD or the arrow keys', done: (i) => Math.hypot(i.ix, i.iy) > 0.5 && lessonAge > 1.2 },
   { text: () => touchy.matches ? 'Hold your right thumb to charge, let go to fire' : 'Hold the mouse button to charge, let go to fire', done: () => seen.fired },
+  { text: () => 'Gold aim means a good shot. Get closer or charge longer', done: () => lessonAge > 5 },
   { text: () => 'Pale blood belongs to nobody. Touch it to soak it up', done: () => lessonAge > 5 },
-  { text: () => 'Firing throws you backwards. Use it to dodge', done: () => lessonAge > 5 },
+  { text: () => 'Hit your rival while it charges to spoil the shot', done: () => lessonAge > 5 },
+  { text: () => 'Cornered? Fire along the wall to slip away', done: () => lessonAge > 5 },
 ];
 let lesson = 0, lessonAge = 0;
-function learned() { try { return localStorage.getItem('bfb-learned') === '1'; } catch { return false; } }
+function learned() { try { return localStorage.getItem('bfb-learned-2') === '1'; } catch { return false; } }
 function teach(input) {
   lessonAge += STEP;
   if (lesson < LESSONS.length && LESSONS[lesson].done(input)) {
     lesson++;
     lessonAge = 0;
-    if (lesson === LESSONS.length) try { localStorage.setItem('bfb-learned', '1'); } catch { /* private window */ }
+    if (lesson === LESSONS.length) try { localStorage.setItem('bfb-learned-2', '1'); } catch { /* private window */ }
   }
 }
 
 // ── Feel: shake, freeze frames, splashes and numbers, all driven by the match's own counters ─
+let fear = [0, 0];
 let seen, steady, freeze = 0, trauma = 0, flash = 0, beatAt = 0, pulse = 0, sinceBeat = 0;
 const floats = [], splashes = [];
+/// Sends a number or sign up from a heart, above any that only just left it.
+function floatUp(p, what) {
+  const fresh = floats.filter((f) => f.p === p && f.age < 0.7).length;
+  floats.push({ p, x: heart(p, HEART.x), y: heart(p, HEART.y), lift: 19 + fresh * 12, age: 0, ...what });
+}
+const buzz = (ms) => { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); };
 const pan = (x) => Math.max(-1, Math.min(1, (x / WIDTH) * 2 - 1)) * 0.6;
 function feel() {
   const loud = !demo;
@@ -218,13 +253,36 @@ function feel() {
   for (const p of [0, 1]) {
     const now = heart(p, HEART.charge), was = seen.charge[p];
     if (now === 0 && was > 0 && jets > seen.jets) {
-      if (p === 0) seen.fired = true;
+      if (p === 0) {
+        seen.fired = true;
+        seen.shot = { age: 0, dealt: heart(0, HEART.dealt), fed: heart(0, HEART.fed) };
+      }
       trauma = Math.max(trauma, 0.08 + was * 0.16);
       if (loud) sound.jet(was, pan(heart(p, HEART.x)));
     }
     seen.charge[p] = now;
   }
   if (loud) sound.charging(heart(0, HEART.charge));
+  // A soft ping and a tick when the shot you're charging turns good.
+  const quality = match(MATCH.shot);
+  if (loud && quality >= PAYS && seen.quality < PAYS) { sound.good(); buzz(12); }
+  seen.quality = quality;
+  // How your shot turned out, once it has landed.
+  if (seen.shot && (seen.shot.age += STEP) > 0.6) {
+    const dealt = heart(0, HEART.dealt) - seen.shot.dealt, fed = heart(0, HEART.fed) - seen.shot.fed;
+    const [icon, text] = dealt + fed < 3 ? ['miss', ''] : dealt > fed * 1.2 ? ['burst', `${dealt - fed}`] : ['shield', `+${fed}`];
+    floatUp(1, { text, icon });
+    seen.shot = null;
+  }
+  for (const p of [0, 1]) {
+    const spoiled = heart(p, HEART.spoiled);
+    if (spoiled > seen.spoiled[p]) {
+      splashes.push({ x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0, broken: true });
+      if (loud) sound.spoil(pan(heart(p, HEART.x)));
+      if (loud && p === 0) buzz(35);
+    }
+    seen.spoiled[p] = spoiled;
+  }
   const struck = hits - seen.hits, wounds = heartHits - seen.heartHits;
   if (struck > 0) {
     trauma = Math.min(1, trauma + struck * 0.012);
@@ -238,34 +296,39 @@ function feel() {
     freeze = 0.11;
     flash = 1;
     splashes.push({ x, y, age: 0 });
-    if (loud) sound.clash(pan(x));
+    if (loud) { sound.clash(pan(x)); buzz(70); }
   }
   Object.assign(seen, { jets, hits, heartHits, clashes });
   // Bigger swings float up as a number, once they've settled.
   for (const p of [0, 1]) {
     const held = heart(p, HEART.held), change = held - steady[p];
-    if (!seen.since) seen.since = [0, 0];
     if (Math.abs(change) < 14) { seen.since[p] = 0; steady[p] += change * 0.02; continue; }
     seen.since[p] += STEP;
     if (seen.since[p] > 0.5) {
-      floats.push({ x: heart(p, HEART.x), y: heart(p, HEART.y) - 12, text: `${change > 0 ? '+' : '−'}${Math.abs(Math.round(change))}`, good: change > 0, age: 0 });
+      // The rival's losses already show as the result of your shot.
+      if (p === 0 || change > 0) floatUp(p, { text: `${change > 0 ? '+' : '−'}${Math.abs(Math.round(change))}`, good: change > 0 });
       steady[p] = held;
       seen.since[p] = 0;
     }
   }
 }
 function heartbeat(dt) {
-  // Your pulse races when you're behind, and in the last ten seconds.
-  const you = heart(0, HEART.held), them = heart(1, HEART.held), left = match(MATCH.time);
-  const fear = Math.min(1, Math.max(0, (them - you) / 500)) * 0.6 + (left < 10 ? 0.5 : 0);
+  // From 0, safe, to 1, about to lose: nearly drained, or behind with the clock running out.
+  const held = [heart(0, HEART.held), heart(1, HEART.held)], left = match(MATCH.time);
+  for (const p of [0, 1]) {
+    const behind = held[1 - p] - held[p];
+    const low = (230 - held[p]) / 190, losing = (behind / 500) * 0.6, late = left < 20 && behind > 0 ? 0.55 + 0.45 * (1 - left / 20) : 0;
+    const now = match(MATCH.phase) ? 0 : Math.min(1, Math.max(0, low, losing, late));
+    fear[p] += (now - fear[p]) * Math.min(1, dt * 5);
+  }
   pulse = Math.max(0, pulse - dt * 3.2);
   sinceBeat += dt;
   beatAt -= dt;
   if (beatAt <= 0) {
-    beatAt = 0.95 - Math.min(fear, 1) * 0.5;
+    beatAt = 1.05 - fear[0] * 0.62;
     pulse = 1;
     sinceBeat = 0;
-    if (!demo && screen === 'play') sound.beat(0.35 + fear * 0.65);
+    if (!demo && screen === 'play') sound.beat(fear[0]);
   }
 }
 
@@ -275,65 +338,190 @@ const inBasin = (x, y) => {
 };
 
 // ── Drawing on top of the liquid ─────────────────────────────────────────────────────────────
-function heartShape(size) {
+const load1 = (src) => { const i = new Image(); i.src = `art/${src}.webp`; return i; };
+const ART = [['heart-you', 'heart-you-cracked'], ['heart-rival', 'heart-rival-cracked']].map((pair) => pair.map(load1));
+const TINT = ['#fff1dc', '#cdb8ff'];
+
+function outlined(path, fill, size) {
+  pen.lineJoin = pen.lineCap = 'round';
   pen.beginPath();
-  pen.moveTo(0, size * 0.95);
-  pen.bezierCurveTo(-size * 1.35, size * 0.05, -size * 0.95, -size * 1.05, 0, -size * 0.38);
-  pen.bezierCurveTo(size * 0.95, -size * 1.05, size * 1.35, size * 0.05, 0, size * 0.95);
-  pen.closePath();
+  path();
+  pen.strokeStyle = '#1b0d10';
+  pen.lineWidth = size * 0.42;
+  pen.stroke();
+  if (fill.solid) { pen.fillStyle = fill.color; pen.fill(); }
+  pen.strokeStyle = fill.color;
+  pen.lineWidth = size * 0.16;
+  pen.stroke();
+}
+/// Small signs that say what words would: a miss, a shield, a burst, a heart.
+function sign(kind, x, y, r, color) {
+  pen.save();
+  pen.translate(x, y);
+  if (kind === 'miss') outlined(() => { pen.moveTo(-r * 0.6, -r * 0.6); pen.lineTo(r * 0.6, r * 0.6); pen.moveTo(r * 0.6, -r * 0.6); pen.lineTo(-r * 0.6, r * 0.6); }, { color }, r);
+  if (kind === 'shield') outlined(() => {
+    pen.moveTo(0, -r); pen.lineTo(r * 0.8, -r * 0.65);
+    pen.quadraticCurveTo(r * 0.85, r * 0.45, 0, r); pen.quadraticCurveTo(-r * 0.85, r * 0.45, -r * 0.8, -r * 0.65);
+    pen.closePath();
+  }, { color, solid: true }, r);
+  if (kind === 'burst') outlined(() => {
+    for (let i = 0; i < 16; i++) { const a = (i * Math.PI) / 8, d = i % 2 ? r * 0.5 : r * 1.05; pen.lineTo(Math.sin(a) * d, -Math.cos(a) * d); }
+    pen.closePath();
+  }, { color, solid: true }, r);
+  if (kind === 'heart') outlined(() => {
+    pen.moveTo(0, r * 0.95);
+    pen.bezierCurveTo(-r * 1.4, 0, -r * 0.95, -r * 1.1, 0, -r * 0.4);
+    pen.bezierCurveTo(r * 0.95, -r * 1.1, r * 1.4, 0, 0, r * 0.95);
+  }, { color, solid: true }, r);
+  pen.restore();
+}
+const SHOTS = [
+  { color: '#a79c96', icon: 'miss' },
+  { color: '#ff9c98', icon: 'shield' },
+  { color: '#ffc65a', icon: 'burst' },
+  { color: '#ffc65a', icon: 'heart' },
+];
+
+function drawAim(p, x, y, ax, ay, charge) {
+  const u = view.scale, hx = heart(p, HEART.x), hy = heart(p, HEART.y), [wx, wy] = turnIn(ax, ay);
+  const shot = p === 0 ? SHOTS[match(MATCH.shot)] : null, good = p === 0 && match(MATCH.shot) >= PAYS;
+  const color = shot ? shot.color : '#d3c4ff';
+  // Your line stops where the forecast says the jet will. The rival's just shows where it's aiming.
+  const reach = p === 0 ? match(MATCH.depth) : (215 + 175 * charge) * (0.5 + 0.4 * charge) * 0.72;
+  let end = 14;
+  for (let d = 14; d < Math.max(reach, 20); d += good ? 6 : 7) {
+    if (!inBasin(hx + wx * d, hy + wy * d)) break;
+    end = d;
+    pen.globalAlpha = p === 0 ? 1 : (1 - d / reach) * 0.95;
+    pen.fillStyle = color;
+    pen.strokeStyle = '#1b0d10';
+    pen.lineWidth = u * 0.4;
+    pen.beginPath();
+    pen.arc(x + ax * d * u, y + ay * d * u, u * (good ? 1.7 : 0.85 + charge * 0.4), 0, 7);
+    pen.stroke();
+    pen.fill();
+  }
+  pen.globalAlpha = 1;
+  if (shot) {
+    const beat = good && !calm.matches ? 1 + Math.sin(performance.now() / 70) * 0.09 : 1;
+    sign(shot.icon, x + ax * (end + 9) * u, y + ay * (end + 9) * u, Math.max(u * 5, 9 * dpr) * beat, color);
+  }
+  const r = u * 13;
+  pen.lineCap = 'butt';
+  pen.lineWidth = u * 2.3;
+  pen.strokeStyle = 'rgb(10 5 8 / .6)';
+  pen.beginPath(); pen.arc(x, y, r, 0, 7); pen.stroke();
+  pen.lineWidth = u * 1.7;
+  pen.strokeStyle = color;
+  pen.beginPath(); pen.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + charge * Math.PI * 2); pen.stroke();
 }
 function drawHeart(p, back) {
   if (!heart(p, HEART.active)) return;
-  const u = view.scale, charge = heart(p, HEART.charge), hurt = heart(p, HEART.clashWait) > 0;
+  const u = view.scale, charge = heart(p, HEART.charge), held = heart(p, HEART.held), now = performance.now();
   const vx = heart(p, HEART.vx), vy = heart(p, HEART.vy);
   const [x, y] = toScreen(heart(p, HEART.x) - vx * back, heart(p, HEART.y) - vy * back);
   let [ax, ay] = turnOut(heart(p, HEART.aimX), heart(p, HEART.aimY));
   const a = Math.hypot(ax, ay) || 1;
-  ax /= a; ay /= a;
-  const tint = p === 0 ? '#ffe9dc' : '#c9b8ff';
-  if (charge > 0) {
-    // The tell: a dotted path as long as the jet will fly, and a ring that fills.
-    const reach = (215 + 175 * charge) * (0.5 + 0.4 * charge) * 0.72;
-    const hx = heart(p, HEART.x), hy = heart(p, HEART.y), [wx, wy] = turnIn(ax, ay);
-    for (let d = 14; d < reach; d += 7) {
-      if (!inBasin(hx + wx * d, hy + wy * d)) break;
-      pen.globalAlpha = (1 - d / reach) * 0.95;
-      pen.fillStyle = p === 0 ? '#fff' : '#d3c4ff';
-      pen.strokeStyle = '#1b0d10';
-      pen.lineWidth = u * 0.35;
-      pen.beginPath();
-      pen.arc(x + ax * d * u, y + ay * d * u, u * (0.75 + charge * 0.65), 0, 7);
-      pen.fill();
-      pen.stroke();
-    }
+  if (charge > 0) drawAim(p, x, y, ax / a, ay / a, charge);
+  // Below this, a heart is close to being drained: it cracks, shakes and shows what's left.
+  const failing = Math.min(1, Math.max(0, (230 - held) / 60));
+  if (failing > 0 && charge <= 0 && match(MATCH.phase) === 0) {
+    const left = Math.max(0, (held - 12) / 218);
+    pen.lineCap = 'round';
+    pen.lineWidth = u * 1.7;
+    pen.globalAlpha = failing;
+    pen.strokeStyle = 'rgb(10 5 8 / .6)';
+    pen.beginPath(); pen.arc(x, y, u * 13, 0, 7); pen.stroke();
+    pen.strokeStyle = p === 0 ? '#ff4552' : '#a874ff';
+    pen.beginPath(); pen.arc(x, y, u * 13, -Math.PI / 2, -Math.PI / 2 + left * Math.PI * 2); pen.stroke();
     pen.globalAlpha = 1;
-    pen.lineWidth = u * 1.5;
-    pen.strokeStyle = 'rgb(10 5 8 / .55)';
-    pen.beginPath(); pen.arc(x, y, u * 10.5, 0, 7); pen.stroke();
-    pen.strokeStyle = charge >= 1 ? '#ffd9a0' : tint;
-    pen.beginPath(); pen.arc(x, y, u * 10.5, -Math.PI / 2, -Math.PI / 2 + charge * Math.PI * 2); pen.stroke();
   }
-  const squeeze = charge * 0.16, throb = pulse * (p === 0 ? 0.13 : 0.08);
-  const size = u * 6.6 * (1 + throb - squeeze);
-  const quiver = charge >= 1 && !calm.matches ? Math.sin(performance.now() / 16) * u * 0.35 : 0;
+  const throb = pulse * (0.07 + fear[p] * 0.10);
+  const tremble = calm.matches ? 0 : (charge >= 1 ? 0.4 : 0) + failing * 0.45;
+  const size = Math.max(u * 19, 30 * dpr) * (1 + throb - charge * 0.12);
   pen.save();
-  pen.translate(x + quiver, y);
+  pen.translate(x + Math.sin(now / 15 + p) * u * tremble, y + Math.cos(now / 19) * u * tremble * 0.6);
   pen.rotate(Math.max(-0.35, Math.min(0.35, turnOut(vx, vy)[0] * 0.0025)));
-  heartShape(size);
-  const skin = pen.createRadialGradient(-size * 0.4, -size * 0.45, size * 0.05, 0, 0, size * 1.3);
-  const [hi, mid, low] = p === 0 ? ['#ff8d86', '#e01530', '#7d0014'] : ['#a99ccb', '#3a3150', '#110d1a'];
-  skin.addColorStop(0, hi); skin.addColorStop(0.35, mid); skin.addColorStop(1, low);
-  pen.fillStyle = skin;
-  pen.lineWidth = u * 1.5;
-  pen.lineJoin = 'round';
-  pen.strokeStyle = hurt ? '#fff' : tint;
-  pen.stroke();
-  pen.fill();
-  pen.fillStyle = 'rgb(255 255 255 / .8)';
-  pen.beginPath();
-  pen.ellipse(-size * 0.43, -size * 0.36, size * 0.17, size * 0.09, -0.7, 0, 7);
-  pen.fill();
+  // A soft dark halo lifts the heart off its own blood.
+  const halo = pen.createRadialGradient(0, 0, size * 0.2, 0, 0, size * 0.68);
+  halo.addColorStop(0, p === 0 ? 'rgb(40 0 6 / .75)' : 'rgb(120 80 230 / .38)');
+  halo.addColorStop(1, 'rgb(0 0 0 / 0)');
+  pen.fillStyle = halo;
+  pen.beginPath(); pen.arc(0, 0, size * 0.68, 0, 7); pen.fill();
+  for (const [img, alpha] of [[ART[p][0], 1], [ART[p][1], failing]]) {
+    if (alpha <= 0 || !img.complete || !img.naturalWidth) continue;
+    pen.globalAlpha = alpha;
+    pen.drawImage(img, -size / 2, -size / 2, size, size);
+  }
+  if (heart(p, HEART.clashWait) > 0.75) {
+    pen.globalAlpha = 0.6;
+    pen.globalCompositeOperation = 'lighter';
+    pen.drawImage(ART[p][0], -size / 2, -size / 2, size, size);
+  }
   pen.restore();
+  if (p === 0 && !demo && charge <= 0) {
+    // This one is you, all match long.
+    const top = y - size * 0.72 - (calm.matches ? 0 : Math.abs(Math.sin(now / 330)) * u * 1.6), s = Math.max(u * 2.7, 5 * dpr);
+    outlined(() => { pen.moveTo(x - s, top - s * 0.9); pen.lineTo(x + s, top - s * 0.9); pen.lineTo(x, top + s * 0.3); pen.closePath(); }, { color: '#fff1dc', solid: true }, s);
+  }
+}
+/// Before the round starts, everything goes dark except your heart.
+function spotlight() {
+  if (demo || intro <= 0.6) return;
+  const u = view.scale, [x, y] = toScreen(heart(0, HEART.x), heart(0, HEART.y)), k = Math.min(1, (intro - 0.6) / 0.25);
+  const shade = pen.createRadialGradient(x, y, u * 36, x, y, u * 62);
+  shade.addColorStop(0, 'rgb(12 5 7 / 0)');
+  shade.addColorStop(1, `rgb(12 5 7 / ${0.84 * k})`);
+  pen.fillStyle = shade;
+  pen.fillRect(0, 0, marks.width, marks.height);
+  pen.globalAlpha = k;
+  const size = Math.max(u * 24, 40 * dpr);
+  pen.font = `italic 700 ${size}px "Bodoni Moda", Georgia, serif`;
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.fillStyle = '#fff1dc';
+  pen.fillText('You', x, y - u * 46 - size * 0.3);
+  pen.textBaseline = 'alphabetic';
+  pen.globalAlpha = 1;
+}
+function drawPads() {
+  if (!touchy.matches) return;
+  const upright = view.turned, y = upright ? innerHeight - 72 : innerHeight * 0.68, now = performance.now();
+  for (const [side, at, fresh] of [['left', upright ? 0.19 : 0.1, 0], ['right', upright ? 0.81 : 0.9, 1]]) {
+    const s = sticks[side], cx = (s ? s.x0 : innerWidth * at) * dpr, cy = (s ? s.y0 : y) * dpr, r = 46 * dpr;
+    // The pad you haven't used yet pulses and shows the move with a ghost thumb.
+    const teaching = !s && lesson === fresh && intro <= 0, wave = (Math.sin(now / 300) + 1) / 2;
+    pen.globalAlpha = s ? 1 : teaching ? 0.7 + wave * 0.3 : 0.55;
+    pen.lineWidth = 2 * dpr;
+    pen.strokeStyle = teaching ? '#ffc65a' : 'rgb(239 230 218 / .75)';
+    pen.fillStyle = 'rgb(19 10 11 / .45)';
+    pen.beginPath(); pen.arc(cx, cy, r, 0, 7); pen.fill(); pen.stroke();
+    const d = s ? Math.min(Math.hypot(s.x, s.y), 46) * dpr : teaching && side === 'left' ? 20 * dpr * Math.sin(now / 420) : 0;
+    const a = s ? Math.atan2(s.y, s.x) : 0, tx = cx + Math.cos(a) * d, ty = cy + Math.sin(a) * d;
+    const thumb = (teaching && side === 'right' ? 17 + wave * 7 : 20) * dpr;
+    if (side === 'right') {
+      const charge = heart(0, HEART.charge);
+      if (charge > 0) { pen.strokeStyle = SHOTS[match(MATCH.shot)].color; pen.lineWidth = 6 * dpr; pen.beginPath(); pen.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + charge * Math.PI * 2); pen.stroke(); }
+    }
+    pen.fillStyle = 'rgb(239 230 218 / .92)';
+    pen.beginPath(); pen.arc(tx, ty, thumb, 0, 7); pen.fill();
+    pen.strokeStyle = '#3a1218';
+    pen.lineWidth = 2.2 * dpr;
+    pen.lineCap = pen.lineJoin = 'round';
+    const q = 9 * dpr;
+    pen.beginPath();
+    if (side === 'left') for (const [ex, ey] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      pen.moveTo(tx, ty); pen.lineTo(tx + ex * q, ty + ey * q);
+      pen.moveTo(tx + ex * q * 0.6 - ey * q * 0.35, ty + ey * q * 0.6 - ex * q * 0.35);
+      pen.lineTo(tx + ex * q, ty + ey * q);
+      pen.lineTo(tx + ex * q * 0.6 + ey * q * 0.35, ty + ey * q * 0.6 + ex * q * 0.35);
+    } else {
+      pen.arc(tx, ty, q * 0.6, 0, 7);
+      for (const [ex, ey] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { pen.moveTo(tx + ex * q * 0.6, ty + ey * q * 0.6); pen.lineTo(tx + ex * q * 1.15, ty + ey * q * 1.15); }
+    }
+    pen.stroke();
+    pen.globalAlpha = 1;
+  }
 }
 function drawMarks(back, dt) {
   const u = view.scale;
@@ -342,46 +530,50 @@ function drawMarks(back, dt) {
     s.age += dt;
     const t = s.age / 0.45, [x, y] = toScreen(s.x, s.y);
     if (t >= 1) continue;
-    pen.globalAlpha = (1 - t) * 0.9;
-    pen.strokeStyle = '#fff6ee';
-    pen.lineWidth = u * 3 * (1 - t);
-    pen.beginPath(); pen.arc(x, y, u * (8 + 46 * (1 - (1 - t) ** 3)), 0, 7); pen.stroke();
+    pen.globalAlpha = (1 - t) * 0.95;
+    pen.lineCap = 'butt';
+    if (s.broken) {
+      // The charge ring snaps into pieces.
+      pen.strokeStyle = '#ffd9d2';
+      pen.lineWidth = u * 2 * (1 - t);
+      for (let i = 0; i < 6; i++) { const a = i * 1.047 + t; pen.beginPath(); pen.arc(x, y, u * (13 + 15 * t), a, a + 0.6 * (1 - t)); pen.stroke(); }
+    } else {
+      pen.strokeStyle = '#fff6ee';
+      pen.lineWidth = u * 3 * (1 - t);
+      pen.beginPath(); pen.arc(x, y, u * (8 + 46 * (1 - (1 - t) ** 3)), 0, 7); pen.stroke();
+    }
   }
   pen.globalAlpha = 1;
   drawHeart(1, back);
   drawHeart(0, back);
   if (!demo) for (const f of floats) {
     f.age += dt;
-    const t = f.age / 1.1;
+    const t = f.age / 1.2;
     if (t >= 1) continue;
-    const [x, y] = toScreen(f.x, f.y);
+    const [x, y0] = toScreen(f.x, f.y), size = Math.max(u * 10, 21 * dpr);
+    // They rise clear of the heart, whichever way the basin is turned.
+    const y = y0 - u * (f.lift + (1 - (1 - t) ** 2) * 11);
+    const color = f.icon === 'burst' ? '#ffc65a' : f.icon ? '#d9ccc4' : f.p === 1 ? '#c9b3ff' : f.good ? '#fff6ee' : '#ff7b7f';
     pen.globalAlpha = Math.min(1, (1 - t) * 2.2);
-    pen.font = `italic 700 ${u * 9}px "Bodoni Moda", Georgia, serif`;
+    pen.font = `italic 700 ${size}px "Bodoni Moda", Georgia, serif`;
     pen.textAlign = 'center';
     pen.lineJoin = 'round';
-    pen.lineWidth = u * 1.8;
-    pen.strokeStyle = '#130a0b';
-    pen.fillStyle = f.good ? '#fff6ee' : '#ff7b7f';
-    pen.strokeText(f.text, x, y - t * u * 13);
-    pen.fillText(f.text, x, y - t * u * 13);
+    pen.fillStyle = color;
+    const wide = f.text ? pen.measureText(f.text).width : 0, shift = f.icon && f.text ? size * 0.5 : 0;
+    if (f.icon) sign(f.icon, x - (f.text ? wide / 2 + size * 0.08 : 0), y - size * 0.32, size * 0.42, color);
+    // A dark edge, then a thin one in the text's own colour to thicken Bodoni's hairlines.
+    for (const [w, c] of [[0.24, '#130a0b'], [0.05, color]]) { pen.lineWidth = size * w; pen.strokeStyle = c; pen.strokeText(f.text, x + shift, y); }
+    pen.fillText(f.text, x + shift, y);
   }
   pen.globalAlpha = 1;
-  while (floats[0]?.age > 1.1) floats.shift();
+  while (floats[0]?.age > 1.2) floats.shift();
   while (splashes[0]?.age > 0.45) splashes.shift();
   if (screen !== 'play') return;
-  for (const s of Object.values(sticks)) {
-    if (!s) continue;
-    const r = Math.min(Math.hypot(s.x, s.y), 46), a = Math.atan2(s.y, s.x);
-    pen.lineWidth = 2 * dpr;
-    pen.strokeStyle = 'rgb(239 230 218 / .7)';
-    pen.fillStyle = 'rgb(19 10 11 / .35)';
-    pen.beginPath(); pen.arc(s.x0 * dpr, s.y0 * dpr, 46 * dpr, 0, 7); pen.fill(); pen.stroke();
-    pen.fillStyle = 'rgb(239 230 218 / .85)';
-    pen.beginPath(); pen.arc((s.x0 + Math.cos(a) * r) * dpr, (s.y0 + Math.sin(a) * r) * dpr, 18 * dpr, 0, 7); pen.fill();
-  }
-  if (mouse.used && !touchy.matches) {
-    const r = 9 * dpr;
-    for (const [w, c] of [[4.5, '#130a0b'], [2, '#fff6ee']]) {
+  spotlight();
+  drawPads();
+  if (mouse.used && !touchy.matches && intro <= 0.6) {
+    const r = 9 * dpr, tone = heart(0, HEART.charge) > 0 ? SHOTS[match(MATCH.shot)].color : '#fff6ee';
+    for (const [w, c] of [[4.5, '#130a0b'], [2, tone]]) {
       pen.lineWidth = w * dpr;
       pen.strokeStyle = c;
       pen.beginPath(); pen.arc(mouse.x, mouse.y, r, 0, 7);
@@ -396,17 +588,32 @@ function hud() {
   put($('held-you'), String(you));
   put($('held-rival'), String(them));
   put($('clock'), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
-  $('clock').classList.toggle('late', left <= 10);
+  const lead = you - them, live = match(MATCH.phase) === 0;
+  $('clock').classList.toggle('late', left <= 20 && lead < 0);
+  for (const [side, ahead, held] of [['.you', lead, you], ['.rival', -lead, them]]) {
+    const el = document.querySelector(side + '.score');
+    el.classList.toggle('leads', ahead > 20);
+    el.classList.toggle('failing', live && held < 200);
+  }
+  const fright = screen === 'play' && !demo && live ? Math.max(0, fear[0] - 0.35) / 0.65 : 0;
+  $('danger').style.opacity = (fright * (calm.matches ? 0.7 : 0.45 + 0.55 * pulse)).toFixed(3);
   $('vial-you').style.width = `${(you / drops) * 100}%`;
   $('vial-rival').style.width = `${(them / drops) * 100}%`;
   const playing = screen === 'play';
   let call = '';
-  if (playing && intro > 0) call = intro > 0.55 ? 'Ready' : 'Bleed';
+  if (playing && intro > 0) call = intro > 0.6 ? '' : 'Bleed';
   else if (playing && outro > 0) call = match(MATCH.time) > 0 ? 'Drained' : 'Time';
   else if (playing && left <= 3 && left > 0) call = String(left);
   if (call) put($('call'), call);
   $('call').classList.toggle('show', !!call);
-  const hint = playing && intro <= 0 && outro <= 0 ? LESSONS[lesson]?.text() : '';
+  // Trouble comes before lessons.
+  let hint = '', urgent = false;
+  if (playing && intro <= 0 && outro <= 0) {
+    if (you < 200) { hint = 'Nearly drained! Soak up pale blood'; urgent = true; }
+    else if (left <= 20 && lead < 0) { hint = `${-lead} behind. Hit now, you hit harder when losing`; urgent = true; }
+    else hint = LESSONS[lesson]?.text() ?? '';
+  }
+  $('hint').classList.toggle('urgent', urgent);
   if (hint) put($('hint'), hint);
   $('hint').classList.toggle('show', !!hint);
 }
@@ -437,6 +644,7 @@ function step() {
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - clock) / 1000, 0.1);
+  keepPace((now - clock) / 1000);
   clock = now;
   padMenus();
   const still = screen === 'paused';

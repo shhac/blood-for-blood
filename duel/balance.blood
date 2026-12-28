@@ -6,7 +6,7 @@ namespace duel.balance
 pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
     let args = std.os.args()
     if args.len() < 4 {
-        std.sys.Stdio.write_out("usage: balance (duel|escape|solo) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT]\n")?
+        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT]\n")?
         return
     }
     let kind: u32 = std.num.parse_u64(args[1])?.to_u32()
@@ -15,6 +15,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.
     let skill: f32 = if args.len() > 4 { std.num.parse_u64(args[4])?.to_f32() / 100.0 } else { 0.8 }
     let line = if args[0] == "duel" { duels(first, rounds, skill) } else if args[0] == "escape" {
         escapes(kind, first, rounds)
+    } else if args[0] == "aim" {
+        aims(first, rounds)
     } else {
         "solo style $kind skill ${(skill * 100.0).to_u64()} ${wins_with(kind, first, rounds, skill)}\n"
     }
@@ -64,54 +66,139 @@ priv fn duels(first: u64, rounds: u64, skill: f32) -> str {
     "duel rounds $rounds left_won $left early $drained half_leader_won $half_kept margin ${margin / rounds} lead_changes $swings seconds ${(seconds / rounds.to_f32()).to_u64()} jets ${jets / rounds} loose ${hits / rounds} heart_hits ${hearts / rounds} absorbed ${absorbed / rounds} clashes $clashes\n"
 }
 
-/// Side 2 starts against the right wall with side 1 pressing in, then uses one escape.
-priv fn escapes(plan: u32, first: u64, rounds: u64) -> str {
-    let mine: i64 = 0
-    let theirs: i64 = 0
-    let clear: u64 = 0
+/// Fires shots of every kind in the middle of real matches and compares the forecast with the result.
+priv fn aims(first: u64, rounds: u64) -> str {
+    let shots: [i64; 4] = [0; 4]
+    let paid: [i64; 4] = [0; 4]
+    let struck: [i64; 4] = [0; 4]
+    let gain: [i64; 4] = [0; 4]
+    let guess: [i64; 4] = [0; 4]
+    let real: [i64; 4] = [0; 4]
     for s: u64 in first..(first + rounds) {
-        let w = duel.World.basin(s + 500)
-        for i: u64 in 0..duel.DROPS {
-            if w.owner[i] == 1 { w.x[i] += 158.0 } else if w.owner[i] == 2 { w.x[i] += 48.0 }
-            let (x, y) = duel.inside_basin(w.x[i], w.y[i], 2.0)
-            w.x[i] = x
-            w.y[i] = y
+        let w = duel.World.basin(s + 2000)
+        w.add_rival(0, 0.6)
+        w.add_rival(1, 0.6)
+        while w.time_left > 5.0 && w.phase == duel.PLAYING {
+            let wait: u64 = w.random(60.0, 140.0).to_u64()
+            for _n: u64 in 0..wait { w.frame() }
+            if w.hearts[0].held < 120 || w.hearts[1].held < 60 || w.phase != duel.PLAYING { continue }
+            if w.hearts[0].jet_left > 0 { continue }
+            let power: f32 = w.random(0.05, 1.0)
+            let off: f32 = w.random(-0.5, 0.5)
+            let dx: f32 = w.hearts[1].x - w.hearts[0].x
+            let dy: f32 = w.hearts[1].y - w.hearts[0].y
+            let input = duel.Input { move_x: 0.0, move_y: 0.0, aim_x: dx - dy * off, aim_y: dy + dx * off, fire: 0 }
+            let plan = w.forecast(0, input.aim_x, input.aim_y, power)
+            let dealt: u32 = w.hearts[0].dealt
+            let fed: u32 = w.hearts[0].fed
+            let strikes: u32 = w.hearts[0].strikes
+            w.brains[0].on = 0
+            w.inputs[0] = input
+            w.hearts[0].charge = power
+            w.hearts[0].reload = 0.0
+            for _n: u64 in 0..60 { w.frame() }
+            w.brains[0].on = 1
+            let q: u64 = plan.quality.to_u64()
+            let hit: i64 = (w.hearts[0].dealt - dealt).to_i64()
+            let net: i64 = hit - (w.hearts[0].fed - fed).to_i64()
+            shots[q] += 1
+            gain[q] += net - plan.cost.to_i64()
+            guess[q] += plan.knock.to_i64()
+            real[q] += hit
+            if net.to_f32() > plan.cost * 1.2 { paid[q] += 1 }
+            if w.hearts[0].strikes > strikes { struck[q] += 1 }
         }
-        w.hearts[0].x = 252.0
-        w.hearts[1].x = 306.0
-        press(mut w, 30, 0.0, 9)
-        let a: i64 = w.hearts[0].held.to_i64()
-        let b: i64 = w.hearts[1].held.to_i64()
-        let spin: f32 = if s % 2 == 0 { 1.0 } else { -1.0 }
-        press(mut w, 240, spin, plan)
-        mine += w.hearts[1].held.to_i64() - b
-        theirs += w.hearts[0].held.to_i64() - a
-        if w.hearts[1].x < 285.0 || duel.length(w.hearts[0].x - w.hearts[1].x, w.hearts[0].y - w.hearts[1].y) > 80.0 { clear += 1 }
     }
-    let n: i64 = rounds.to_i64()
-    "escape plan $plan escaper ${mine / n} attacker ${theirs / n} clear $clear of $rounds\n"
+    let line = ""
+    for q: u64 in 0..4 {
+        let name = if q == 0 { "miss" } else if q == 1 { "feeds" } else if q == 2 { "pays" } else { "heart" }
+        let n: i64 = if shots[q] > 0 { shots[q] } else { 1 }
+        line.push("aim $name: ${shots[q]} shots, paid ${paid[q] * 100 / n}%, reached heart ${struck[q] * 100 / n}%, gain ${gain[q] / n}, knocked ${real[q] / n} (forecast ${guess[q] / n})\n")
+    }
+    line
 }
 
-/// The attacker chases and fires a medium jet every two seconds.
-priv fn press(mut w: duel.World, frames: u64, spin: f32, plan: u32) {
-    for f: u64 in 0..frames {
-        let dx: f32 = w.hearts[1].x - w.hearts[0].x
-        let dy: f32 = w.hearts[1].y - w.hearts[0].y
-        let d: f32 = duel.length(dx, dy) + 0.001
-        let charging: bool = f % 120 > 80 && f % 120 < 112
-        w.inputs[0] = duel.Input { move_x: dx / d, move_y: dy / d, aim_x: dx, aim_y: dy, fire: if charging { 1 } else { 0 } }
-        let hold: u64 = if plan == duel.ESCAPE_BLAST { 54 } else { 7 }
-        let fire: u32 = if plan != 9 && f < hold { 1 } else { 0 }
-        let slide: bool = plan == duel.ESCAPE_SLIDE
-        w.inputs[1] = duel.Input {
-            move_x: 0.0
-            move_y: spin
-            aim_x: if slide { 0.0 } else { 0.0 - dx }
-            aim_y: if slide { 0.0 - spin } else { 0.0 - dy }
-            fire
+/// Side 2 is held against the right wall, then tries one way out against three kinds of attacker.
+/// The score is what the escaper gained on the attacker over three seconds, in drops.
+priv fn escapes(plan: u32, first: u64, rounds: u64) -> str {
+    let line = "escape plan $plan"
+    for style: u32 in 0..3 {
+        let mine: i64 = 0
+        let theirs: i64 = 0
+        for s: u64 in first..(first + rounds) {
+            let w = pinned(s)
+            let a: i64 = w.hearts[0].held.to_i64()
+            let b: i64 = w.hearts[1].held.to_i64()
+            let spin: f32 = if s % 2 == 0 { 1.0 } else { -1.0 }
+            for f: u64 in 0..180 {
+                w.inputs[0] = attack(w, style, f)
+                w.inputs[1] = escape(w, plan, spin, f)
+                w.frame()
+            }
+            mine += w.hearts[1].held.to_i64() - b
+            theirs += w.hearts[0].held.to_i64() - a
         }
+        let n: i64 = rounds.to_i64()
+        let who = if style == 0 { "charger" } else if style == 1 { "dodger" } else { "interceptor" }
+        line.push(" | $who ${(mine - theirs) / n} (${mine / n}, ${theirs / n})")
+    }
+    line.push("\n")
+    line
+}
+
+/// Both sides settled, with the attacker's blood pressed up against the trapped heart.
+priv fn pinned(seed: u64) -> duel.World {
+    let w = duel.World.basin(seed + 500)
+    for f: u64 in 0..150 {
+        w.inputs[0] = duel.no_input()
+        w.inputs[1] = duel.no_input()
+        w.inputs[1].move_x = 1.0
+        w.inputs[0].move_x = if w.hearts[0].x < 246.0 { 1.0 } else { 0.0 }
+        w.inputs[0].move_y = (90.0 - w.hearts[0].y) * 0.1
+        w.inputs[1].move_y = (90.0 - w.hearts[1].y) * 0.1
         w.frame()
     }
+    w
+}
+
+/// 0 closes in and fires full blasts, 1 sidesteps a charging heart, 2 cuts off where it's heading.
+priv fn attack(w: duel.World, style: u32, f: u64) -> duel.Input {
+    let me = w.hearts[0]
+    let foe = w.hearts[1]
+    let ahead: f32 = if style == 2 { 0.45 } else { 0.0 }
+    let dx: f32 = foe.x + foe.vx * ahead - me.x
+    let dy: f32 = foe.y + foe.vy * ahead - me.y
+    let d: f32 = duel.length(dx, dy) + 0.001
+    let input = duel.Input { move_x: dx / d, move_y: dy / d, aim_x: dx, aim_y: dy, fire: 0 }
+    if d < 50.0 {
+        input.move_x = 0.0
+        if style != 2 { input.move_y = 0.0 }
+    }
+    if style == 1 && foe.charge > 0.35 {
+        input.move_x = 0.0 - dy / d - dx / d * 0.4
+        input.move_y = dx / d
+    }
+    let wind: u64 = if style == 0 { 54 } else { 32 }
+    input.fire = if f >= 10 && (f - 10) % 85 < wind { 1 } else { 0 }
+    input
+}
+
+/// Fires once in the way the plan says, then swims for open water.
+priv fn escape(w: duel.World, plan: u32, spin: f32, f: u64) -> duel.Input {
+    let me = w.hearts[1]
+    let dx: f32 = w.hearts[0].x - me.x
+    let dy: f32 = w.hearts[0].y - me.y
+    let slide: bool = plan == duel.ESCAPE_SLIDE
+    let hold: u64 = if plan == duel.ESCAPE_BLAST { 54 } else if plan == 9 { 0 } else { 8 }
+    // Going round the attacker along the wall, then out.
+    let input = duel.Input { move_x: 0.0, move_y: spin, aim_x: dx, aim_y: dy, fire: if f < hold { 1 } else { 0 } }
+    if plan == duel.ESCAPE_BLAST && f < hold { input.move_y = 0.0 }
+    if slide {
+        input.aim_x = 0.0
+        input.aim_y = 0.0 - spin
+    }
+    if f > 75 { input.move_x = -1.0 }
+    input
 }
 
 /// Rounds won against the rival by a one-trick player: 0 stands still, 1 only swims for blood, 2 only

@@ -1,0 +1,92 @@
+/// Tells a charging player what their shot would do if they let go now. It walks along the jet's path
+/// instead of simulating it, and `balance aim` checks it against real shots.
+namespace duel
+
+pub const MISS: u32 = 0
+pub const FEEDS: u32 = 1
+pub const PAYS: u32 = 2
+pub const HEART_SHOT: u32 = 3
+
+@repr(C)
+@derive(Copy)
+pub struct Forecast {
+    quality: u32
+    /// How far along the aim line the jet gets.
+    depth: f32
+    /// Enemy drops it should knock loose, and what it costs to fire.
+    knock: f32
+    cost: f32
+}
+
+pub fn no_forecast() -> Forecast { Forecast { quality: MISS, depth: 0.0, knock: 0.0, cost: 0.0 } }
+
+/// How far a jet flies through open water.
+pub fn jet_range(power: f32) -> f32 {
+    let time: f32 = 0.5 + 0.4 * power
+    (215.0 + 175.0 * power) * (1.0 - std.f32.exp(-0.7 * time)) / 0.7
+}
+
+pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> Forecast {
+    let me: Heart = w.hearts[p]
+    let d: f32 = length(aim_x, aim_y)
+    if d < 0.001 { return no_forecast() }
+    let ux: f32 = aim_x / d
+    let uy: f32 = aim_y / d
+    let cost: f32 = std.num.min(jet_drops(power), me.held).to_f32()
+    let speed: f32 = 215.0 + 175.0 * power
+    let range: f32 = std.f32.min(jet_range(power), 299.0)
+    // Enemy blood in the jet's path, counted in six-unit slices.
+    let slices: [f32; 50] = [0.0; 50]
+    let side: u8 = (p + 1).to_u8()
+    for i: u64 in 0..DROPS {
+        let o: u8 = w.owner[i]
+        if o == 0 || o == side || w.flight[i] > 0.0 { continue }
+        let foe: Heart = w.hearts[o.to_u64() - 1]
+        let ax: f32 = w.x[i] - me.x
+        let ay: f32 = w.y[i] - me.y
+        let first: f32 = ax * ux + ay * uy
+        if first < 0.0 || first > range { continue }
+        // The pool keeps drifting while the jet is on its way.
+        let late: f32 = first / speed
+        let along: f32 = (ax + foe.vx * late) * ux + (ay + foe.vy * late) * uy
+        let across: f32 = ((ax + foe.vx * late) * uy - (ay + foe.vy * late) * ux).abs()
+        if along >= 0.0 && along < range && across < 4.2 + along * (0.07 - 0.035 * power) {
+            slices[(along / 6.0).to_u64()] += 1.0
+        }
+    }
+    let heart_at: f32 = 1.0e9
+    for q: u64 in 0..SIDES {
+        let foe: Heart = w.hearts[q]
+        if q == p || foe.active == 0 { continue }
+        let late: f32 = length(foe.x - me.x, foe.y - me.y) / speed
+        let ax: f32 = foe.x + foe.vx * late - me.x
+        let ay: f32 = foe.y + foe.vy * late - me.y
+        let along: f32 = ax * ux + ay * uy
+        if along > 0.0 && (ax * uy - ay * ux).abs() < HEART_RADIUS { heart_at = std.f32.min(heart_at, along) }
+    }
+    let first: f32 = w.first_punch(p, power)
+    let knock: f32 = 0.0
+    let fed: f32 = 0.0
+    let depth: f32 = range
+    let struck: bool = false
+    for s: u64 in 0..50 {
+        let at: f32 = s.to_f32() * 6.0
+        if at > range { break }
+        if heart_at < at {
+            struck = true
+            depth = heart_at
+            break
+        }
+        if slices[s] <= 0.0 { continue }
+        let punch: f32 = first - at * PUNCH_FADE - knock / cost
+        if punch < 1.0 {
+            depth = at
+            fed = cost
+            break
+        }
+        knock += std.f32.min(slices[s], cost * (punch - 0.5))
+    }
+    let gain: f32 = knock - fed
+    let quality: u32 = if knock < 3.0 && fed <= 0.0 { MISS } else if struck { HEART_SHOT } else if gain > cost * 1.2 { PAYS } else { FEEDS }
+    Forecast { quality, depth, knock, cost }
+}

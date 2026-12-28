@@ -20,7 +20,6 @@ pub const PLAYING: u32 = 0
 pub const FINISHED: u32 = 1
 
 @repr(C)
-@derive(Copy)
 pub struct Heart {
     x: f32
     y: f32
@@ -36,6 +35,12 @@ pub struct Heart {
     jet_left: u32
     held: u32
     active: u32
+    /// Running totals: wind-ups lost to a hit, enemy drops knocked loose, own drops the enemy absorbed,
+    /// and jet drops that reached an enemy heart.
+    spoiled: u32
+    dealt: u32
+    fed: u32
+    strikes: u32
 }
 
 /// What a player or a rival's brain wants this tick. Both go through the same rules.
@@ -104,12 +109,14 @@ pub struct World {
     clashes: u32
     clash_x: f32
     clash_y: f32
+    /// What side 1's shot would do if released now.
+    aim: Forecast
 }
 
 pub fn no_heart() -> Heart {
     Heart {
         x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, charge: 0.0, reload: 0.0, clash_wait: 0.0,
-        jet_x: 1.0, jet_y: 0.0, jet_power: 0.0, jet_left: 0, held: 0, active: 0,
+        jet_x: 1.0, jet_y: 0.0, jet_power: 0.0, jet_left: 0, held: 0, active: 0, spoiled: 0, dealt: 0, fed: 0, strikes: 0,
     }
 }
 
@@ -128,9 +135,10 @@ pub fn World.basin(seed: u64) -> World {
         x: [0.0; 1200], y: [0.0; 1200], vx: [0.0; 1200], vy: [0.0; 1200], flight: [0.0; 1200],
         owner: [0; 1200], touch: [0; 1200], punch: [0.0; 1200], soak: [0.0; 1200],
         old_x: [0.0; 1200], old_y: [0.0; 1200], cell_start: [0; 1675], cell_drop: [0; 1200],
-        hearts: [no_heart(); 4], inputs: [no_input(); 4], brains: [no_brain(); 4],
+        hearts: [no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 4], brains: [no_brain(); 4],
         rng: std.rand.splitmix_mix(seed + 1), time_left: ROUND_SECONDS, phase: PLAYING, winner: 0,
         jets: 0, hits: 0, heart_hits: 0, absorbed: 0, clashes: 0, clash_x: 0.0, clash_y: 0.0,
+        aim: no_forecast(),
     }
     w.place_heart(0, 78.0, 90.0)
     w.place_heart(1, 242.0, 90.0)
