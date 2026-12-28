@@ -2,6 +2,7 @@
 // All the rules live in ../duel/*.blood.
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
+import { fontReady, writeTitle } from './title.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
@@ -56,7 +57,16 @@ function resize() {
   const across = view.turned ? HEIGHT : WIDTH, down = view.turned ? WIDTH : HEIGHT;
   view.scale = Math.min((liquid.width - side * 2) / (across + 14), (liquid.height - top - foot) / (down + 14));
   base = { x: (liquid.width - across * view.scale) / 2, y: top + (liquid.height - top - foot - down * view.scale) * (thumbs ? 0.12 : 0.5) };
+  if (!renderer || (screen !== 'title' && screen !== 'loading')) return;
+  // The title is written into the basin itself, and the page's words go underneath it.
+  const kind = view.turned ? 'tall' : short ? 'banner' : 'poster';
+  if (title.kind !== kind) { title.page = writeTitle(view.turned, short); title.kind = kind; renderer.write(title.page); }
+  const px = (v) => `${v / dpr}px`;
+  $('title').style.setProperty('--below', px(base.y + title.page.below * view.scale));
+  $('title').style.setProperty('--u', px(view.scale));
+  $('title').style.setProperty('--foot', px(base.y + (down + 8) * view.scale));
 }
+const title = { kind: '', page: null, amount: 0 };
 // If frames keep coming late, draw fewer pixels. If that doesn't help, put them back and leave it.
 const pace = { lag: STEP, late: 0, before: 0, trial: 0, done: false };
 function keepPace(dt) {
@@ -652,16 +662,21 @@ function loop(now) {
     if (freeze > 0) freeze -= dt;
     // The last moments of a round play out in slow motion.
     else owed = Math.min(owed + dt * (outro > 0 ? 0.35 : 1), STEP * 4);
-    while (owed >= STEP) { owed -= STEP; step(); }
+    while (owed >= STEP) { owed -= STEP; if (screen !== 'title') step(); }
     heartbeat(dt);
     trauma = Math.max(0, trauma - dt * 1.7);
     flash = Math.max(0, flash - dt * 5);
   }
+  // The title wells up on arrival and drains away when a duel starts.
+  title.amount = Math.min(1, Math.max(0, title.amount + (screen === 'title' ? dt / 1.3 : -dt / 0.55)));
   const back = STEP - Math.min(owed, STEP);
   const shake = calm.matches || still ? 0 : trauma * trauma * view.scale * 5 * (demo ? 0.3 : 1);
   view.x = base.x + Math.sin(now * 0.071) * shake;
   view.y = base.y + Math.sin(now * 0.093 + 2) * shake;
-  renderer.draw(views(), back, view, calm.matches ? 0 : flash, still || freeze > 0, [0, 1].flatMap((p) => [heart(p, HEART.x), heart(p, HEART.y), sinceBeat, heart(p, HEART.active) * (calm.matches ? 0 : 0.34)]));
+  const alone = screen === 'title', beating = calm.matches ? 0 : 0.34;
+  const rings = [0, 1].flatMap((p) => alone ? [...title.page.hearts[p], sinceBeat, beating] : [heart(p, HEART.x), heart(p, HEART.y), sinceBeat, heart(p, HEART.active) * beating]);
+  renderer.draw(views(), back, view, calm.matches ? 0 : flash, still || freeze > 0, rings,
+    { alone, amount: calm.matches ? +alone : 1 - (1 - title.amount) ** 2, time: calm.matches ? 0 : now / 1000 });
   drawMarks(back, still ? 0 : dt);
   hud();
 }
@@ -669,7 +684,8 @@ function loop(now) {
 try {
   renderer = makeRenderer(liquid);
   if (!renderer) throw new Error('This game needs WebGL 2, which this browser has turned off or doesn’t support.');
-  await load();
+  await Promise.all([load(), fontReady()]);
+  document.body.classList.add('inked');
   addEventListener('resize', resize);
   resize();
   reset(true);

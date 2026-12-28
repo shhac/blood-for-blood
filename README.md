@@ -52,6 +52,7 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `duel/rival.blood` | The CPU rival, which adjusts to how well you do |
 | `duel/balance.blood` | Simulated matches for tuning |
 | `web/` | The page, renderer, input and sound |
+| `web/title.js` | Writes the title as liquid for the renderer |
 | `web/art/` | The two hearts, whole and cracked |
 
 ## License

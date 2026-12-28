@@ -56,6 +56,21 @@ void main() {
   color = vec4(smoothstep(0.55, 1.6, f.rgb) * 0.42, 1.0);
 }`;
 
+// The title is a height map written by title.js. It wells up, breathes and drains away.
+const INK_FS = `#version 300 es
+precision highp float;
+uniform sampler2D letters; uniform vec2 size; uniform float gain, amount, time;
+out vec4 color;
+void main() {
+  vec2 w = gl_FragCoord.xy / size;
+  vec2 p = w * vec2(${WIDTH}.0, ${HEIGHT}.0);
+  w += vec2(sin(p.y * 0.13 + time * 1.1) + sin(p.x * 0.07 - time * 0.7), cos(p.x * 0.11 + time * 0.9)) * 0.28 / vec2(${WIDTH}.0, ${HEIGHT}.0);
+  vec3 f = texture(letters, w).rgb;
+  float patchy = 0.5 + 0.25 * sin(p.x * 0.21 + p.y * 0.08) + 0.25 * sin(p.y * 0.19 - p.x * 0.06);
+  f = max(f - (1.0 - amount) * (2.0 + 2.6 * patchy), 0.0);
+  color = vec4(f, (f.r + f.g + f.b) * 0.5) * gain;
+}`;
+
 const NOISE = `float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float cloud(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -301,11 +316,12 @@ export function makeRenderer(canvas) {
     return { tex, fb, w, h, ok: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE };
   };
 
-  let splat, look, mark, field, stain, ware, gain, quad, buffers, vao, plain;
+  let splat, look, mark, ink, letters, page, field, stain, ware, gain, quad, buffers, vao, plain;
   const setup = () => {
     splat = program(SPLAT_VS, SPLAT_FS);
     look = program(FULL_VS, LOOK_FS);
     mark = program(FULL_VS, STAIN_FS);
+    ink = program(FULL_VS, INK_FS);
     // Half floats keep the surface smooth. Without them, squeeze the same range into 8 bits.
     const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     field = float ? target(gl.RGBA16F, gl.HALF_FLOAT, fw, fh) : { ok: false };
@@ -332,6 +348,15 @@ export function makeRenderer(canvas) {
       return b;
     });
   };
+  /// Hands over the title from title.js, kept so a lost context can be put back.
+  const write = (next) => {
+    page = next;
+    letters = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, letters);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, page.w, page.h, 0, gl.RGBA, gl.FLOAT, page.data);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  };
   const glazeOnce = () => {
     const p = program(FULL_VS, WARE_FS);
     ware = target(gl.RGBA8, gl.UNSIGNED_BYTE, WIDTH * 4, HEIGHT * 4);
@@ -347,7 +372,7 @@ export function makeRenderer(canvas) {
   glazeOnce();
   let lost = false, tick = 0;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
-  canvas.addEventListener('webglcontextrestored', () => { setup(); glazeOnce(); lost = false; });
+  canvas.addEventListener('webglcontextrestored', () => { setup(); glazeOnce(); if (page) write(page); lost = false; });
 
   const clean = () => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
@@ -357,7 +382,8 @@ export function makeRenderer(canvas) {
   clean();
 
   // `arrays` is [x, y, vx, vy, flight, owner]; `back` is how far behind the simulation to draw.
-  const draw = (arrays, back, view, flash, still, hearts) => {
+  // `title` says how much of the title is there, and whether the match is hidden behind it.
+  const draw = (arrays, back, view, flash, still, hearts, title) => {
     if (lost) return;
     arrays.forEach((a, i) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[i]);
@@ -374,13 +400,23 @@ export function makeRenderer(canvas) {
     gl.uniform1f(splat.u.back, back);
     gl.uniform1f(splat.u.gain, gain);
     gl.bindVertexArray(vao);
-    for (const mist of [0, 1]) {
+    if (!title.alone) for (const mist of [0, 1]) {
       gl.uniform1f(splat.u.mist, mist);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, arrays[0].length);
     }
 
     gl.bindVertexArray(plain);
     gl.activeTexture(gl.TEXTURE0);
+    if (title.amount > 0 && letters) {
+      gl.useProgram(ink.p);
+      gl.bindTexture(gl.TEXTURE_2D, letters);
+      gl.uniform1i(ink.u.letters, 0);
+      gl.uniform2f(ink.u.size, field.w, field.h);
+      gl.uniform1f(ink.u.gain, gain);
+      gl.uniform1f(ink.u.amount, title.amount);
+      gl.uniform1f(ink.u.time, title.time);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
     gl.bindTexture(gl.TEXTURE_2D, field.tex);
     if (!still) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
@@ -428,5 +464,5 @@ export function makeRenderer(canvas) {
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
-  return { draw, clean };
+  return { draw, clean, write };
 }

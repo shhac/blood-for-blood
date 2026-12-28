@@ -92,6 +92,14 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
 h1, h2 { font: italic 600 clamp(52px, 11vmin, 128px)/.95 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 h2 { font-size: clamp(44px, 8vmin, 92px); }
 .pitch { max-width: 36em; font-size: 18px; color: var(--bone); text-wrap: balance; }
+/* The title lies in the basin as liquid; the heading stays for screen readers and as a fallback. */
+.inked #title { justify-content: flex-start; padding-top: var(--below); gap: 8px; background: none; }
+.inked #title h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.inked #title .pitch { color: #43161d; font-weight: 600; font-size: clamp(16px, calc(var(--u) * 5.6), 32px); max-width: min(36em, 76vw); }
+.inked #title button { font-size: clamp(17px, calc(var(--u) * 5.6), 32px); padding: .75em 1.7em; }
+.inked #title .keys { font-size: clamp(14px, calc(var(--u) * 4.5), 20px); }
+.inked #title .keys { position: absolute; top: var(--foot); left: 0; right: 0; }
+.inked #title .keys div { display: flex; align-items: center; gap: 10px; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 .panel button {
   margin: 10px 0;
@@ -139,6 +147,10 @@ body:not([data-screen="play"]) #pause { display: none; }
   .score img { width: 38px; height: 38px; }
   .score .crown { width: 18px; }
   #tools { right: auto; left: 50%; transform: translateX(-50%); }
+  .inked #title { gap: 14px; }
+  .inked #title .pitch { max-width: 15em; font-size: min(16px, 4.2vw); }
+  .inked #title .keys { gap: 10px 26px; padding-top: 10px; }
+  .inked #title .keys div { display: block; }
   #hint { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 114px); font-size: 16px; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
@@ -151,6 +163,10 @@ body:not([data-screen="play"]) #pause { display: none; }
   #hint { bottom: 8px; font-size: 14px; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
   #tools { top: max(4px, env(safe-area-inset-top)); bottom: auto; }
   .panel { gap: 8px; }
+  .inked #title { gap: 2px; }
+  .inked #title .pitch { max-width: 26em; font-size: 15px; }
+  .inked #title button { padding: 11px 28px; margin: 6px 0; }
+  .inked #title .keys { gap: 4px 28px; font-size: 13px; }
   #trophy { width: 84px; height: 84px; }
 }
 @media (max-width: 380px) { #hint { font-size: 14px !important; } .score b { font-size: 21px; } .score img { width: 32px; height: 32px; } }
