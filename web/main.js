@@ -552,7 +552,7 @@ function drawMarks(back, dt) {
     if (t >= 1) continue;
     const [x, y0] = toScreen(f.x, f.y), size = Math.max(u * 10, 21 * dpr);
     // They rise clear of the heart, whichever way the basin is turned.
-    const y = y0 - u * (f.lift + (1 - (1 - t) ** 2) * 11);
+    const y = Math.max(view.y + size, y0 - u * (f.lift + (1 - (1 - t) ** 2) * 11));
     const color = f.icon === 'burst' ? '#ffc65a' : f.icon ? '#d9ccc4' : f.p === 1 ? '#c9b3ff' : f.good ? '#fff6ee' : '#ff7b7f';
     pen.globalAlpha = Math.min(1, (1 - t) * 2.2);
     pen.font = `italic 700 ${size}px "Bodoni Moda", Georgia, serif`;

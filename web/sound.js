@@ -18,12 +18,25 @@ export function makeSound() {
     hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = hiss.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const tone = ctx.createOscillator(), level = ctx.createGain();
-    tone.type = 'triangle';
+    // Winding up: blood rushing through a vessel in pulses, over a low strain.
+    const rush = ctx.createBufferSource(), pipe = ctx.createBiquadFilter(), pulse = ctx.createGain(), level = ctx.createGain();
+    const beat = ctx.createOscillator(), depth = ctx.createGain(), strain = ctx.createOscillator(), low = ctx.createGain();
+    rush.buffer = hiss;
+    rush.loop = true;
+    pipe.type = 'bandpass';
+    pipe.Q.value = 1.6;
+    pipe.frequency.value = 220;
+    pulse.gain.value = 0.55;
+    depth.gain.value = 0.45;
+    beat.frequency.value = 3;
+    strain.frequency.value = 62;
+    low.gain.value = 0.22;
     level.gain.value = 0;
-    tone.connect(level).connect(world);
-    tone.start();
-    charge = { tone, level };
+    beat.connect(depth).connect(pulse.gain);
+    rush.connect(pipe).connect(pulse).connect(level).connect(world);
+    strain.connect(low).connect(pulse);
+    for (const n of [rush, beat, strain]) n.start();
+    charge = { pipe, beat, strain, level, bubble: 0 };
   };
   const thump = (at, from, to, long, loud, shape = 'sine') => {
     const o = ctx.createOscillator(), g = ctx.createGain();
@@ -54,6 +67,18 @@ export function makeSound() {
     s.start(at, Math.random() * 0.5);
     s.stop(at + long + 0.02);
   };
+  // A bubble rises in pitch as it shrinks.
+  const bubble = (loud) => {
+    const at = ctx.currentTime, long = 0.045 + Math.random() * 0.05, f = 260 + Math.random() * 420, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(f, at);
+    o.frequency.exponentialRampToValueAtTime(f * 1.9, at + long);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(loud, at + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + long);
+    o.connect(g).connect(world);
+    o.start(at);
+    o.stop(at + long + 0.02);
+  };
   const ready = () => ctx && ctx.state === 'running';
   return {
     start,
@@ -70,12 +95,21 @@ export function makeSound() {
       // Close to death, the rest of the world goes muffled.
       muffle.frequency.setTargetAtTime(fear > 0.75 ? 1100 : 18000, at, 0.25);
     },
-    good() { if (ready()) thump(ctx.currentTime, 880, 860, 0.09, 0.10, 'triangle'); },
+    // A fingernail on porcelain.
+    good() { if (ready()) for (const [f, k, long] of [[1310, 0.12, 0.16], [2170, 0.07, 0.11], [3540, 0.04, 0.07]]) thump(ctx.currentTime, f, f * 0.995, long, k); },
     spoil(pan) { if (ready()) { wet(2600, 700, 0.16, 0.5, 3, pan); thump(ctx.currentTime, 330, 95, 0.2, 0.4, 'triangle'); } },
     charging(level) {
       if (!ready()) return;
-      charge.level.gain.setTargetAtTime(level > 0 ? 0.02 + level * 0.05 : 0, ctx.currentTime, 0.02);
-      charge.tone.frequency.setTargetAtTime(90 + level * level * 190, ctx.currentTime, 0.03);
+      const at = ctx.currentTime;
+      charge.level.gain.setTargetAtTime(level > 0 ? 0.16 + level * 0.34 : 0, at, 0.025);
+      if (level <= 0) return;
+      charge.pipe.frequency.setTargetAtTime(220 + level * level * 620, at, 0.04);
+      charge.beat.frequency.setTargetAtTime(3 + level * 8, at, 0.04);
+      charge.strain.frequency.setTargetAtTime(62 + level * 44, at, 0.04);
+      if (at > charge.bubble) {
+        bubble(0.05 + level * 0.09);
+        charge.bubble = at + (0.17 - level * 0.11) * (0.6 + Math.random() * 0.8);
+      }
     },
     jet(power, pan) { if (ready()) { wet(700 + power * 500, 240, 0.22 + power * 0.2, 0.35 + power * 0.4, 0.9, pan); thump(ctx.currentTime, 120, 50, 0.14, 0.25 + power * 0.35); } },
     splat(size, pan) {

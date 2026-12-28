@@ -191,15 +191,15 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   vec3 n = normalize(vec3(tilt, 1.0));
 
   vec3 crimson = mix(vec3(0.88, 0.075, 0.09), vec3(0.50, 0.004, 0.028), deep);
-  crimson *= 1.0 + streak * 0.33 * deep;
-  crimson.r += max(streak, 0.0) * 0.09 * deep;
+  crimson *= 1.0 + streak * 0.07 * deep;
+  crimson.r += max(streak, 0.0) * 0.03 * deep;
   vec3 ink = mix(vec3(0.20, 0.16, 0.25), vec3(0.030, 0.022, 0.046), smoothstep(0.0, 0.75, deep));
   // The rival's blood has an oily film that turns violet and teal with the angle and the flow.
   float film = n.x * 1.9 - n.y * 1.3 + streak * 1.15 + time * 0.05;
   vec3 oil = 0.5 + 0.5 * cos(6.2832 * (film + vec3(0.02, 0.36, 0.72)));
   oil = mix(vec3(0.42, 0.30, 0.78), oil * vec3(0.62, 0.62, 0.95), 0.55);
   ink += oil * (0.022 + 0.24 * pow(1.0 - n.z, 0.9) + 0.040 * max(streak, 0.0)) * smoothstep(0.1, 0.8, deep);
-  vec3 loose = mix(vec3(0.90, 0.55, 0.50), vec3(0.64, 0.23, 0.23), deep) * (1.0 + streak * 0.16);
+  vec3 loose = mix(vec3(0.90, 0.55, 0.50), vec3(0.64, 0.23, 0.23), deep) * (1.0 + streak * 0.07);
   vec3 body = crimson * share.r + ink * share.g + loose * share.b;
 
   // Where two sides press together, the front line goes dark.
