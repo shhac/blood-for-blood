@@ -95,7 +95,7 @@ h2 { font-size: clamp(44px, 8vmin, 92px); }
 /* The title lies in the basin as liquid; the heading stays for screen readers and as a fallback. */
 .inked #title { justify-content: flex-start; padding-top: var(--below); gap: 8px; background: none; }
 .inked #title h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.inked #title .pitch { color: #43161d; font-weight: 600; font-size: clamp(16px, calc(var(--u) * 5.6), 32px); max-width: min(36em, 76vw); }
+.inked #title .pitch { color: #3a1017; text-shadow: 0 0 6px #f1eae0, 0 0 14px #f1eae0, 0 0 14px #f1eae0; font-weight: 600; font-size: clamp(16px, calc(var(--u) * 5.6), 32px); max-width: min(36em, 76vw); }
 .inked #title button { font-size: clamp(17px, calc(var(--u) * 5.6), 32px); padding: .75em 1.7em; }
 .inked #title .keys { font-size: clamp(14px, calc(var(--u) * 4.5), 20px); }
 .inked #title .keys { position: absolute; top: var(--foot); left: 0; right: 0; }

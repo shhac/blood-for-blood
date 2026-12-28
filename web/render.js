@@ -116,7 +116,7 @@ void main() {
 const LOOK_FS = `#version 300 es
 precision highp float;
 uniform sampler2D field, stain, ware;
-uniform vec2 origin; uniform mat2 toWorld; uniform vec2 light; uniform float gain, px, flash, time;
+uniform vec2 origin; uniform mat2 toWorld; uniform vec2 light; uniform float gain, px, flash, time, veil; uniform bool floating;
 uniform vec4 hearts[2]; // x, y, seconds since the last beat, strength
 out vec4 color;
 const vec2 BASIN = vec2(${WIDTH}.0, ${HEIGHT}.0);
@@ -239,6 +239,17 @@ void main() {
   vec2 w = origin + toWorld * gl_FragCoord.xy;
   float d = wall(w);
   vec3 c;
+  if (floating) {
+    // Only the title: its liquid, and the shadow it drops on whatever is below.
+    if (d > 0.0) discard;
+    vec4 f = F(w), over = F(w + light * 3.4);
+    float t = f.r + f.g + f.b, cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
+    float shade = smoothstep(0.1, 1.6, over.r + over.g + over.b) * 0.42;
+    if (max(cover, shade) < 0.004) discard;
+    c = cover > 0.0 ? liquid(w, f, t) : vec3(0.0);
+    color = vec4(mix(vec3(0.16, 0.05, 0.06) * shade, c, cover), mix(shade, 1.0, cover));
+    return;
+  }
   if (d > 0.0) {
     // A thick glazed rim with a gilded line, then the dark stone table under it.
     float rim = 7.0;
@@ -265,6 +276,7 @@ void main() {
     c = mix(glaze, table, smoothstep(rim - px, rim + px, d));
   } else {
     c = porcelain(w, d);
+    vec3 bare = c;
     vec4 f = F(w);
     float t = f.r + f.g + f.b;
     // Blood sits above the glaze: a soft shadow, with a little red light leaking through it.
@@ -274,6 +286,7 @@ void main() {
     c *= mix(vec3(1.0), leak, shade * 0.75);
     float cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
     if (cover > 0.0) c = mix(c, liquid(w, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
+    c = mix(mix(c, bare, veil), vec3(0.93, 0.90, 0.855) * (1.0 - 0.3 * smoothstep(-22.0, 0.0, d)), veil * 0.42);
     c *= 1.0 - 0.32 * smoothstep(-5.0, 0.0, d);
   }
   c = mix(c, vec3(1.0, 0.95, 0.92), flash * (d < 0.0 ? 0.35 : 0.06));
@@ -316,7 +329,7 @@ export function makeRenderer(canvas) {
     return { tex, fb, w, h, ok: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE };
   };
 
-  let splat, look, mark, ink, letters, page, field, stain, ware, gain, quad, buffers, vao, plain;
+  let splat, look, mark, ink, letters, page, over, field, stain, ware, gain, quad, buffers, vao, plain;
   const setup = () => {
     splat = program(SPLAT_VS, SPLAT_FS);
     look = program(FULL_VS, LOOK_FS);
@@ -327,6 +340,7 @@ export function makeRenderer(canvas) {
     field = float ? target(gl.RGBA16F, gl.HALF_FLOAT, fw, fh) : { ok: false };
     gain = 1;
     if (!field.ok) { field = target(gl.RGBA8, gl.UNSIGNED_BYTE, fw, fh); gain = 0.2; }
+    over = target(gain === 1 ? gl.RGBA16F : gl.RGBA8, gain === 1 ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, fw, fh);
     stain = target(gl.RGBA8, gl.UNSIGNED_BYTE, WIDTH * 2, HEIGHT * 2);
     quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -382,7 +396,7 @@ export function makeRenderer(canvas) {
   clean();
 
   // `arrays` is [x, y, vx, vy, flight, owner]; `back` is how far behind the simulation to draw.
-  // `title` says how much of the title is there, and whether the match is hidden behind it.
+  // `title` says how much of the title is there, and how far the match sinks under milky glaze.
   const draw = (arrays, back, view, flash, still, hearts, title) => {
     if (lost) return;
     arrays.forEach((a, i) => {
@@ -400,23 +414,13 @@ export function makeRenderer(canvas) {
     gl.uniform1f(splat.u.back, back);
     gl.uniform1f(splat.u.gain, gain);
     gl.bindVertexArray(vao);
-    if (!title.alone) for (const mist of [0, 1]) {
+    for (const mist of [0, 1]) {
       gl.uniform1f(splat.u.mist, mist);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, arrays[0].length);
     }
 
     gl.bindVertexArray(plain);
     gl.activeTexture(gl.TEXTURE0);
-    if (title.amount > 0 && letters) {
-      gl.useProgram(ink.p);
-      gl.bindTexture(gl.TEXTURE_2D, letters);
-      gl.uniform1i(ink.u.letters, 0);
-      gl.uniform2f(ink.u.size, field.w, field.h);
-      gl.uniform1f(ink.u.gain, gain);
-      gl.uniform1f(ink.u.amount, title.amount);
-      gl.uniform1f(ink.u.time, title.time);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    }
     gl.bindTexture(gl.TEXTURE_2D, field.tex);
     if (!still) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
@@ -435,6 +439,33 @@ export function makeRenderer(canvas) {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.disable(gl.BLEND);
+    // The title gets a field of its own, so it floats over the match instead of mixing into it.
+    const titled = title.amount > 0 && letters;
+    if (titled) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, over.fb);
+      gl.viewport(0, 0, over.w, over.h);
+      gl.useProgram(ink.p);
+      gl.bindTexture(gl.TEXTURE_2D, letters);
+      gl.uniform1i(ink.u.letters, 0);
+      gl.uniform2f(ink.u.size, over.w, over.h);
+      gl.uniform1f(ink.u.gain, gain);
+      gl.uniform1f(ink.u.amount, title.amount);
+      gl.uniform1f(ink.u.time, title.time);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      // As it drains away, it leaves a dried mark.
+      if (title.draining && !still) {
+        gl.bindTexture(gl.TEXTURE_2D, over.tex);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
+        gl.viewport(0, 0, stain.w, stain.h);
+        gl.useProgram(mark.p);
+        gl.enable(gl.BLEND);
+        gl.blendEquation(gl.MAX);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.disable(gl.BLEND);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, field.tex);
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -462,7 +493,19 @@ export function makeRenderer(canvas) {
       gl.uniform2f(look.u.origin, -view.x * k, (H - view.y) * k);
       gl.uniform2f(look.u.light, -0.65, -0.76);
     }
+    gl.uniform1f(look.u.veil, title.veil);
+    gl.uniform1i(look.u.floating, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (!titled) return;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, over.tex);
+    gl.uniform1i(look.u.floating, 1);
+    gl.uniform4fv(look.u['hearts[0]'], title.hearts);
+    gl.enable(gl.BLEND);
+    gl.blendEquation(gl.FUNC_ADD);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disable(gl.BLEND);
   };
   return { draw, clean, write };
 }

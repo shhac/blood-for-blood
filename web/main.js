@@ -662,21 +662,24 @@ function loop(now) {
     if (freeze > 0) freeze -= dt;
     // The last moments of a round play out in slow motion.
     else owed = Math.min(owed + dt * (outro > 0 ? 0.35 : 1), STEP * 4);
-    while (owed >= STEP) { owed -= STEP; if (screen !== 'title') step(); }
+    while (owed >= STEP) { owed -= STEP; if (!(screen === 'title' && calm.matches)) step(); }
     heartbeat(dt);
     trauma = Math.max(0, trauma - dt * 1.7);
     flash = Math.max(0, flash - dt * 5);
   }
-  // The title wells up on arrival and drains away when a duel starts.
+  // A practice match plays under the title. The title wells up on arrival and drains away when a duel starts.
   title.amount = Math.min(1, Math.max(0, title.amount + (screen === 'title' ? dt / 1.3 : -dt / 0.55)));
   const back = STEP - Math.min(owed, STEP);
   const shake = calm.matches || still ? 0 : trauma * trauma * view.scale * 5 * (demo ? 0.3 : 1);
   view.x = base.x + Math.sin(now * 0.071) * shake;
   view.y = base.y + Math.sin(now * 0.093 + 2) * shake;
-  const alone = screen === 'title', beating = calm.matches ? 0 : 0.34;
-  const rings = [0, 1].flatMap((p) => alone ? [...title.page.hearts[p], sinceBeat, beating] : [heart(p, HEART.x), heart(p, HEART.y), sinceBeat, heart(p, HEART.active) * beating]);
-  renderer.draw(views(), back, view, calm.matches ? 0 : flash, still || freeze > 0, rings,
-    { alone, amount: calm.matches ? +alone : 1 - (1 - title.amount) ** 2, time: calm.matches ? 0 : now / 1000 });
+  const onTitle = screen === 'title', beating = calm.matches ? 0 : 0.34;
+  const amount = calm.matches ? +onTitle : 1 - (1 - title.amount) ** 2;
+  const rings = [0, 1].flatMap((p) => [heart(p, HEART.x), heart(p, HEART.y), sinceBeat, heart(p, HEART.active) * beating]);
+  renderer.draw(views(), back, view, calm.matches || onTitle ? 0 : flash, still || freeze > 0, rings, {
+    amount, veil: 0.7 * (onTitle ? amount : amount ** 4), draining: !onTitle, time: calm.matches ? 0 : now / 1000,
+    hearts: title.page.hearts.flatMap((at) => [...at, sinceBeat, beating]),
+  });
   drawMarks(back, still ? 0 : dt);
   hud();
 }
