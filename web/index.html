@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Blood for Blood</title>
+<meta name="description" content="A 90-second liquid duel. Your blood is your health, your ammo and your score.">
+<meta name="theme-color" content="#130a0b">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/bodoni-moda-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="loading">
+<canvas id="liquid" aria-hidden="true"></canvas>
+<canvas id="marks" aria-hidden="true"></canvas>
+
+<header id="hud">
+  <div class="score you"><span>You</span><b id="held-you">500</b></div>
+  <time id="clock">1:30</time>
+  <div class="score rival"><b id="held-rival">500</b><span>Rival</span></div>
+  <div id="vial" aria-hidden="true"><i id="vial-you"></i><i id="vial-rival"></i></div>
+</header>
+
+<p id="hint" role="status"></p>
+<p id="call" aria-live="polite"></p>
+
+<main id="title" class="panel">
+  <h1>Blood for Blood</h1>
+  <p class="pitch">Your blood is your health, your ammo and your score. Hold the most after 90 seconds.</p>
+  <button id="start" type="button">Start the duel</button>
+  <dl class="keys">
+    <div><dt>Swim</dt><dd>WASD or arrow keys</dd></div>
+    <div><dt>Aim</dt><dd>Mouse</dd></div>
+    <div><dt>Fire</dt><dd>Hold to charge, release</dd></div>
+  </dl>
+  <dl class="keys touch">
+    <div><dt>Swim</dt><dd>Left thumb</dd></div>
+    <div><dt>Aim and charge</dt><dd>Right thumb</dd></div>
+    <div><dt>Fire</dt><dd>Let go</dd></div>
+  </dl>
+</main>
+
+<section id="result" class="panel" aria-live="polite">
+  <h2 id="verdict"></h2>
+  <p class="pitch" id="tally"></p>
+  <button id="again" type="button">Rematch</button>
+</section>
+
+<section id="paused" class="panel">
+  <h2>Paused</h2>
+  <button id="resume" type="button">Keep fighting</button>
+</section>
+
+<button id="mute" type="button" aria-pressed="false">Sound on</button>
+<script type="module" src="main.js"></script>
+</body>
+</html>

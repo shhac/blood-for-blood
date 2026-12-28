@@ -1,0 +1,119 @@
+namespace duel
+
+priv fn World.play(mut w: World, frames: u64) {
+    for _n: u64 in 0..frames { w.frame() }
+}
+
+priv fn World.total(w: World) -> u64 {
+    let n: u64 = 0
+    for i: u64 in 0..DROPS {
+        if w.owner[i] <= 2 { n += 1 }
+    }
+    n
+}
+
+test "no blood is created or lost, and none leaves the basin" (seed: u64) {
+    let w = World.basin(seed)
+    w.add_rival(0, 0.8)
+    w.add_rival(1, 0.8)
+    for _n: u64 in 0..20 {
+        w.play(60)
+        assert w.total() == DROPS
+        let held: u32 = w.hearts[0].held + w.hearts[1].held
+        assert held.to_u64() <= DROPS
+        for i: u64 in 0..DROPS {
+            assert w.x[i] >= 0.0 && w.x[i] <= WIDTH && w.y[i] >= 0.0 && w.y[i] <= HEIGHT
+        }
+    }
+}
+
+test "the same seed plays the same match" {
+    let a = World.basin(5)
+    let b = World.basin(5)
+    a.add_rival(0, 0.8)
+    a.add_rival(1, 0.8)
+    b.add_rival(0, 0.8)
+    b.add_rival(1, 0.8)
+    a.play(600)
+    b.play(600)
+    assert a.hearts[0].x == b.hearts[0].x
+    assert a.hearts[1].held == b.hearts[1].held
+    assert a.x[700] == b.x[700]
+}
+
+test "a settled heart keeps its blood" {
+    let w = World.basin(1)
+    w.play(300)
+    assert w.hearts[0].held >= 495
+    assert w.hearts[1].held >= 495
+}
+
+test "a jet costs blood and kicks the heart backwards" {
+    let w = World.basin(2)
+    w.play(30)
+    let x0: f32 = w.hearts[0].x
+    w.inputs[0] = Input { move_x: 0.0, move_y: 0.0, aim_x: 0.0, aim_y: -1.0, fire: 1 }
+    w.play(60)
+    let y0: f32 = w.hearts[0].y
+    let before: u32 = w.hearts[0].held
+    w.inputs[0].fire = 0
+    w.play(20)
+    assert w.jets == 1
+    assert w.hearts[0].held + 30 <= before
+    assert w.hearts[0].y > y0 + 12.0
+    assert (w.hearts[0].x - x0).abs() < 12.0
+}
+
+test "a wall stops the recoil" {
+    let w = World.basin(3)
+    w.hearts[0].y = HEIGHT - HEART_RADIUS
+    w.inputs[0] = Input { move_x: 0.0, move_y: 1.0, aim_x: 0.0, aim_y: -1.0, fire: 1 }
+    w.play(60)
+    w.inputs[0].fire = 0
+    w.play(10)
+    assert w.hearts[0].y > HEIGHT - HEART_RADIUS - 2.0
+}
+
+test "a clash makes both sides bleed, and only once a second" {
+    let w = World.basin(4)
+    w.hearts[1].x = w.hearts[0].x + 10.0
+    w.hearts[1].y = w.hearts[0].y
+    w.substep(SUBSTEP)
+    assert w.clashes == 1
+    assert w.hearts[0].held < 460 && w.hearts[1].held < 460
+    w.hearts[1].x = w.hearts[0].x + 10.0
+    w.substep(SUBSTEP)
+    assert w.clashes == 1
+}
+
+test "clash costs match the design" {
+    assert (clash_share(0.0, 50.0, 50.0) - 0.10).abs() < 0.001
+    assert (clash_share(400.0, 50.0, 50.0) - 0.25).abs() < 0.001
+    assert (clash_share(400.0, 200.0, 50.0) - 0.125).abs() < 0.001
+}
+
+test "smaller hearts are quicker" {
+    assert agility(200) > agility(500)
+    assert agility(500) > agility(900)
+}
+
+test "a drained heart is out and the other side wins" {
+    let w = World.basin(6)
+    for i: u64 in 0..DROPS {
+        if w.owner[i] == 2 { w.owner[i] = 1 }
+    }
+    w.frame()
+    assert w.phase == FINISHED
+    assert w.winner == 1
+}
+
+test "holding the most when time runs out wins" {
+    let w = World.basin(7)
+    w.spill(0, 200)
+    w.time_left = 0.01
+    w.frame()
+    assert w.phase == FINISHED
+    assert w.winner == 2
+}
+
+test "browser entry points run" { assert duel.wasm.root(7) == 500.0 }

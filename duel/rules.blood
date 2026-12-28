@@ -1,0 +1,338 @@
+/// The game on top of the liquid: moving, jets, soaking up, clashes and winning.
+namespace duel
+
+const TOP_SPEED: f32 = 105.0
+const HEART_DRAG: f32 = 4.0
+const CHARGE_SECONDS: f32 = 0.9
+const SOAK_SECONDS: f32 = 0.25
+/// Freshly spilled blood can't be soaked up for this long, so everyone gets a chance at it.
+const SPILL_SECONDS: f32 = 0.55
+/// A drop holding this much punch or more knocks an enemy drop loose. Below it, it gets absorbed.
+const ONE_PUNCH: f32 = 1.0
+
+pub fn jet_drops(power: f32) -> u32 { (9.0 + 27.0 * power).to_u32() }
+
+/// Advances the match by one 60 Hz frame.
+pub fn World.frame(mut w: World) {
+    if w.phase == FINISHED { return }
+    for p: u64 in 0..SIDES {
+        if w.hearts[p].active == 1 && w.brains[p].on == 1 { w.think(p, SUBSTEP * 2.0) }
+    }
+    w.substep(SUBSTEP)
+    w.substep(SUBSTEP)
+    w.time_left = std.f32.max(w.time_left - SUBSTEP * 2.0, 0.0)
+    w.judge()
+}
+
+/// The liquid keeps moving after the round ends, but nothing changes hands.
+pub fn World.settle(mut w: World) { w.flow(SUBSTEP) }
+
+pub fn World.substep(mut w: World, dt: f32) {
+    for p: u64 in 0..SIDES {
+        if w.hearts[p].active == 1 {
+            w.trigger(p, dt)
+            w.steer(p, dt)
+        }
+    }
+    w.clash()
+    w.flow(dt)
+    w.land_jets(dt)
+    w.soak_up(dt)
+    w.count_held()
+}
+
+/// Charging, releasing and the stream itself. Each drop fired kicks the heart backwards.
+priv fn World.trigger(mut w: World, p: u64, dt: f32) {
+    let input: Input = w.inputs[p]
+    let h: Heart = w.hearts[p]
+    h.reload = std.f32.max(h.reload - dt, 0.0)
+    if input.fire == 1 && h.reload <= 0.0 && h.jet_left == 0 && h.held > 30 {
+        h.charge = std.f32.min(h.charge + dt / CHARGE_SECONDS, 1.0)
+    } else if h.charge > 0.0 && h.jet_left == 0 {
+        let d: f32 = length(input.aim_x, input.aim_y)
+        if d > 0.001 && h.held > 30 {
+            h.jet_x = input.aim_x / d
+            h.jet_y = input.aim_y / d
+            h.jet_power = h.charge
+            h.jet_left = std.num.min(jet_drops(h.charge), h.held - 20)
+            h.reload = 0.3
+            w.jets += 1
+        }
+        h.charge = 0.0
+    }
+    w.hearts[p] = h
+    let burst: u32 = 0
+    while w.hearts[p].jet_left > 0 && burst < 2 {
+        w.fire_drop(p)
+        w.hearts[p].jet_left -= 1
+        burst += 1
+    }
+}
+
+priv fn World.fire_drop(mut w: World, p: u64) {
+    let h: Heart = w.hearts[p]
+    let mx: f32 = h.x + h.jet_x * (HEART_RADIUS + 2.0)
+    let my: f32 = h.y + h.jet_y * (HEART_RADIUS + 2.0)
+    let .Some(i) = w.nearest_held(p, mx, my) else { return }
+    let spread: f32 = w.random(-1.0, 1.0) * (0.10 - 0.05 * h.jet_power)
+    let speed: f32 = (215.0 + 175.0 * h.jet_power) * w.random(0.93, 1.05)
+    let side: f32 = w.random(-1.6, 1.6)
+    let (x, y) = inside_basin(mx - h.jet_y * side, my + h.jet_x * side, 1.6)
+    w.x[i] = x
+    w.y[i] = y
+    w.vx[i] = (h.jet_x - h.jet_y * spread) * speed
+    w.vy[i] = (h.jet_y + h.jet_x * spread) * speed
+    w.flight[i] = 0.5 + 0.4 * h.jet_power
+    w.punch[i] = 1.0 + 3.0 * h.jet_power
+    let kick: f32 = 4.6 * agility(h.held)
+    w.hearts[p].vx -= h.jet_x * kick
+    w.hearts[p].vy -= h.jet_y * kick
+}
+
+pub fn World.nearest_held(w: World, p: u64, x: f32, y: f32) -> Option<u64> {
+    let best: f32 = 1.0e9
+    let found: Option<u64> = .None
+    let side: u8 = (p + 1).to_u8()
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != side || w.flight[i] > 0.0 { continue }
+        let dx: f32 = w.x[i] - x
+        let dy: f32 = w.y[i] - y
+        let d: f32 = dx * dx + dy * dy
+        if d < best {
+            best = d
+            found = .Some(i)
+        }
+    }
+    found
+}
+
+/// Moves a heart. Wading through enemy blood slows it and shoves it back, which is how you crowd.
+priv fn World.steer(mut w: World, p: u64, dt: f32) {
+    let input: Input = w.inputs[p]
+    let h: Heart = w.hearts[p]
+    let side: u8 = (p + 1).to_u8()
+    let near: [u32; 64] = [0; 64]
+    let n: u64 = w.neighbours(h.x, h.y, NEAR, mut near)
+    let shove_x: f32 = 0.0
+    let shove_y: f32 = 0.0
+    let thick: f32 = 0.0
+    for k: u64 in 0..n {
+        let j: u64 = near[k].to_u64()
+        if w.owner[j] == 0 || w.owner[j] == side || w.flight[j] > 0.0 { continue }
+        let dx: f32 = h.x - w.x[j]
+        let dy: f32 = h.y - w.y[j]
+        let d: f32 = length(dx, dy) + 0.01
+        shove_x += dx / d
+        shove_y += dy / d
+        thick += 1.0
+    }
+    let wish: f32 = length(input.move_x, input.move_y)
+    let scale: f32 = if wish > 1.0 { 1.0 / wish } else { 1.0 }
+    let slowed: f32 = if h.charge > 0.0 { 0.75 } else { 1.0 }
+    let push: f32 = TOP_SPEED * HEART_DRAG * agility(h.held) * slowed * scale
+    let drag: f32 = 1.0 - (HEART_DRAG + thick * 0.35) * dt
+    h.vx = (h.vx + (input.move_x * push + shove_x * 60.0) * dt) * drag
+    h.vy = (h.vy + (input.move_y * push + shove_y * 60.0) * dt) * drag
+    h.clash_wait = std.f32.max(h.clash_wait - dt, 0.0)
+    let want_x: f32 = h.x + h.vx * dt
+    let want_y: f32 = h.y + h.vy * dt
+    let (x, y) = inside_basin(want_x, want_y, HEART_RADIUS)
+    // The wall takes whatever speed was going into it, recoil included.
+    h.vx = (x - h.x) / dt
+    h.vy = (y - h.y) / dt
+    h.x = x
+    h.y = y
+    w.hearts[p] = h
+}
+
+/// How much of its blood a heart spills in a clash: a tenth for a bump, a quarter at full speed.
+/// The clearly faster heart spills half as much.
+pub fn clash_share(closing: f32, mine: f32, theirs: f32) -> f32 {
+    let hard: f32 = std.f32.clamp((closing - 40.0) / 200.0, 0.0, 1.0)
+    let share: f32 = 0.10 + 0.15 * hard
+    if mine > theirs * 1.15 { share * 0.5 } else { share }
+}
+
+/// Both hearts bleed and bounce apart when they touch, then can't clash again for a second.
+priv fn World.clash(mut w: World) {
+    for a: u64 in 0..SIDES {
+        for b: u64 in (a + 1)..SIDES {
+            let ha: Heart = w.hearts[a]
+            let hb: Heart = w.hearts[b]
+            if ha.active == 0 || hb.active == 0 { continue }
+            let dx: f32 = hb.x - ha.x
+            let dy: f32 = hb.y - ha.y
+            let d: f32 = length(dx, dy)
+            if d >= HEART_RADIUS * 2.0 { continue }
+            let nx: f32 = if d > 0.001 { dx / d } else { 1.0 }
+            let ny: f32 = if d > 0.001 { dy / d } else { 0.0 }
+            let closing: f32 = (ha.vx - hb.vx) * nx + (ha.vy - hb.vy) * ny
+            let bounce: f32 = 55.0 + std.f32.max(closing, 0.0) * 0.45
+            let fast_a: f32 = length(ha.vx, ha.vy)
+            let fast_b: f32 = length(hb.vx, hb.vy)
+            w.hearts[a].vx = 0.0 - nx * bounce
+            w.hearts[a].vy = 0.0 - ny * bounce
+            w.hearts[b].vx = nx * bounce
+            w.hearts[b].vy = ny * bounce
+            if ha.clash_wait > 0.0 || hb.clash_wait > 0.0 { continue }
+            w.hearts[a].clash_wait = 1.0
+            w.hearts[b].clash_wait = 1.0
+            w.clashes += 1
+            w.clash_x = ha.x + dx * 0.5
+            w.clash_y = ha.y + dy * 0.5
+            w.spill(a, (ha.held.to_f32() * clash_share(closing, fast_a, fast_b)).to_u32())
+            w.spill(b, (hb.held.to_f32() * clash_share(closing, fast_b, fast_a)).to_u32())
+        }
+    }
+}
+
+/// Bursts the `count` drops nearest a heart outwards as loose blood.
+pub fn World.spill(mut w: World, p: u64, count: u32) {
+    let h: Heart = w.hearts[p]
+    let k: u32 = 0
+    while k < count {
+        let .Some(i) = w.nearest_held(p, h.x, h.y) else { return }
+        let turn: f32 = w.random(0.0, 6.28318)
+        let speed: f32 = w.random(110.0, 230.0)
+        w.spray(i, turn.cos() * speed, turn.sin() * speed)
+        k += 1
+    }
+}
+
+priv fn World.loosen(mut w: World, i: u64, vx: f32, vy: f32) {
+    w.owner[i] = 0
+    w.flight[i] = 0.0
+    w.punch[i] = 0.0
+    w.soak[i] = 0.0 - SPILL_SECONDS
+    w.vx[i] = vx
+    w.vy[i] = vy
+}
+
+/// Loosens a drop and throws it clear: it flies over other blood until it lands.
+priv fn World.spray(mut w: World, i: u64, vx: f32, vy: f32) {
+    w.loosen(i, vx, vy)
+    w.flight[i] = w.random(0.22, 0.42)
+}
+
+/// Jet drops knock enemy blood loose until they run out of punch, then the enemy absorbs them.
+/// Any that miss everything turn loose where they stop.
+priv fn World.land_jets(mut w: World, dt: f32) {
+    let near: [u32; 64] = [0; 64]
+    for i: u64 in 0..DROPS {
+        if w.flight[i] <= 0.0 { continue }
+        let mine: u8 = w.owner[i]
+        w.flight[i] = w.flight[i] - dt
+        if mine == 0 {
+            if w.flight[i] <= 0.0 { w.loosen(i, w.vx[i] * 0.4, w.vy[i] * 0.4) }
+            continue
+        }
+        if w.flight[i] <= 0.0 || length(w.vx[i], w.vy[i]) < 45.0 {
+            w.loosen(i, w.vx[i] * 0.5, w.vy[i] * 0.5)
+            w.soak[i] = -0.15
+            continue
+        }
+        if w.strike_heart(i, mine) { continue }
+        let n: u64 = w.neighbours(w.x[i], w.y[i], 3.6, mut near)
+        for k: u64 in 0..n {
+            let j: u64 = near[k].to_u64()
+            let theirs: u8 = w.owner[j]
+            if theirs == 0 || theirs == mine || w.flight[j] > 0.0 { continue }
+            if w.punch[i] < ONE_PUNCH {
+                w.owner[i] = theirs
+                w.flight[i] = 0.0
+                w.vx[i] *= 0.25
+                w.vy[i] *= 0.25
+                w.absorbed += 1
+            } else {
+                // Splashes out to the sides and back, so the shooter can reach what it knocked loose.
+                let turn: f32 = w.random(0.9, 2.7) * (if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 })
+                let speed: f32 = w.random(0.35, 0.75)
+                let c: f32 = turn.cos() * speed
+                let s: f32 = turn.sin() * speed
+                w.spray(j, w.vx[i] * c - w.vy[i] * s, w.vy[i] * c + w.vx[i] * s)
+                w.punch[i] -= 1.0
+                w.vx[i] *= 0.9
+                w.vy[i] *= 0.9
+                w.hits += 1
+            }
+            break
+        }
+    }
+}
+
+/// A jet drop that reaches a heart spills extra blood and knocks the heart back.
+priv fn World.strike_heart(mut w: World, i: u64, mine: u8) -> bool {
+    for p: u64 in 0..SIDES {
+        let h: Heart = w.hearts[p]
+        if h.active == 0 || (p + 1).to_u8() == mine { continue }
+        if length(w.x[i] - h.x, w.y[i] - h.y) > HEART_RADIUS { continue }
+        w.hearts[p].vx += w.vx[i] * 0.03
+        w.hearts[p].vy += w.vy[i] * 0.03
+        w.loosen(i, w.vy[i] * 0.4, 0.0 - w.vx[i] * 0.4)
+        // In proportion to size, so a lead doesn't turn straight into a rout.
+        w.spill(p, 1 + h.held / 250)
+        w.heart_hits += 1
+        return true
+    }
+    false
+}
+
+/// Loose blood joins whichever single side it has been touching. Contested blood stays loose, and
+/// blood dragged too far from its heart comes loose.
+priv fn World.soak_up(mut w: World, dt: f32) {
+    let leash: [f32; 4] = [0.0; 4]
+    for p: u64 in 0..SIDES { leash[p] = w.reach(p) * 1.7 + 22.0 }
+    for i: u64 in 0..DROPS {
+        if w.flight[i] > 0.0 { continue }
+        let o: u64 = w.owner[i].to_u64()
+        if o > 0 {
+            let h: Heart = w.hearts[o - 1]
+            if h.active == 0 || length(w.x[i] - h.x, w.y[i] - h.y) > leash[o - 1] {
+                w.owner[i] = 0
+                w.soak[i] = 0.0
+            }
+        } else if w.soak[i] < 0.0 {
+            w.soak[i] = std.f32.min(w.soak[i] + dt, 0.0)
+        } else if w.touch[i] == 0 || w.touch[i] == 255 {
+            w.soak[i] = std.f32.max(w.soak[i] - dt, 0.0)
+        } else {
+            w.soak[i] += dt
+            if w.soak[i] >= SOAK_SECONDS {
+                w.owner[i] = w.touch[i]
+                w.soak[i] = 0.0
+            }
+        }
+    }
+}
+
+/// Knocks out drained hearts, and ends the round on time or when one heart is left.
+priv fn World.judge(mut w: World) {
+    let alive: u32 = 0
+    let last: u32 = 0
+    for p: u64 in 0..SIDES {
+        if w.hearts[p].active == 0 { continue }
+        if w.hearts[p].held <= DRAINED && w.hearts[p].jet_left == 0 {
+            w.hearts[p].active = 0
+            continue
+        }
+        alive += 1
+        last = (p + 1).to_u32()
+    }
+    if alive <= 1 {
+        w.phase = FINISHED
+        w.winner = last
+        return
+    }
+    if w.time_left > 0.0 { return }
+    w.phase = FINISHED
+    let best: u32 = 0
+    for p: u64 in 0..SIDES {
+        let held: u32 = if w.hearts[p].active == 1 { w.hearts[p].held } else { 0 }
+        if held > best {
+            best = held
+            w.winner = (p + 1).to_u32()
+        } else if held == best && held > 0 {
+            w.winner = 0
+        }
+    }
+}

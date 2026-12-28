@@ -1,0 +1,197 @@
+/// Plays CPU matches and staged scenes, and prints what the rules reward. Each part is independent,
+/// so `tools/balance.ps1` runs them side by side: `duel`, `escape PLAN` or `solo STYLE`, then the
+/// first seed and how many rounds.
+namespace duel.balance
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    if args.len() < 4 {
+        std.sys.Stdio.write_out("usage: balance (duel|escape|solo) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT]\n")?
+        return
+    }
+    let kind: u32 = std.num.parse_u64(args[1])?.to_u32()
+    let first: u64 = std.num.parse_u64(args[2])?
+    let rounds: u64 = std.num.parse_u64(args[3])?
+    let skill: f32 = if args.len() > 4 { std.num.parse_u64(args[4])?.to_f32() / 100.0 } else { 0.8 }
+    let line = if args[0] == "duel" { duels(first, rounds, skill) } else if args[0] == "escape" {
+        escapes(kind, first, rounds)
+    } else {
+        "solo style $kind skill ${(skill * 100.0).to_u64()} ${wins_with(kind, first, rounds, skill)}\n"
+    }
+    std.sys.Stdio.write_out(line)?
+}
+
+priv fn duels(first: u64, rounds: u64, skill: f32) -> str {
+    let left: u64 = 0
+    let drained: u64 = 0
+    let margin: u64 = 0
+    let swings: u64 = 0
+    let jets: u64 = 0
+    let hits: u64 = 0
+    let hearts: u64 = 0
+    let absorbed: u64 = 0
+    let clashes: u64 = 0
+    let half_kept: u64 = 0
+    let seconds: f32 = 0.0
+    for s: u64 in first..(first + rounds) {
+        let w = duel.World.basin(s)
+        w.add_rival(0, skill)
+        w.add_rival(1, skill)
+        let ahead: u32 = 0
+        let half: u32 = 0
+        while w.phase == duel.PLAYING {
+            w.frame()
+            let a: u32 = w.hearts[0].held
+            let b: u32 = w.hearts[1].held
+            let now: u32 = if a > b + 25 { 1 } else if b > a + 25 { 2 } else { ahead }
+            if now != ahead && ahead != 0 { swings += 1 }
+            ahead = now
+            if half == 0 && w.time_left < 45.0 { half = if a > b { 1 } else { 2 } }
+        }
+        let a: u32 = w.hearts[0].held
+        let b: u32 = w.hearts[1].held
+        if w.winner == 1 { left += 1 }
+        if w.time_left > 0.0 { drained += 1 }
+        if half == w.winner { half_kept += 1 }
+        margin += (if a > b { a - b } else { b - a }).to_u64()
+        seconds += duel.ROUND_SECONDS - w.time_left
+        jets += w.jets.to_u64()
+        hits += w.hits.to_u64()
+        hearts += w.heart_hits.to_u64()
+        absorbed += w.absorbed.to_u64()
+        clashes += w.clashes.to_u64()
+    }
+    "duel rounds $rounds left_won $left early $drained half_leader_won $half_kept margin ${margin / rounds} lead_changes $swings seconds ${(seconds / rounds.to_f32()).to_u64()} jets ${jets / rounds} loose ${hits / rounds} heart_hits ${hearts / rounds} absorbed ${absorbed / rounds} clashes $clashes\n"
+}
+
+/// Side 2 starts against the right wall with side 1 pressing in, then uses one escape.
+priv fn escapes(plan: u32, first: u64, rounds: u64) -> str {
+    let mine: i64 = 0
+    let theirs: i64 = 0
+    let clear: u64 = 0
+    for s: u64 in first..(first + rounds) {
+        let w = duel.World.basin(s + 500)
+        for i: u64 in 0..duel.DROPS {
+            if w.owner[i] == 1 { w.x[i] += 158.0 } else if w.owner[i] == 2 { w.x[i] += 48.0 }
+            let (x, y) = duel.inside_basin(w.x[i], w.y[i], 2.0)
+            w.x[i] = x
+            w.y[i] = y
+        }
+        w.hearts[0].x = 252.0
+        w.hearts[1].x = 306.0
+        press(mut w, 30, 0.0, 9)
+        let a: i64 = w.hearts[0].held.to_i64()
+        let b: i64 = w.hearts[1].held.to_i64()
+        let spin: f32 = if s % 2 == 0 { 1.0 } else { -1.0 }
+        press(mut w, 240, spin, plan)
+        mine += w.hearts[1].held.to_i64() - b
+        theirs += w.hearts[0].held.to_i64() - a
+        if w.hearts[1].x < 285.0 || duel.length(w.hearts[0].x - w.hearts[1].x, w.hearts[0].y - w.hearts[1].y) > 80.0 { clear += 1 }
+    }
+    let n: i64 = rounds.to_i64()
+    "escape plan $plan escaper ${mine / n} attacker ${theirs / n} clear $clear of $rounds\n"
+}
+
+/// The attacker chases and fires a medium jet every two seconds.
+priv fn press(mut w: duel.World, frames: u64, spin: f32, plan: u32) {
+    for f: u64 in 0..frames {
+        let dx: f32 = w.hearts[1].x - w.hearts[0].x
+        let dy: f32 = w.hearts[1].y - w.hearts[0].y
+        let d: f32 = duel.length(dx, dy) + 0.001
+        let charging: bool = f % 120 > 80 && f % 120 < 112
+        w.inputs[0] = duel.Input { move_x: dx / d, move_y: dy / d, aim_x: dx, aim_y: dy, fire: if charging { 1 } else { 0 } }
+        let hold: u64 = if plan == duel.ESCAPE_BLAST { 54 } else { 7 }
+        let fire: u32 = if plan != 9 && f < hold { 1 } else { 0 }
+        let slide: bool = plan == duel.ESCAPE_SLIDE
+        w.inputs[1] = duel.Input {
+            move_x: 0.0
+            move_y: spin
+            aim_x: if slide { 0.0 } else { 0.0 - dx }
+            aim_y: if slide { 0.0 - spin } else { 0.0 - dy }
+            fire
+        }
+        w.frame()
+    }
+}
+
+/// Rounds won against the rival by a one-trick player: 0 stands still, 1 only swims for blood, 2 only
+/// rams, 3 only fires. Style 4 stands in for a casual person: it swims for blood and shoots, but
+/// reacts a quarter of a second late, aims loosely and never dodges.
+priv fn wins_with(style: u32, first: u64, rounds: u64, skill: f32) -> str {
+    let won: u64 = 0
+    let ours: u64 = 0
+    let theirs: u64 = 0
+    for s: u64 in first..(first + rounds) {
+        let w = duel.World.basin(s + 900)
+        w.add_rival(1, skill)
+        let f: u64 = 0
+        let seen_x: [f32; 16] = [242.0; 16]
+        let seen_y: [f32; 16] = [90.0; 16]
+        let wobble: f32 = 0.0
+        let hold: u64 = 50
+        let goal_x: f32 = 78.0
+        let goal_y: f32 = 90.0
+        while w.phase == duel.PLAYING {
+            let me = w.hearts[0]
+            let dx: f32 = w.hearts[1].x - me.x
+            let dy: f32 = w.hearts[1].y - me.y
+            let d: f32 = duel.length(dx, dy) + 0.001
+            let input = duel.no_input()
+            if style == 1 {
+                let best: f32 = 1.0e9
+                for i: u64 in 0..duel.DROPS {
+                    if w.owner[i] != 0 { continue }
+                    let lx: f32 = w.x[i] - me.x
+                    let ly: f32 = w.y[i] - me.y
+                    let l: f32 = duel.length(lx, ly) + 0.001
+                    if l < best {
+                        best = l
+                        input.move_x = lx / l
+                        input.move_y = ly / l
+                    }
+                }
+            } else if style == 2 {
+                input.move_x = dx / d
+                input.move_y = dy / d
+                input.aim_x = 0.0 - dx
+                input.aim_y = 0.0 - dy
+                input.fire = if d < 120.0 && f % 60 < 20 { 1 } else { 0 }
+            } else if style == 3 {
+                input.aim_x = dx
+                input.aim_y = dy
+                input.fire = if f % 75 < 56 { 1 } else { 0 }
+            }
+            if style == 4 {
+                let ox: f32 = seen_x[f % 16] - me.x
+                let oy: f32 = seen_y[f % 16] - me.y
+                seen_x[f % 16] = w.hearts[1].x
+                seen_y[f % 16] = w.hearts[1].y
+                if f % 100 == 0 {
+                    wobble = w.random(-0.22, 0.22)
+                    hold = w.random(25.0, 56.0).to_u64()
+                    if me.held < 150 || d > 165.0 { hold = 0 }
+                }
+                if f % 20 == 0 {
+                    let (gx, gy, _worth) = w.loose_goal(0, 1)
+                    goal_x = gx
+                    goal_y = gy
+                }
+                let gx: f32 = goal_x - me.x
+                let gy: f32 = goal_y - me.y
+                let g: f32 = std.f32.max(duel.length(gx, gy), 14.0)
+                input.move_x = gx / g
+                input.move_y = gy / g
+                input.aim_x = ox - oy * wobble
+                input.aim_y = oy + ox * wobble
+                input.fire = if f % 100 < hold { 1 } else { 0 }
+            }
+            w.inputs[0] = input
+            w.frame()
+            f += 1
+        }
+        if w.winner == 1 { won += 1 }
+        ours += w.hearts[0].held.to_u64()
+        theirs += w.hearts[1].held.to_u64()
+    }
+    "won $won of $rounds, held ${ours / rounds} to ${theirs / rounds}"
+}

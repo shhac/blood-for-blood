@@ -1,0 +1,77 @@
+/// What JavaScript can call. It allocates `duel_size()` bytes, hands the pointer back on each call,
+/// and reads drop positions and owners straight from the start of the struct.
+namespace duel.wasm
+
+@export("duel_size")
+pub fn duel_size() -> u32 { std.mem.size_of<duel.World>().to_u32() }
+
+@export("duel_drops")
+pub fn duel_drops() -> u32 { duel.DROPS.to_u32() }
+
+const DEMO_SKILL: f32 = 0.8
+
+/// Starts a match in the Basin against a rival of `skill` percent. With `demo` set, the CPU plays
+/// both sides.
+@export("duel_start")
+pub fn duel_start(mut w: duel.World, seed: u32, skill: u32, demo: u32) {
+    w = duel.World.basin(seed.to_u64())
+    w.add_rival(1, if demo == 1 { DEMO_SKILL } else { std.num.min(skill, 100).to_f32() / 100.0 })
+    if demo == 1 { w.add_rival(0, DEMO_SKILL) }
+}
+
+@export("duel_input")
+pub fn duel_input(mut w: duel.World, move_x: f32, move_y: f32, aim_x: f32, aim_y: f32, fire: u32) {
+    w.inputs[0] = duel.Input { move_x, move_y, aim_x, aim_y, fire }
+}
+
+@export("duel_frame")
+pub fn duel_frame(mut w: duel.World) {
+    if w.phase == duel.FINISHED { w.settle() } else { w.frame() }
+}
+
+/// Heart fields by number: x, y, vx, vy, charge, held, active, aim x, aim y, clash wait.
+@export("duel_heart")
+pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
+    let p: u64 = side.to_u64()
+    let h = w.hearts[p]
+    match field {
+        0 => h.x
+        1 => h.y
+        2 => h.vx
+        3 => h.vy
+        4 => h.charge
+        5 => h.held.to_f32()
+        6 => h.active.to_f32()
+        7 => w.inputs[p].aim_x
+        8 => w.inputs[p].aim_y
+        _ => h.clash_wait
+    }
+}
+
+/// Match fields by number: time left, phase, winner, then running totals for effects and sound.
+@export("duel_match")
+pub fn duel_match(w: duel.World, field: u32) -> f32 {
+    match field {
+        0 => w.time_left
+        1 => w.phase.to_f32()
+        2 => w.winner.to_f32()
+        3 => w.jets.to_f32()
+        4 => w.hits.to_f32()
+        5 => w.heart_hits.to_f32()
+        6 => w.absorbed.to_f32()
+        7 => w.clashes.to_f32()
+        8 => w.clash_x
+        _ => w.clash_y
+    }
+}
+
+/// Keeps every export in the build and gives the native test something to run.
+@export("duel_root")
+pub fn root(flag: u32) -> f32 {
+    if flag != 7 { return 0.0 }
+    let w = duel.World.basin(duel_size().to_u64())
+    duel_start(mut w, duel_drops(), 50, 0)
+    duel_input(mut w, 1.0, 0.0, 1.0, 0.0, 1)
+    duel_frame(mut w)
+    duel_heart(w, 0, 5) + duel_match(w, 7)
+}

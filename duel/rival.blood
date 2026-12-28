@@ -1,0 +1,174 @@
+/// The CPU rival. It only ever writes an `Input`, so it plays by the same rules as a person.
+namespace duel
+
+pub const GATHER: u32 = 0
+pub const FIGHT: u32 = 1
+pub const ESCAPE_SNAP: u32 = 2
+pub const ESCAPE_BLAST: u32 = 3
+pub const ESCAPE_SLIDE: u32 = 4
+
+/// Puts the CPU in charge of a side, with `skill` from 0 to 1.
+pub fn World.add_rival(mut w: World, p: u64, skill: f32) {
+    w.brains[p].on = 1
+    w.brains[p].skill = skill
+    w.brains[p].aim_error = 0.34 - 0.24 * skill
+    w.brains[p].shot_wait = w.random(1.2, 2.2)
+    w.brains[p].spin = if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 }
+}
+
+/// The living opponent holding the most, so nobody can hide while leading.
+pub fn World.leader_besides(w: World, p: u64) -> Option<u64> {
+    let best: u32 = 0
+    let found: Option<u64> = .None
+    for q: u64 in 0..SIDES {
+        if q == p || w.hearts[q].active == 0 { continue }
+        if w.hearts[q].held >= best {
+            best = w.hearts[q].held
+            found = .Some(q)
+        }
+    }
+    found
+}
+
+pub fn World.think(mut w: World, p: u64, dt: f32) {
+    let .Some(q) = w.leader_besides(p) else {
+        w.inputs[p] = no_input()
+        return
+    }
+    let me: Heart = w.hearts[p]
+    let foe: Heart = w.hearts[q]
+    let b: Brain = w.brains[p]
+    let dx: f32 = foe.x - me.x
+    let dy: f32 = foe.y - me.y
+    let d: f32 = length(dx, dy) + 0.001
+    let ux: f32 = dx / d
+    let uy: f32 = dy / d
+
+    let (ix, iy) = inside_basin(me.x, me.y, 34.0)
+    let off_wall_x: f32 = ix - me.x
+    let off_wall_y: f32 = iy - me.y
+    let near_wall: f32 = length(off_wall_x, off_wall_y)
+    let crowded: bool = near_wall > 6.0 && d < 62.0
+    b.pinned = if crowded { b.pinned + dt } else { std.f32.max(b.pinned - dt * 2.0, 0.0) }
+    b.shot_wait = std.f32.max(b.shot_wait - dt, 0.0)
+    b.escape = std.f32.max(b.escape - dt, 0.0)
+    b.think -= dt
+
+    if b.pinned > 0.45 && b.escape <= 0.0 && me.charge <= 0.0 {
+        let roll: f32 = w.random(0.0, 1.0)
+        b.plan = if roll < 0.2 { ESCAPE_SNAP } else if roll < 0.55 { ESCAPE_BLAST } else { ESCAPE_SLIDE }
+        b.shot_power = if b.plan == ESCAPE_BLAST { 0.95 } else { 0.12 }
+        b.spin = if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 }
+        b.escape = 1.5
+        b.pinned = 0.0
+    }
+    if b.escape <= 0.0 && b.think <= 0.0 {
+        b.think = w.random(0.14, 0.26)
+        let (gx, gy, worth) = w.loose_goal(p, q)
+        b.goal_x = gx
+        b.goal_y = gy
+        // Behind late on, it has to fight. Otherwise it feeds while there's enough lying around.
+        let desperate: bool = w.time_left < 25.0 && me.held < foe.held
+        b.plan = if worth > 26.0 + 60.0 * (1.0 - b.skill) && !desperate { GATHER } else { FIGHT }
+        if w.random(0.0, 1.0) < 0.06 { b.spin = 0.0 - b.spin }
+    }
+
+    let input: Input = w.inputs[p]
+    let (go_x, go_y) = if b.escape > 0.0 {
+        // Along the wall for a slide, straight out past the attacker otherwise.
+        let side_x: f32 = 0.0 - uy * b.spin
+        let side_y: f32 = ux * b.spin
+        if b.plan == ESCAPE_SLIDE { (side_x, side_y) } else { (side_x * 0.8 - ux * 0.2, side_y * 0.8 - uy * 0.2) }
+    } else if b.plan == GATHER {
+        let gx: f32 = b.goal_x - me.x
+        let gy: f32 = b.goal_y - me.y
+        let g: f32 = std.f32.max(length(gx, gy), 14.0)
+        (gx / g, gy / g)
+    } else {
+        // Circles just outside its foe's blood, closing in when it's ahead.
+        let want: f32 = if me.held > foe.held + 60 { 84.0 } else { 104.0 }
+        let closer: f32 = std.f32.clamp((d - want) / 28.0, -1.0, 1.0)
+        (ux * closer - uy * b.spin * 0.75, uy * closer + ux * b.spin * 0.75)
+    }
+    let mx: f32 = go_x + off_wall_x * 0.03
+    let my: f32 = go_y + off_wall_y * 0.03
+
+    // Sidesteps a jet it can see being charged at it.
+    if foe.charge > 0.95 - 0.5 * b.skill && d < 170.0 {
+        let aim: Input = w.inputs[q]
+        let a: f32 = length(aim.aim_x, aim.aim_y) + 0.001
+        let along: f32 = 0.0 - (aim.aim_x * ux + aim.aim_y * uy) / a
+        let across: f32 = (aim.aim_x * uy - aim.aim_y * ux) / a
+        if along > 0.9 {
+            let step: f32 = if across > 0.0 { 1.0 } else { -1.0 }
+            mx = mx * 0.3 - uy * step
+            my = my * 0.3 + ux * step
+        }
+    }
+    let m: f32 = std.f32.max(length(mx, my), 1.0)
+    input.move_x = mx / m
+    input.move_y = my / m
+
+    let escaping: bool = b.escape > 0.0 && b.escape > 0.4
+    if me.charge > 0.0 {
+        if me.charge >= b.shot_power {
+            input.fire = 0
+            b.shot_wait = (w.random(0.9, 2.1) + b.shot_power) * (2.0 - b.skill)
+        }
+    } else if input.fire == 0 && me.held > 70 && me.jet_left == 0 {
+        if escaping && b.shot_wait < 90.0 && b.escape > 1.35 {
+            input.fire = 1
+        } else if b.shot_wait <= 0.0 && d < 175.0 && b.escape <= 0.0 {
+            // Quick shots only feed a shield, so it winds up, more so with room to spare.
+            b.shot_power = if d < 80.0 { w.random(0.45, 0.8) } else { w.random(0.7, 1.0) }
+            b.away_x = w.random(0.0 - b.aim_error, b.aim_error)
+            input.fire = 1
+        }
+    }
+    if input.fire == 1 || me.charge > 0.0 {
+        if b.escape > 0.0 && b.plan == ESCAPE_SLIDE {
+            input.aim_x = uy * b.spin
+            input.aim_y = 0.0 - ux * b.spin
+        } else {
+            let lead: f32 = d / (215.0 + 175.0 * b.shot_power) * 0.8
+            let tx: f32 = dx + (foe.vx - me.vx * 0.3) * lead
+            let ty: f32 = dy + (foe.vy - me.vy * 0.3) * lead
+            input.aim_x = tx - ty * b.away_x
+            input.aim_y = ty + tx * b.away_x
+        }
+    } else {
+        input.aim_x = dx
+        input.aim_y = dy
+    }
+    w.inputs[p] = input
+    w.brains[p] = b
+}
+
+/// Where the best loose blood is, and how much it's worth: near this heart and away from the foe.
+pub fn World.loose_goal(w: World, p: u64, q: u64) -> (f32, f32, f32) {
+    let me: Heart = w.hearts[p]
+    let foe: Heart = w.hearts[q]
+    let sx: f32 = 0.0
+    let sy: f32 = 0.0
+    let sum: f32 = 0.0
+    let worth: f32 = 0.0
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != 0 || w.flight[i] > 0.0 { continue }
+        let ax: f32 = w.x[i] - me.x
+        let ay: f32 = w.y[i] - me.y
+        let bx: f32 = w.x[i] - foe.x
+        let by: f32 = w.y[i] - foe.y
+        let mine: f32 = ax * ax + ay * ay
+        let theirs: f32 = bx * bx + by * by
+        let safe: f32 = if theirs < mine { 0.35 } else { 1.0 }
+        let near: f32 = safe * 900.0 / (mine + 900.0)
+        // Squaring picks one good cluster instead of the empty middle between two.
+        let weight: f32 = near * near
+        sx += w.x[i] * weight
+        sy += w.y[i] * weight
+        sum += weight
+        worth += safe
+    }
+    if sum < 0.0001 { return (me.x, me.y, 0.0) }
+    (sx / sum, sy / sum, worth)
+}

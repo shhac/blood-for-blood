@@ -1,0 +1,8 @@
+/// Blood for Blood: a liquid duel. `duel.wasm.root` is the browser build, `duel.balance.main` the
+/// command-line balance report.
+Package {
+    name: "blood-for-blood"
+    version: "0.1.0"
+    entry: "duel.balance.main"
+    ffi: Ffi { symbols: ["duel_*"] }
+}
