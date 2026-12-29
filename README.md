@@ -41,13 +41,13 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 
 - **In the Wound you build your own cover.** Bleed on a spot and leave it, and it sets in a few seconds. A shot, a run-up or a tear turns it back into blood you can drink, and leaning on it wears through.
 - **The Centrifuge, the Star, the Wound and the Heart are bigger than the screen,** so the view follows you, and those duels last two minutes. A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.
-- **The Centrifuge, the Star and the Wound drain through two holes in the floor.** One leads to the jars. The other skips the jar and thickens your blood for the Heart: every drop counts for a fifth more without taking up more room, and is harder to knock loose.
+- **The Centrifuge, the Star and the Wound drain through two holes in the floor.** One leads to the jars. The other skips the jar and thickens your blood for the Heart: every drop counts for 15% more without taking up more room, and is harder to knock loose.
 - **You carry your blood** from duel to duel, between 300 and 620 drops of it.
 - **What you don't bring, your rivals get.**
 - **Lose, and you get one more try.** Each win gives you a new one.
-- **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Leech, a Backdraft and a Thirst.
+- **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Tithe, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=00102000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
+To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=001020000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
 
 ## Power-ups
 
@@ -57,12 +57,13 @@ You can hold each of these twice, and you keep them until the run ends.
 |---|---|---|
 | Ram's horn | Run-ups are ready sooner, and smashes tear away half as much again | Sooner still, and double |
 | Scab | You clot faster, and a full clot throws a shot back | Faster still, and it can throw back twice as often |
-| Leech | Some of the blood you knock loose swims to you | Twice as much |
+| Tithe | A share of the blood you knock loose swims to you | Twice as much |
 | Splinter | Full shots burst where they hit, knocking more loose | Twice as hard |
 | Backdraft | Shots hit harder and throw you back, hard enough to ram with | Harder still, both ways |
 | Thirst | You soak up loose blood from a quarter further away | Half as far again |
 | Second heart | Nearly drained, you come back once each duel | Twice |
 | Callus | A shot that hurts you hardens your blood, so the next one knocks a third less loose | So do the next two |
+| Leech | You drink from any rival's pool that yours is touching, a little faster along a longer front | Twice as fast |
 
 ## Rules
 

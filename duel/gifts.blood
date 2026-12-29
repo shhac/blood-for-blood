@@ -4,13 +4,14 @@ namespace duel
 
 pub const RAM: u64 = 0
 pub const SCAB: u64 = 1
-pub const LEECH: u64 = 2
+pub const TITHE: u64 = 2
 pub const SPLINTER: u64 = 3
 pub const BACKDRAFT: u64 = 4
 pub const THIRST: u64 = 5
 pub const SECOND: u64 = 6
 pub const CALLUS: u64 = 7
-pub const GIFTS: u64 = 8
+pub const LEECH: u64 = 8
+pub const GIFTS: u64 = 9
 pub const GIFT_MOST: u32 = 2
 
 /// Ram's horn: how much sooner a run-up is ready, and how much more a smash tears away.
@@ -21,8 +22,8 @@ const RAM_TEARS: f32 = 0.05
 const SCAB_READY: f32 = 0.4
 const PARRY_SECONDS: f32 = 0.4
 const CRUST_SECONDS: f32 = 13.0
-/// Leech: the share of what you knock loose that comes to you.
-const LEECH_SHARE: f32 = 0.12
+/// Tithe: the share of what you knock loose that comes to you.
+const TITHE_SHARE: f32 = 0.12
 /// Backdraft: extra recoil, and extra punch for each drop fired.
 const DRAFT: f32 = 0.6
 const DRAFT_PUNCH: f32 = 0.8
@@ -37,8 +38,8 @@ const CALLUS_HOLDS: f32 = 0.33
 const REAL_SHOT: u32 = 8
 const SHOT_GAP: f32 = 0.2
 /// Thick blood: how much more each drop is worth, and the share of blood that holds on when it's hit.
-const THICK_WORTH: f32 = 1.2
-const THICK_HOLDS: f32 = 0.15
+const THICK_WORTH: f32 = 1.15
+const THICK_HOLDS: f32 = 0.1
 /// How full a shot has to be to splinter.
 const FULL: f32 = 0.95
 
@@ -50,7 +51,7 @@ pub fn World.give(mut w: World, p: u64, kind: u64, n: u32) {
 }
 
 /// What each rival has of its own. They only bring it once you've left the Basin and had a jar yourself.
-pub fn signature(p: u64) -> u64 { if p == 1 { LEECH } else if p == 2 { BACKDRAFT } else { THIRST } }
+pub fn signature(p: u64) -> u64 { if p == 1 { TITHE } else if p == 2 { BACKDRAFT } else { THIRST } }
 
 pub fn World.arm_rivals(mut w: World) {
     if w.vessel == BASIN { return }
@@ -132,14 +133,14 @@ pub fn World.throw_back(mut w: World, i: u64, q: u64) -> bool {
 }
 
 /// Sends some of what heart `p` just knocked loose streaming back to it.
-pub fn World.leech(mut w: World, j: u64, p: u64) {
-    if w.gifts[p * GIFTS + LEECH] == 0 || w.random(0.0, 1.0) > LEECH_SHARE * w.gift(p, LEECH) { return }
+pub fn World.pay_tithe(mut w: World, j: u64, p: u64) {
+    if w.gifts[p * GIFTS + TITHE] == 0 || w.random(0.0, 1.0) > TITHE_SHARE * w.gift(p, TITHE) { return }
     w.flight[j] = 0.9
     // Loose drops have no punch, so a negative one says whose this is.
     w.punch[j] = -1.0 - p.to_f32()
 }
 
-/// One step of a leeched drop's way home. It joins its heart's blood when it gets there.
+/// One step of a tithed drop's way home. It joins its heart's blood when it gets there.
 pub fn World.fly_home(mut w: World, i: u64, dt: f32) {
     let p: u64 = (0.0 - w.punch[i] - 0.5).to_u64()
     let h: Heart = w.hearts[p]

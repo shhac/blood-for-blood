@@ -17,8 +17,8 @@ $jobs = @('duel 0 0', 'duel 0 100', 'escape 2 0', 'escape 3 0', 'escape 4 0', 'e
 $jobs = $jobs | ForEach-Object { "$_ $Rounds" }
 $jobs += 0..3 | ForEach-Object { "solo $_ 0 $Rounds 45" }
 $jobs += 25, 45, 65, 80, 95 | ForEach-Object { "solo 4 0 $Rounds $_" }
-# Vessel, rival skill, blood carried in, style, and a digit for each power-up (see gifts.blood). A 1 in front of all eight thickens your blood.
-$jobs += '0 45 500 4 0', '1 80 560 4 10000000', '2 45 560 4 10000000', '3 92 560 4 10000000', '4 40 580 4 10000010', '5 64 580 4 10000010', '6 78 580 4 10000010', '7 70 600 4 10100010', '7 70 600 4 110100000', '9 65 560 4 10000000', '10 60 580 4 10000010' | ForEach-Object {
+# Vessel, rival skill, blood carried in, style, and a digit for each power-up (see gifts.blood). A 1 in front of all nine thickens your blood.
+$jobs += '0 45 500 4 0', '1 80 560 4 100000000', '2 45 560 4 100000000', '3 92 560 4 100000000', '4 40 580 4 100000100', '5 64 580 4 100000100', '6 78 580 4 100000100', '7 70 600 4 101000100', '7 70 600 4 1101000000', '9 65 560 4 100000000', '10 60 580 4 100000100' | ForEach-Object {
     $vessel, $skill, $rest = $_ -split ' '
     "vessel $vessel 0 $Rounds $skill $rest"
 }

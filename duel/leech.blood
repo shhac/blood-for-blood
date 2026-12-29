@@ -1,0 +1,102 @@
+/// The leech: while your blood presses against a rival's, it drinks from them.
+namespace duel
+
+/// Drops a second from the shortest front that counts, how much a longer one adds, and the most it can
+/// be. A front four times as long only drinks a little faster, so a big pool doesn't run away with it.
+const SIP: f32 = 1.6
+const SIP_MORE: f32 = 0.25
+const SIP_MOST: f32 = 2.8
+/// How many of its drops have to touch a rival's before it latches on.
+const LATCH: u32 = 3
+/// How near two drops have to be to touch.
+const TOUCHING: f32 = 5.0
+pub const VEINS: u64 = 6
+/// How far apart veins sit, how far one follows the front as it moves, and how fast it grows or lets go.
+const VEIN_APART: f32 = 15.0
+const VEIN_REACH: f32 = 12.0
+const VEIN_GROWS: f32 = 3.5
+
+/// Where the leech has hold of a rival, for the page to draw.
+@derive(Copy)
+@repr(C)
+pub struct Vein {
+    x: f32
+    y: f32
+    /// Whose blood it's in, and how far it has grown, from 0 to 1.
+    foe: u32
+    on: f32
+}
+
+pub fn no_vein() -> Vein { Vein { x: 0.0, y: 0.0, foe: 0, on: 0.0 } }
+
+/// Drops a second for a front this long.
+pub fn sips(front: u32) -> f32 {
+    if front < LATCH { return 0.0 }
+    std.f32.min(SIP + SIP_MORE * front.to_f32().sqrt(), SIP_MOST)
+}
+
+/// Takes blood across every front heart `p` shares with a rival.
+pub fn World.drink(mut w: World, p: u64, dt: f32) {
+    if w.gifts[p * GIFTS + LEECH] == 0 || w.hearts[p].active == 0 { return }
+    let mine: u8 = (p + 1).to_u8()
+    let near: [u32; 64] = [0; 64]
+    // The rivals' drops along the front, one for each of ours that touches one.
+    let front: [u32; 2000] = [0; 2000]
+    let long: u32 = 0
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != mine || w.flight[i] > 0.0 { continue }
+        let n: u64 = w.neighbours(w.x[i], w.y[i], TOUCHING, mut near)
+        for k: u64 in 0..n {
+            let j: u64 = near[k].to_u64()
+            if w.owner[j] == 0 || w.owner[j] == mine || w.owner[j] == GONE || w.flight[j] > 0.0 { continue }
+            front[long.to_u64()] = j.to_u32()
+            long += 1
+            break
+        }
+    }
+    w.spread_veins(front, long, dt)
+    w.thirsts[p] += sips(long) * w.gift(p, LEECH) * dt
+    while w.thirsts[p] >= 1.0 && long > 0 {
+        w.thirsts[p] -= 1.0
+        let j: u64 = front[(w.random(0.0, 1.0) * (long.to_f32() - 0.01)).to_u64()].to_u64()
+        if w.owner[j] == mine { continue }
+        w.owner[j] = mine
+        w.cut[j] = 0.0
+        w.soak[j] = 0.0
+        w.drunk += 1
+    }
+}
+
+/// Keeps each vein on the front as it moves, lets go of any that lost it, and grows new ones along it.
+priv fn World.spread_veins(mut w: World, front: [u32; 2000], long: u32, dt: f32) {
+    let latched: bool = long >= LATCH
+    for v: u64 in 0..VEINS {
+        let best: f32 = VEIN_REACH
+        let found: u64 = DROPS
+        if latched && w.veins[v].on > 0.0 {
+            for k: u64 in 0..long.to_u64() {
+                let j: u64 = front[k].to_u64()
+                let d: f32 = length(w.x[j] - w.veins[v].x, w.y[j] - w.veins[v].y)
+                if d < best {
+                    best = d
+                    found = j
+                }
+            }
+        }
+        if found < DROPS {
+            w.veins[v].x += (w.x[found] - w.veins[v].x) * 0.5
+            w.veins[v].y += (w.y[found] - w.veins[v].y) * 0.5
+            w.veins[v].foe = w.owner[found].to_u32() - 1
+            w.veins[v].on = std.f32.min(w.veins[v].on + dt * VEIN_GROWS, 1.0)
+            continue
+        }
+        w.veins[v].on = std.f32.max(w.veins[v].on - dt * VEIN_GROWS, 0.0)
+        if !latched || w.veins[v].on > 0.0 { continue }
+        let j: u64 = front[(w.random(0.0, 1.0) * (long.to_f32() - 0.01)).to_u64()].to_u64()
+        let clear: bool = true
+        for o: u64 in 0..VEINS {
+            if o != v && w.veins[o].on > 0.0 && length(w.x[j] - w.veins[o].x, w.y[j] - w.veins[o].y) < VEIN_APART { clear = false }
+        }
+        if clear { w.veins[v] = Vein { x: w.x[j], y: w.y[j], foe: w.owner[j].to_u32() - 1, on: 0.05 } }
+    }
+}

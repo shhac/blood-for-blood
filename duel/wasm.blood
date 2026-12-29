@@ -113,6 +113,19 @@ pub fn duel_jar(w: duel.World, i: u32, field: u32) -> f32 {
     }
 }
 
+/// The veins of a leech by number: x, y, whose blood it's in and how far it has grown.
+@export("duel_vein")
+pub fn duel_vein(w: duel.World, n: u32, field: u32) -> f32 {
+    if n.to_u64() >= duel.VEINS { return 0.0 }
+    let v = w.veins[n.to_u64()]
+    match field {
+        0 => v.x
+        1 => v.y
+        2 => v.foe.to_f32()
+        _ => v.on
+    }
+}
+
 /// Gives a side a power-up, numbered as in gifts.blood, once or twice over.
 @export("duel_give")
 pub fn duel_give(mut w: duel.World, side: u32, kind: u32, n: u32) { w.give(side.to_u64(), kind.to_u64(), n) }
@@ -171,7 +184,7 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
 /// latest and what it took, and how many drops there are in all. After those: how far the drum has
 /// turned, the Star's next arm and its warning, the arm being flushed and how hard, holes open, the jar
 /// that broke, shots thrown back and by whom, and hearts brought back and whose. Last,
-/// the Syringe's plunger, how hard it's moving and which way its needle points, and scabs cracked so far.
+/// the Syringe's plunger, how hard it's moving and which way its needle points, scabs cracked so far, and drops drunk by a leech.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -216,7 +229,8 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         38 => w.press
         39 => w.stroke
         40 => w.needle
-        _ => w.cracks.to_f32()
+        41 => w.cracks.to_f32()
+        _ => w.drunk.to_f32()
     }
 }
 
@@ -230,7 +244,7 @@ pub fn root(flag: u32) -> f32 {
     duel_view(mut w, 0.0, 0.0, 0.0, 0.0)
     duel_give(mut w, 0, 0, 0)
     duel_thicken(mut w, 1)
-    odd *= duel_hole(w, 0, 2) + duel_jar(w, 0, 2)
+    odd *= duel_hole(w, 0, 2) + duel_vein(w, 0, 3) + duel_jar(w, 0, 2)
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)
     duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)

@@ -319,7 +319,7 @@ test "what you don't bring, the rivals get" {
     let poor = World.start(5, HEART, 300, 0)
     let rich = World.start(5, HEART, 600, 0)
     assert poor.hearts[0].held == 300 && rich.hearts[0].held == 600
-    assert poor.hearts[1].held == 380 && rich.hearts[1].held == 280
+    assert poor.hearts[1].held == 500 && rich.hearts[1].held == 400
     assert World.start(5, HEART, 20, 0).hearts[0].held == CARRY_MIN
 }
 
@@ -438,16 +438,16 @@ test "thick blood counts for more and is harder to knock loose" {
     let plain = World.start(9, HEART, 500, 0)
     let w = World.start(9, HEART, 500, 0)
     w.thicken(0)
-    assert w.hearts[0].held == 500 && w.blood(0) > plain.blood(0) + 90.0 && w.blood(1) == plain.blood(1)
+    assert w.hearts[0].held == 500 && w.blood(0) > plain.blood(0) + 70.0 && w.blood(1) == plain.blood(1)
     plain.spill(0, 100)
     w.spill(0, 100)
     plain.count_held()
     w.count_held()
-    assert plain.hearts[0].held == 400 && w.hearts[0].held == 415
+    assert plain.hearts[0].held == 400 && w.hearts[0].held == 410
     // With less room taken up than a rival, it still wins on weight.
     let last = World.basin(9)
     last.thicken(0)
-    last.spill(0, 60)
+    last.spill(0, 40)
     last.time_left = 0.001
     last.frame()
     assert last.hearts[0].held < last.hearts[1].held && last.winner == 1
@@ -564,8 +564,8 @@ test "each power-up does its job, and twice does it better" {
     let two = shot_with(1, SPLINTER, 2, 0.0)
     assert one.hearts[0].dealt > plain.hearts[0].dealt + 10
     assert two.hearts[0].dealt > one.hearts[0].dealt + 10
-    assert shot_with(1, LEECH, 1, 0.0).hearts[0].held > plain.hearts[0].held + 5
-    assert shot_with(1, LEECH, 2, 0.0).hearts[0].held > shot_with(1, LEECH, 1, 0.0).hearts[0].held
+    assert shot_with(1, TITHE, 1, 0.0).hearts[0].held > plain.hearts[0].held + 5
+    assert shot_with(1, TITHE, 2, 0.0).hearts[0].held > shot_with(1, TITHE, 1, 0.0).hearts[0].held
     assert shot_with(1, BACKDRAFT, 1, 0.0).hearts[0].x < plain.hearts[0].x - 8.0
     assert shot_with(1, BACKDRAFT, 2, 0.0).hearts[0].x < shot_with(1, BACKDRAFT, 1, 0.0).hearts[0].x
     let crust = shot_with(2, SCAB, 1, 1.0)
@@ -577,6 +577,26 @@ test "each power-up does its job, and twice does it better" {
     assert w.gift(0, RAM) == 2.0
     w.give(0, THIRST, 1)
     assert w.thirst(0) > w.thirst(1)
+}
+
+test "a leech drinks from a pool it touches, and only then" {
+    assert sips(2) == 0.0 && sips(20) > sips(5) && sips(80) < sips(5) * 1.5 && sips(900) == sips(1900)
+    let gained: [i32; 3] = [0; 3]
+    for n: u32 in 0..3 {
+        let w = World.basin(6)
+        w.play(60)
+        w.give(0, LEECH, n)
+        w.play(60)
+        assert w.drunk == 0
+        // Held side by side, so neither has to swim.
+        for _n: u64 in 0..18 {
+            w.bring_rival(80.0)
+            w.play(10)
+        }
+        gained[n.to_u64()] = w.drunk.to_i32()
+        assert w.leaks() == 0
+    }
+    assert gained[0] == 0 && gained[1] >= 5 && gained[1] <= 13 && gained[2] > gained[1] + 4
 }
 
 test "a callus softens the shot after one that hurts, and two soften the next two" {

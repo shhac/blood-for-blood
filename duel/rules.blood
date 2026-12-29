@@ -102,6 +102,7 @@ pub fn World.frame(mut w: World) {
     if w.ticks % CUT_EVERY == 0 {
         w.cut_loose(SUBSTEP * 2.0 * CUT_EVERY.to_f32())
         if w.vessel == WOUND { w.dry_out(SUBSTEP * 2.0 * CUT_EVERY.to_f32()) }
+        for p: u64 in 0..SIDES { w.drink(p, SUBSTEP * 2.0 * CUT_EVERY.to_f32()) }
     }
     w.time_left = std.f32.max(w.time_left - SUBSTEP * 2.0, 0.0)
     w.judge()
@@ -440,7 +441,7 @@ pub fn World.land_jets(mut w: World, dt: f32) {
                 let holds: bool = w.holds(theirs.to_u64() - 1)
                 if !holds {
                     w.knock(i, j)
-                    w.leech(j, mine.to_u64() - 1)
+                    w.pay_tithe(j, mine.to_u64() - 1)
                 }
                 if first { w.splinter(i, theirs) }
                 w.punch[i] -= grip(w.hearts[theirs.to_u64() - 1].clot)
@@ -485,7 +486,7 @@ priv fn World.splinter(mut w: World, i: u64, theirs: u8) {
             if w.owner[j] != theirs || w.flight[j] > 0.0 { continue }
             if w.holds(theirs.to_u64() - 1) { break }
             w.knock(i, j)
-            w.leech(j, p)
+            w.pay_tithe(j, p)
             w.hits += 1
             w.hearts[p].dealt += 1
             break

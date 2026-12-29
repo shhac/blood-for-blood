@@ -21,16 +21,17 @@ export const BIG = [CENTRIFUGE, STAR, HEART_VESSEL, WOUND];
 export const GIFTS = [
   { name: 'Ram’s horn', art: 'relic-ram', does: ['Faster run-ups. Smashes steal 15%, not 10%', 'Even faster run-ups. Smashes steal 20%, not 15%'] },
   { name: 'Scab', art: 'relic-scab', does: ['Clot faster. A full clot throws a shot back', 'Clot even faster, and throw shots back twice as often'] },
-  { name: 'Leech', art: 'relic-leech', does: ['Some of the blood you knock loose swims to you', 'Twice as much of the blood you hit swims to you'], theirs: 'some of the blood it knocks loose swims to it' },
+  { name: 'Tithe', art: 'relic-tithe', does: ['A share of the blood you knock loose swims to you', 'Twice the share of blood you knock loose swims to you'], theirs: 'some of the blood it knocks loose swims to it' },
   { name: 'Splinter', art: 'relic-splinter', does: ['Full charges knock extra blood loose', 'Full charges knock even more blood loose'] },
   { name: 'Backdraft', art: 'relic-backdraft', does: ['Harder shots, with enough recoil to smash with', 'Even harder shots, and even more recoil'], theirs: 'its shots hit harder and throw it back further' },
   { name: 'Thirst', art: 'relic-thirst', does: ['Soak up loose blood from 25% further away', 'Soak up loose blood from 50% further away'], theirs: 'it soaks up loose blood from 25% further away' },
   { name: 'Second heart', art: 'relic-second', does: ['Down to 40 drops, it pulls 150 back. Once a duel', 'Down to 40 drops, it pulls 150 back. Twice a duel'] },
   { name: 'Callus', art: 'relic-callus', does: ['After a shot hurts you, the next takes a third less', 'After a shot hurts you, the next two take a third less'] },
+  { name: 'Leech', art: 'relic-leech', does: ['Drink from any pool you’re touching', 'Drink twice as fast from any pool you’re touching'] },
 ];
-export const GIFT_MOST = 2;
+export const GIFT_MOST = 2, LEECH = 8;
 // What you get if you leave the jars alone. `worth` is the same as THICK_WORTH in ../duel/gifts.blood.
-export const THICK = { worth: 1.2, does: 'Your blood counts for 20% more and is harder to knock loose' };
+export const THICK = { worth: 1.15, does: 'Your blood counts for 15% more and is harder to knock loose' };
 // You're blood. The rivals are the other three humours, each in its own colour.
 export const SIDES = [
   { name: 'You', art: 'heart-you', light: '#fff1dc', ring: '#ff4552', edge: [255, 69, 82], halo: 'rgb(40 0 6 / .75)' },
@@ -41,7 +42,7 @@ export const SIDES = [
 const TIERS = [[], [DRAIN, 2, 3, SYRINGE], [CENTRIFUGE, STAR, CRADLE, WOUND]];
 
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
-/// `&gifts=00102000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
+/// `&gifts=001020000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
 export function newRun(query) {
   const vessel = Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = vessel === HEART_VESSEL ? 3 : Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
