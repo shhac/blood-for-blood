@@ -54,7 +54,9 @@ pub fn World.nearest_besides(w: World, p: u64) -> Option<u64> {
 
 pub fn World.think(mut w: World, p: u64, dt: f32) {
     let b: Brain = w.brains[p]
-    let .Some(q) = (if b.temper == WARY { w.leader_besides(p) } else { w.nearest_besides(p) }) else {
+    // Nobody gets to sit on a lead: a clotted leader draws everyone.
+    let sitting: bool = if w.leader_besides(p) is .Some(l) { w.hearts[l].clot > 0.9 } else { false }
+    let .Some(q) = (if b.temper == WARY || sitting { w.leader_besides(p) } else { w.nearest_besides(p) }) else {
         w.inputs[p] = no_input()
         return
     }
@@ -75,7 +77,10 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     let crowded: bool = near_wall > 6.0 && d < 62.0 && open
     b.pinned = if crowded { b.pinned + dt } else { std.f32.max(b.pinned - dt * 2.0, 0.0) }
     b.shot_wait = std.f32.max(b.shot_wait - dt, 0.0)
+    // Whoever rammed it is now standing in its blood, right in front of it.
+    if me.clash_wait > 0.0 { b.shot_wait = std.f32.min(b.shot_wait, 0.7 - 0.6 * b.skill) }
     b.escape = std.f32.max(b.escape - dt, 0.0)
+    b.ram = if me.clash_wait > 0.0 { 0.0 } else { std.f32.max(b.ram - dt, 0.0) }
     b.think -= dt
 
     if b.pinned > 0.45 && b.escape <= 0.0 && me.charge <= 0.0 {
@@ -98,6 +103,11 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         let desperate: bool = w.time_left < 25.0 && me.held < foe.held
         let greed: f32 = if b.temper == HOT { 1.3 } else if b.temper == SLOW { 0.45 } else { 1.0 }
         b.plan = if worth > (26.0 + 60.0 * (1.0 - b.skill)) * greed && !desperate { GATHER } else { FIGHT }
+        // Shots do little to a clot, so it takes a run at one, and yellow bile needs no excuse.
+        // The Basin is for learning in, so nobody there smashes you or dodges when you try it.
+        let bold: f32 = if w.vessel == BASIN { 0.0 } else { b.skill }
+        let itch: f32 = if foe.clot > 0.9 { 0.12 * bold } else if b.temper == HOT { 0.03 * bold } else { 0.0 }
+        if open && d > 60.0 && d < 140.0 && me.charge <= 0.0 && me.held > 150 && w.random(0.0, 1.0) < itch { b.ram = 1.5 }
         if w.random(0.0, 1.0) < 0.06 { b.spin = 0.0 - b.spin }
     }
 
@@ -107,6 +117,10 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         let side_x: f32 = 0.0 - uy * b.spin
         let side_y: f32 = ux * b.spin
         if b.plan == ESCAPE_SLIDE { (side_x, side_y) } else { (side_x * 0.8 - ux * 0.2, side_y * 0.8 - uy * 0.2) }
+    } else if b.ram > 0.0 && open {
+        let late: f32 = d / 130.0
+        let l: f32 = length(dx + foe.vx * late, dy + foe.vy * late) + 0.001
+        ((dx + foe.vx * late) / l, (dy + foe.vy * late) / l)
     } else if b.plan == GATHER {
         let g: f32 = length(b.goal_x - me.x, b.goal_y - me.y)
         let (gx, gy) = w.route(p, b.goal_x, b.goal_y)
@@ -145,20 +159,29 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
             my = my * 0.3 + ux * step
         }
     }
+    // The same goes for a heart with a run-up, if it notices in time.
+    let speed: f32 = length(foe.vx, foe.vy) + 0.001
+    let coming: bool = foe.rush > 1.1 - 0.7 * b.skill && d < 110.0 && b.ram <= 0.0 && 0.0 - (foe.vx * ux + foe.vy * uy) > speed * 0.8
+    if coming && w.vessel != BASIN {
+        let step: f32 = if foe.vx * uy - foe.vy * ux > 0.0 { 1.0 } else { -1.0 }
+        mx = mx * 0.2 - uy * step
+        my = my * 0.2 + ux * step
+    }
     let m: f32 = std.f32.max(length(mx, my), 1.0)
     input.move_x = mx / m
     input.move_y = my / m
 
     let escaping: bool = b.escape > 0.0 && b.escape > 0.4
     if me.charge > 0.0 {
-        if me.charge >= b.shot_power {
+        // A shot in the face stops a run-up, so it doesn't wait for a full one.
+        if me.charge >= b.shot_power || (coming && me.charge > 0.3 && d < 40.0 + 40.0 * b.skill) {
             input.fire = 0
             b.shot_wait = (w.random(0.9, 2.1) + b.shot_power) * (2.0 - b.skill)
         }
     } else if input.fire == 0 && me.held > 70 && me.jet_left == 0 {
         if escaping && b.shot_wait < 90.0 && b.escape > 1.35 {
             input.fire = 1
-        } else if b.shot_wait <= 0.0 && d < 135.0 && b.escape <= 0.0 && open {
+        } else if (b.shot_wait <= 0.0 || (coming && b.shot_wait < b.skill * 1.5)) && b.ram <= 0.0 && d < 135.0 && b.escape <= 0.0 && open {
             // Quick shots only feed a shield, so it winds up, more so with room to spare.
             b.shot_power = if b.temper == HOT { w.random(0.5, 0.9) } else if d < 80.0 { w.random(0.45, 0.8) } else { w.random(0.7, 1.0) }
             b.away_x = w.random(0.0 - b.aim_error, b.aim_error)

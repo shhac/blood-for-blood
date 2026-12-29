@@ -80,7 +80,7 @@ pub fn duel_frame(mut w: duel.World) {
 }
 
 /// Heart fields by number: x, y, vx, vy, charge, held, active, aim x, aim y, clash wait, then
-/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups.
+/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups. Last, how far its blood has clotted and how much of a run-up it has.
 @export("duel_heart")
 pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
     let p: u64 = side.to_u64()
@@ -99,14 +99,17 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
         10 => h.dealt.to_f32()
         11 => h.fed.to_f32()
         12 => h.strikes.to_f32()
-        _ => h.spoiled.to_f32()
+        13 => h.spoiled.to_f32()
+        14 => h.clot
+        _ => h.rush
     }
 }
 
 /// Match fields by number: time left, phase, winner, running totals for effects and sound,
 /// then the forecast for your shot: quality, depth, drops knocked loose, cost. After that, the vessel:
 /// its swing, the walls' squeeze, beats so far, pipes and valves in use, drops gone, the spout you
-/// took, seconds since, and whether drops are still pouring in.
+/// took, seconds since, and whether drops are still pouring in. Last, smashes so far, who landed the
+/// latest and what it took.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -132,7 +135,10 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         19 => w.gone.to_f32()
         20 => w.choice.to_f32()
         21 => w.poured
-        _ => w.pending.to_f32()
+        22 => w.pending.to_f32()
+        23 => w.smashes.to_f32()
+        24 => w.smasher.to_f32()
+        _ => w.torn.to_f32()
     }
 }
 

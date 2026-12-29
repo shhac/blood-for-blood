@@ -7,9 +7,10 @@ import { BASIN, HEART_VESSEL, SIDES, VESSELS, newRun, nextUp, portrait } from '.
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
-const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22 };
+const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25 };
 const CARRY_MAX = 620;
+const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3;
 // What the forecast says about your shot, from ../duel/forecast.blood.
 const MISS = 0, FEEDS = 1, PAYS = 2, HEART_SHOT = 3;
@@ -205,7 +206,7 @@ function reset(isDemo, pour) {
   renderer.build(walls);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, beats: 0, charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
   steady = each((p) => p === 0 ? run.carried : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = 0;
@@ -222,7 +223,7 @@ function begin() {
   reset(false, false);
   intro = 2.1;
   ruleAge = 0;
-  lesson = learned() || run.stage > 0 ? LESSONS.length : 0;
+  lesson = run.stage > 0 ? LESSONS.length : learned();
   lessonAge = 0;
   show('play');
   document.activeElement?.blur();
@@ -232,9 +233,10 @@ function tip() {
   run.carried = heart(0, HEART.held);
   run.next = nextUp(run);
   blood.duel_tip(world, run.next.length, view.turned ? 1 : 0);
-  going = 0;
+  seen.gone = match(MATCH.gone);
+  flow = going = 0;
+  gushed = false;
   run.retry = true;
-  sound.pour(0.5);
   offerSpouts();
   show('pour');
 }
@@ -250,12 +252,11 @@ function arrive() {
   run.stage++;
   run.path.push(run.vessel);
   reset(false, true);
-  sound.pour(1);
   const [x] = toScreen(heart(0, HEART.x), heart(0, HEART.y));
   pan = { t: 0, out: false, x: (pan?.x ?? x) - (x - view.x + base.x) };
 }
 function pause() { if (live()) { before = screen; show('paused'); sound.charging(0); sound.pour(0); $('resume').focus(); } }
-function resume() { dropInput(); clock = performance.now(); show(before); if (before === 'pour') sound.pour(0.6); $('resume').blur(); }
+function resume() { dropInput(); clock = performance.now(); show(before); $('resume').blur(); }
 function finish() {
   const you = heart(0, HEART.held), top = strongest(), them = heart(top, HEART.held), winner = match(MATCH.winner);
   if (winner === 1 && run.vessel !== HEART_VESSEL) { tip(); return; }
@@ -304,15 +305,20 @@ const LESSONS = [
   { text: () => 'Pale blood belongs to nobody. Touch it to soak it up', done: () => lessonAge > 5 },
   { text: () => 'Hit your rival while it charges to spoil the shot', done: () => lessonAge > 5 },
   { text: () => 'Cornered? Fire along the wall to slip away', done: () => lessonAge > 5 },
+  { text: () => 'Hold still and your blood clots, so shots do less', done: () => lessonAge > 5 },
+  { text: () => 'Take a run-up and smash into a heart to tear blood from it', done: () => lessonAge > 5 },
 ];
 let lesson = 0, lessonAge = 0;
-function learned() { try { return localStorage.getItem('bfb-learned-2') === '1'; } catch { return false; } }
+/// How many hints to skip. Someone who learned before clots and smashes only needs the last two.
+function learned() {
+  try { return localStorage.getItem('bfb-learned-3') ? LESSONS.length : localStorage.getItem('bfb-learned-2') ? LESSONS.length - 2 : 0; } catch { return 0; }
+}
 function teach(input) {
   lessonAge += STEP;
   if (lesson < LESSONS.length && LESSONS[lesson].done(input)) {
     lesson++;
     lessonAge = 0;
-    if (lesson === LESSONS.length) try { localStorage.setItem('bfb-learned-2', '1'); } catch { /* private window */ }
+    if (lesson === LESSONS.length) try { localStorage.setItem('bfb-learned-3', '1'); } catch { /* private window */ }
   }
 }
 
@@ -382,8 +388,23 @@ function feel() {
     flash = 1;
     splashes.push({ x, y, age: 0 });
     if (loud) { sound.clash(ear(x)); buzz(70); }
+    if (match(MATCH.smashes) > seen.smashes) {
+      const p = match(MATCH.smasher), torn = match(MATCH.torn);
+      if (p === HEAD_ON) {
+        // Both burst, so blood sprays every way.
+        for (const way of [0, Math.PI]) splashes.push({ x, y, age: 0, smash: true, way });
+      } else {
+        splashes.push({ x, y, age: 0, smash: true, way: Math.atan2(heart(p, HEART.y) - y, heart(p, HEART.x) - x) });
+        floatUp(p, { text: `+${torn}`, icon: 'burst' });
+        steady[p] += torn;
+      }
+      freeze = 0.16;
+      if (loud) { sound.smash(ear(x)); buzz(110); }
+    }
   }
-  Object.assign(seen, { jets, hits, heartHits, clashes });
+  const clotted = heart(0, HEART.clot) >= 1;
+  if (loud && clotted && !seen.clotted) sound.clot();
+  Object.assign(seen, { jets, hits, heartHits, clashes, clotted, smashes: match(MATCH.smashes) });
   if (match(MATCH.beats) > seen.beats) {
     seen.beats = match(MATCH.beats);
     pulse = 1;
@@ -523,7 +544,9 @@ function drawHeart(p, back) {
   const [x, y] = toScreen(heart(p, HEART.x) - vx * back, heart(p, HEART.y) - vy * back);
   let [ax, ay] = turnOut(heart(p, HEART.aimX), heart(p, HEART.aimY));
   const a = Math.hypot(ax, ay) || 1;
+  drawRush(p, x, y);
   if (charge > 0) drawAim(p, x, y, ax / a, ay / a, charge);
+  drawClot(p, x, y);
   // Below this, a heart is close to being drained: it cracks, shakes and shows what's left.
   const failing = Math.min(1, Math.max(0, (WEAK - held) / 50));
   if (failing > 0 && charge <= 0 && match(MATCH.phase) === PLAYING) {
@@ -565,6 +588,41 @@ function drawHeart(p, back) {
     const top = y - size * 0.72 - (calm.matches ? 0 : Math.abs(Math.sin(now / 330)) * u * 1.6), s = Math.max(u * 2.7, 5 * dpr);
     outlined(() => { pen.moveTo(x - s, top - s * 0.9); pen.lineTo(x + s, top - s * 0.9); pen.lineTo(x, top + s * 0.3); pen.closePath(); }, { color: '#fff1dc', solid: true }, s);
   }
+}
+/// Blood setting round a heart that holds still: plates that grow until they meet.
+function drawClot(p, x, y) {
+  const clot = heart(p, HEART.clot), u = view.scale;
+  if (clot < 0.08 || match(MATCH.phase) !== PLAYING) return;
+  const r = u * (17.5 - clot), span = (Math.PI / 3) * (0.2 + 0.68 * clot);
+  pen.lineCap = 'butt';
+  for (const [w, c] of [[2.6, 'rgb(20 8 10 / .7)'], [1.5, SIDES[p].light]]) {
+    pen.lineWidth = u * w;
+    pen.strokeStyle = c;
+    pen.globalAlpha = 0.25 + 0.65 * clot;
+    for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3 + (1 - clot) * 0.7; pen.beginPath(); pen.arc(x, y, r, a - span / 2, a + span / 2); pen.stroke(); }
+  }
+  pen.globalAlpha = 1;
+}
+/// Streaks behind a heart with enough of a run-up to smash whoever it hits.
+function drawRush(p, x, y) {
+  const rush = (heart(p, HEART.rush) - 0.35) / 0.65, u = view.scale;
+  const [vx, vy] = turnOut(heart(p, HEART.vx), heart(p, HEART.vy)), v = Math.hypot(vx, vy);
+  if (rush <= 0 || v < 1) return;
+  const ux = vx / v, uy = vy / v;
+  pen.lineCap = 'round';
+  for (const [w, c] of [[2.4, 'rgb(20 8 10 / .55)'], [1.2, SIDES[p].light]]) {
+    pen.strokeStyle = c;
+    pen.lineWidth = u * w;
+    pen.globalAlpha = 0.85 * rush;
+    pen.beginPath();
+    for (const [off, long] of [[0, 1], [-6, 0.62], [6, 0.62]]) {
+      const from = 13 - Math.abs(off) * 0.3, to = from + 15 * long * rush;
+      pen.moveTo(x - (ux * from - uy * off) * u, y - (uy * from + ux * off) * u);
+      pen.lineTo(x - (ux * to - uy * off) * u, y - (uy * to + ux * off) * u);
+    }
+    pen.stroke();
+  }
+  pen.globalAlpha = 1;
 }
 /// Before the round starts, everything goes dark except your heart.
 function spotlight() {
@@ -647,6 +705,18 @@ function drawMarks(back, dt) {
       pen.strokeStyle = '#ffd9d2';
       pen.lineWidth = u * 2 * (1 - t);
       for (let i = 0; i < 6; i++) { const a = i * 1.047 + t; pen.beginPath(); pen.arc(x, y, u * (13 + 15 * t), a, a + 0.6 * (1 - t)); pen.stroke(); }
+    } else if (s.smash) {
+      // Torn blood sprays back over whoever landed it.
+      pen.strokeStyle = '#ffc65a';
+      pen.lineWidth = u * 2.6 * (1 - t);
+      const way = Math.atan2(...turnOut(Math.cos(s.way), Math.sin(s.way)).reverse());
+      pen.beginPath();
+      for (let i = -3; i <= 3; i++) {
+        const a = way + i * 0.38, near = 12 + 26 * t, far = near + (i % 2 ? 13 : 20) * (1 - t * 0.6);
+        pen.moveTo(x + Math.cos(a) * near * u, y + Math.sin(a) * near * u);
+        pen.lineTo(x + Math.cos(a) * far * u, y + Math.sin(a) * far * u);
+      }
+      pen.stroke();
     } else {
       pen.strokeStyle = '#fff6ee';
       pen.lineWidth = u * 3 * (1 - t);
@@ -840,6 +910,7 @@ function step() {
   outro -= STEP;
   if (outro <= 0) { outro = 0; finish(); }
 }
+let flow = 0, gushed = false;
 /// One step of the pour: you swim for a spout, fall down it, and fill the next vessel.
 function between() {
   const phase = match(MATCH.phase);
@@ -850,6 +921,14 @@ function between() {
     if (going) blood.duel_go(world, going);
   }
   blood.duel_frame(world);
+  // The slurping follows how much blood is on its way out of one vessel or into the next.
+  const gone = match(MATCH.gone), was = flow;
+  flow += (Math.min(1, Math.abs(gone - seen.gone) / 8) - flow) * 0.12;
+  seen.gone = gone;
+  if (flow > 0.35) gushed = true;
+  const dry = gushed && flow < 0.12 && flow < was;
+  if (dry) gushed = false;
+  sound.pour(flow, dry);
   if (phase === TIPPING && !pan && match(MATCH.poured) > 0.3) leave();
   if (phase === ARRIVING && match(MATCH.phase) === PLAYING) {
     steady[0] = heart(0, HEART.held);

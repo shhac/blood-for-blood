@@ -80,16 +80,111 @@ test "a clash makes both sides bleed, and only once a second" {
     w.hearts[1].y = w.hearts[0].y
     w.substep(SUBSTEP)
     assert w.clashes == 1
-    assert w.hearts[0].held < 460 && w.hearts[1].held < 460
+    assert w.hearts[0].held < 480 && w.hearts[1].held < 480
     w.hearts[1].x = w.hearts[0].x + 10.0
     w.substep(SUBSTEP)
     assert w.clashes == 1
 }
 
+test "a heart that holds still clots, and swimming or firing breaks it" {
+    let w = World.basin(5)
+    w.play(90)
+    assert w.hearts[0].clot == 1.0
+    w.inputs[0].move_y = 1.0
+    w.play(30)
+    assert w.hearts[0].clot == 0.0
+    w.inputs[0].move_y = 0.0
+    w.play(90)
+    w.inputs[0].fire = 1
+    w.play(40)
+    // Charging doesn't break it, so waiting for the right moment is safe.
+    assert w.hearts[0].clot == 1.0
+    w.inputs[0].fire = 0
+    w.play(3)
+    assert w.hearts[0].clot < 0.1
+}
+
+/// Puts side 2 and all its blood this far to the right of side 1.
+priv fn World.bring_rival(mut w: World, apart: f32) {
+    let dx: f32 = w.hearts[0].x + apart - w.hearts[1].x
+    let dy: f32 = w.hearts[0].y - w.hearts[1].y
+    w.hearts[1].x += dx
+    w.hearts[1].y += dy
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != 2 { continue }
+        w.x[i] += dx
+        w.y[i] += dy
+    }
+}
+
+priv fn shot_at(clot: f32) -> u32 {
+    let w = World.basin(6)
+    w.play(60)
+    w.bring_rival(75.0)
+    w.inputs[0] = Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y: 0.0, fire: 0 }
+    w.hearts[0].charge = 1.0
+    for _n: u64 in 0..40 {
+        w.hearts[1].clot = clot
+        w.frame()
+    }
+    w.hearts[0].dealt
+}
+
+test "clotted blood is harder to knock loose" {
+    let fresh: u32 = shot_at(0.0)
+    let clotted: u32 = shot_at(1.0)
+    assert fresh > 30
+    assert clotted * 4 < fresh * 3
+}
+
+priv fn run_in(rush: f32) -> World {
+    let w = World.basin(4)
+    w.bring_rival(14.0)
+    w.hearts[1].clot = 1.0
+    w.hearts[1].charge = 0.5
+    w.inputs[1].fire = 1
+    w.hearts[0].vx = 110.0
+    w.hearts[0].rush = rush
+    w.play(3)
+    w
+}
+
+test "a smash needs a run-up, and tears blood away" {
+    let bump = run_in(0.0)
+    assert bump.clashes == 1 && bump.smashes == 0
+    let smash = run_in(1.0)
+    assert smash.smashes == 1 && smash.smasher == 0
+    assert smash.torn >= 40
+    assert smash.hearts[0].held > bump.hearts[0].held + 30
+    assert smash.hearts[1].held + 30 < bump.hearts[1].held
+    assert smash.hearts[1].spoiled == 1 && smash.hearts[1].clot < 0.1
+}
+
+test "head on, both burst and nobody gains" {
+    let w = World.basin(4)
+    w.bring_rival(14.0)
+    w.hearts[0].vx = 80.0
+    w.hearts[0].rush = 1.0
+    w.hearts[1].vx = -110.0
+    w.hearts[1].rush = 1.0
+    let before: u32 = w.hearts[0].held
+    w.play(3)
+    assert w.smashes == 1 && w.smasher == HEAD_ON
+    assert w.hearts[0].held < before - 80 && w.hearts[1].held < before - 80
+}
+
+test "a run-up takes more than setting off" {
+    let w = World.basin(8)
+    w.inputs[0].move_y = -1.0
+    w.play(15)
+    assert w.hearts[0].rush < 0.5
+    w.play(25)
+    assert w.hearts[0].rush >= 0.5
+}
+
 test "clash costs match the design" {
-    assert (clash_share(0.0, 50.0, 50.0) - 0.10).abs() < 0.001
-    assert (clash_share(400.0, 50.0, 50.0) - 0.25).abs() < 0.001
-    assert (clash_share(400.0, 200.0, 50.0) - 0.125).abs() < 0.001
+    assert (clash_share(0.0) - 0.05).abs() < 0.001
+    assert (clash_share(400.0) - 0.15).abs() < 0.001
 }
 
 test "smaller hearts are quicker" {

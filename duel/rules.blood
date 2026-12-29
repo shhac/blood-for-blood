@@ -10,6 +10,26 @@ const SOAK_SECONDS: f32 = 0.25
 const SPILL_SECONDS: f32 = 0.55
 /// A drop holding this much punch or more knocks an enemy drop loose. Below it, it gets absorbed.
 const ONE_PUNCH: f32 = 1.0
+/// Blood clots around a heart that holds still for this long, and breaks up again this fast.
+const CLOT_SECONDS: f32 = 1.0
+const UNCLOT_SECONDS: f32 = 0.35
+/// Extra punch it takes to knock a fully clotted drop loose.
+const CLOT_GRIP: f32 = 0.9
+/// How much less fully clotted blood spills when its heart is struck or clashes.
+const CLOT_STAUNCH: f32 = 0.4
+/// A heart going at this share of its top speed or more is building a run-up, which takes this long to
+/// get and to lose.
+const RUSH_PACE: f32 = 0.8
+const RUSH_SECONDS: f32 = 0.35
+const RUSH_FADES: f32 = 0.5
+/// How much less enemy blood holds back a heart with a full run-up.
+const RUSH_CUTS: f32 = 0.6
+/// How much of a run-up a heart loses for each drop knocked out of it, so shooting stops a smash.
+const STUMBLE: f32 = 0.12
+/// The share of its rival's blood a smash takes.
+const SMASH_SHARE: f32 = 0.10
+/// What `World.smasher` says when two hearts ran into each other.
+pub const HEAD_ON: u32 = 9
 /// Charge a heart loses for each drop knocked out of it, so a quick jab spoils a big wind-up.
 const RATTLE: f32 = 0.1
 /// How long a spoiled heart has to wait before it can charge again.
@@ -31,6 +51,12 @@ pub fn World.first_punch(w: World, p: u64, power: f32) -> f32 {
     let behind: f32 = std.f32.clamp((most.to_f32() - w.hearts[p].held.to_f32()) / 500.0, 0.0, 1.0)
     1.6 + 3.2 * power + UNDERDOG * behind * (0.4 + 0.6 * power)
 }
+
+/// The punch a jet drop spends knocking one of this heart's drops loose.
+pub fn grip(clot: f32) -> f32 { 1.0 + CLOT_GRIP * clot }
+
+/// The share of a wound that still bleeds.
+priv fn bleeds(clot: f32) -> f32 { 1.0 - CLOT_STAUNCH * clot }
 
 pub fn jet_drops(power: f32) -> u32 { (9.0 + 27.0 * power).to_u32() }
 
@@ -65,6 +91,7 @@ pub fn World.substep(mut w: World, dt: f32) {
     for p: u64 in 0..SIDES {
         if w.hearts[p].active == 1 {
             w.trigger(p, dt)
+            w.set_clot(p, dt)
             w.steer(p, dt)
         }
     }
@@ -103,6 +130,17 @@ priv fn World.trigger(mut w: World, p: u64, dt: f32) {
         w.hearts[p].jet_left -= 1
         burst += 1
     }
+}
+
+/// Holding still lets blood clot. Swimming breaks it up and firing bursts it; charging only stops it
+/// setting any further.
+priv fn World.set_clot(mut w: World, p: u64, dt: f32) {
+    let h: Heart = w.hearts[p]
+    let swims: bool = length(w.inputs[p].move_x, w.inputs[p].move_y) > 0.15
+    if h.jet_left > 0 { h.clot = 0.0 } else if swims { h.clot = std.f32.max(h.clot - dt / UNCLOT_SECONDS, 0.0) } else if h.charge <= 0.0 {
+        h.clot = std.f32.min(h.clot + dt / CLOT_SECONDS, 1.0)
+    }
+    w.hearts[p] = h
 }
 
 priv fn World.fire_drop(mut w: World, p: u64) {
@@ -178,6 +216,10 @@ pub fn World.steer(mut w: World, p: u64, dt: f32) {
     let wish: f32 = length(input.move_x, input.move_y)
     let scale: f32 = if wish > 1.0 { 1.0 / wish } else { 1.0 }
     let slowed: f32 = if h.charge > 0.0 { 0.75 } else { 1.0 }
+    let cut: f32 = 1.0 - RUSH_CUTS * h.rush
+    thick *= cut
+    shove_x *= cut
+    shove_y *= cut
     let push: f32 = TOP_SPEED * HEART_DRAG * agility(h.held) * slowed * scale
     let drag: f32 = 1.0 - (HEART_DRAG + thick * 0.35) * dt
     // Hearts can hold out against the tipping for a while, long enough to choose.
@@ -200,17 +242,18 @@ pub fn World.steer(mut w: World, p: u64, dt: f32) {
         h.vx *= HEART_LIMIT / fast
         h.vy *= HEART_LIMIT / fast
     }
+    let quick: bool = h.clash_wait <= 0.0 && fast > TOP_SPEED * agility(h.held) * RUSH_PACE && w.phase == PLAYING
+    h.rush = std.f32.clamp(h.rush + (if quick { dt / RUSH_SECONDS } else { 0.0 - dt / RUSH_FADES }), 0.0, 1.0)
     h.x = x
     h.y = y
     w.hearts[p] = h
 }
 
-/// How much of its blood a heart spills in a clash: a tenth for a bump, a quarter at full speed.
-/// The clearly faster heart spills half as much.
-pub fn clash_share(closing: f32, mine: f32, theirs: f32) -> f32 {
+/// How much of its blood a heart spills in a clash: a twentieth for a bump, three times that at full
+/// speed.
+pub fn clash_share(closing: f32) -> f32 {
     let hard: f32 = std.f32.clamp((closing - 40.0) / 200.0, 0.0, 1.0)
-    let share: f32 = 0.10 + 0.15 * hard
-    if mine > theirs * 1.15 { share * 0.5 } else { share }
+    0.05 + 0.10 * hard
 }
 
 /// Both hearts bleed and bounce apart when they touch, then can't clash again for a second.
@@ -227,9 +270,9 @@ priv fn World.clash(mut w: World) {
             let nx: f32 = if d > 0.001 { dx / d } else { 1.0 }
             let ny: f32 = if d > 0.001 { dy / d } else { 0.0 }
             let closing: f32 = (ha.vx - hb.vx) * nx + (ha.vy - hb.vy) * ny
+            let a_rams: bool = rams(ha, nx, ny)
+            let b_rams: bool = rams(hb, 0.0 - nx, 0.0 - ny)
             let bounce: f32 = 55.0 + std.f32.max(closing, 0.0) * 0.45
-            let fast_a: f32 = length(ha.vx, ha.vy)
-            let fast_b: f32 = length(hb.vx, hb.vy)
             w.hearts[a].vx = 0.0 - nx * bounce
             w.hearts[a].vy = 0.0 - ny * bounce
             w.hearts[b].vx = nx * bounce
@@ -240,10 +283,47 @@ priv fn World.clash(mut w: World) {
             w.clashes += 1
             w.clash_x = ha.x + dx * 0.5
             w.clash_y = ha.y + dy * 0.5
-            w.spill(a, (ha.held.to_f32() * clash_share(closing, fast_a, fast_b)).to_u32())
-            w.spill(b, (hb.held.to_f32() * clash_share(closing, fast_b, fast_a)).to_u32())
+            // Head on, nobody tears anything away: both burst, twice as badly as in any other clash.
+            let head_on: bool = a_rams && b_rams
+            let burst: f32 = clash_share(closing) * (if head_on { 2.0 } else { 1.0 })
+            if head_on {
+                w.smashes += 1
+                w.smasher = HEAD_ON
+                w.torn = 0
+            } else if a_rams { w.smash(a, b) } else if b_rams { w.smash(b, a) }
+            w.spill(a, (ha.held.to_f32() * burst * bleeds(w.hearts[a].clot)).to_u32())
+            w.spill(b, (hb.held.to_f32() * burst * bleeds(w.hearts[b].clot)).to_u32())
         }
     }
+}
+
+/// Whether a heart has a good run-up and is heading along (nx, ny).
+priv fn rams(h: Heart, nx: f32, ny: f32) -> bool {
+    h.rush >= 0.5 && h.vx * nx + h.vy * ny > length(h.vx, h.vy) * 0.5
+}
+
+/// A heart that smashes into another at full tilt tears away the blood around it, which is its
+/// rival's: that's what it risked its own heart for. It also shatters a clot and spoils a shot being charged.
+priv fn World.smash(mut w: World, p: u64, q: u64) {
+    let me: Heart = w.hearts[p]
+    let foe: Heart = w.hearts[q]
+    let most: u32 = (foe.held.to_f32() * SMASH_SHARE).to_u32()
+    let took: u32 = 0
+    while took < most {
+        let .Some(i) = w.nearest_held(q, me.x, me.y) else { break }
+        w.owner[i] = (p + 1).to_u8()
+        w.soak[i] = 0.0
+        took += 1
+    }
+    w.hearts[q].clot = 0.0
+    if foe.charge > 0.0 {
+        w.hearts[q].charge = 0.0
+        w.hearts[q].reload = RATTLED_SECONDS
+        w.hearts[q].spoiled += 1
+    }
+    w.smashes += 1
+    w.smasher = p.to_u32()
+    w.torn = took
 }
 
 /// Bursts the `count` drops nearest a heart outwards as loose blood.
@@ -320,7 +400,7 @@ priv fn World.land_jets(mut w: World, dt: f32) {
                 let c: f32 = turn.cos() * speed
                 let s: f32 = turn.sin() * speed
                 w.spray(j, w.vx[i] * c - w.vy[i] * s, w.vy[i] * c + w.vx[i] * s)
-                w.punch[i] -= 1.0
+                w.punch[i] -= grip(w.hearts[theirs.to_u64() - 1].clot)
                 w.rattle(theirs.to_u64() - 1)
                 w.vx[i] *= 0.9
                 w.vy[i] *= 0.9
@@ -333,6 +413,7 @@ priv fn World.land_jets(mut w: World, dt: f32) {
 }
 
 priv fn World.rattle(mut w: World, p: u64) {
+    w.hearts[p].rush = std.f32.max(w.hearts[p].rush - STUMBLE, 0.0)
     if w.hearts[p].charge <= 0.0 { return }
     w.hearts[p].charge -= RATTLE
     if w.hearts[p].charge <= 0.0 {
@@ -352,7 +433,7 @@ priv fn World.strike_heart(mut w: World, i: u64, mine: u8) -> bool {
         w.hearts[p].vy += w.vy[i] * 0.03
         w.loosen(i, w.vy[i] * 0.4, 0.0 - w.vx[i] * 0.4)
         // In proportion to size, so a lead doesn't turn straight into a rout.
-        w.spill(p, 1 + h.held / 250)
+        w.spill(p, 1 + (h.held.to_f32() / 250.0 * bleeds(h.clot)).to_u32())
         w.heart_hits += 1
         w.hearts[mine.to_u64() - 1].strikes += 1
         return true

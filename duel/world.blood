@@ -44,6 +44,10 @@ pub struct Heart {
     jet_left: u32
     held: u32
     active: u32
+    /// How far its blood has clotted, up to 1. Clotted blood is harder to knock loose.
+    clot: f32
+    /// How much of a run-up it has, up to 1. At full tilt it cuts through enemy blood and smashes hearts.
+    rush: f32
     /// Running totals: wind-ups lost to a hit, enemy drops knocked loose, own drops the enemy absorbed,
     /// and jet drops that reached an enemy heart.
     spoiled: u32
@@ -82,6 +86,8 @@ pub struct Brain {
     goal_y: f32
     away_x: f32
     away_y: f32
+    /// Seconds left of a run at its foe.
+    ram: f32
 }
 
 /// JavaScript reads the first seven arrays straight out of memory: keep them first and in this order.
@@ -143,6 +149,10 @@ pub struct World {
     heart_hits: u32
     absorbed: u32
     clashes: u32
+    /// Clashes that were smashes, then who landed the last one (`HEAD_ON` for both) and how much blood it took.
+    smashes: u32
+    smasher: u32
+    torn: u32
     clash_x: f32
     clash_y: f32
     /// What side 1's shot would do if released now.
@@ -152,7 +162,7 @@ pub struct World {
 pub fn no_heart() -> Heart {
     Heart {
         x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, charge: 0.0, reload: 0.0, clash_wait: 0.0,
-        jet_x: 1.0, jet_y: 0.0, jet_power: 0.0, jet_left: 0, held: 0, active: 0, spoiled: 0, dealt: 0, fed: 0, strikes: 0,
+        jet_x: 1.0, jet_y: 0.0, jet_power: 0.0, jet_left: 0, held: 0, active: 0, clot: 0.0, rush: 0.0, spoiled: 0, dealt: 0, fed: 0, strikes: 0,
     }
 }
 
@@ -161,7 +171,7 @@ pub fn no_input() -> Input { Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y
 pub fn no_brain() -> Brain {
     Brain {
         on: 0, plan: 0, think: 0.0, shot_wait: 1.5, shot_power: 0.5, skill: 0.5, temper: 0, aim_error: 0.0, pinned: 0.0,
-        escape: 0.0, spin: 1.0, goal_x: 160.0, goal_y: 90.0, away_x: 0.0, away_y: 0.0,
+        escape: 0.0, spin: 1.0, goal_x: 160.0, goal_y: 90.0, away_x: 0.0, away_y: 0.0, ram: 0.0,
     }
 }
 
@@ -180,7 +190,7 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
         old_x: [0.0; 1200], old_y: [0.0; 1200], cell_start: [0; 1675], cell_drop: [0; 1200],
         hearts: [no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 4], brains: [no_brain(); 4],
         rng: std.rand.splitmix_mix(seed + 1), time_left: ROUND_SECONDS, phase: PLAYING, winner: 0,
-        jets: 0, hits: 0, heart_hits: 0, absorbed: 0, clashes: 0, clash_x: 0.0, clash_y: 0.0,
+        jets: 0, hits: 0, heart_hits: 0, absorbed: 0, clashes: 0, smashes: 0, smasher: 0, torn: 0, clash_x: 0.0, clash_y: 0.0,
         aim: no_forecast(),
     }
     w.build()

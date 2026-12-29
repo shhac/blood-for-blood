@@ -6,7 +6,7 @@ namespace duel.balance
 pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
     let args = std.os.args()
     if args.len() < 4 {
-        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim|vessel) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT] [CARRIED]\n")?
+        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim|vessel) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT] [CARRIED] [STYLE]\n")?
         return
     }
     let kind: u32 = std.num.parse_u64(args[1])?.to_u32()
@@ -19,7 +19,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.
         aims(kind, first, rounds)
     } else if args[0] == "vessel" {
         let carried: u32 = if args.len() > 5 { std.num.parse_u64(args[5])?.to_u32() } else { 450 }
-        vessels(kind, first, rounds, skill, carried)
+        let style: u32 = if args.len() > 6 { std.num.parse_u64(args[6])?.to_u32() } else { 4 }
+        vessels(kind, first, rounds, skill, carried, style)
     } else {
         "solo style $kind skill ${(skill * 100.0).to_u64()} ${wins_with(kind, first, rounds, skill)}\n"
     }
@@ -310,8 +311,25 @@ priv fn duel.World.casually(mut w: duel.World, mut person: Person, f: u64) -> du
     input
 }
 
-/// How a casual player fares in one vessel, and what each side ends up holding.
-priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32) -> str {
+/// Turns a casual player into one who smashes: 2 never shoots and takes a run at its foe whenever it
+/// can, 5 shoots too and takes a run every six seconds.
+priv fn ram(w: duel.World, plain: duel.Input, foe: u64, style: u32, f: u64) -> duel.Input {
+    let input: duel.Input = plain
+    let me = w.hearts[0]
+    let dx: f32 = w.hearts[foe].x - me.x
+    let dy: f32 = w.hearts[foe].y - me.y
+    let d: f32 = duel.length(dx, dy) + 0.001
+    if style == 2 { input.fire = 0 }
+    if f % 360 > (if style == 2 { 240 } else { 110 }) || me.clash_wait > 0.0 || d > 170.0 || !w.clear(me.x, me.y, w.hearts[foe].x, w.hearts[foe].y, 2.0) { return input }
+    input.fire = 0
+    input.move_x = dx / d
+    input.move_y = dy / d
+    input
+}
+
+/// How a player fares in one vessel, and what each side ends up holding. Style 4 is casual, 0 never
+/// touches anything, 1 only swims, 3 stands still but keeps firing, and 2 and 5 smash.
+priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, style: u32) -> str {
     let won: [u64; 5] = [0; 5]
     let held: [u64; 4] = [0; 4]
     let early: u64 = 0
@@ -319,6 +337,10 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32) 
     let hits: u64 = 0
     let jets: u64 = 0
     let gone: u64 = 0
+    let clashes: u64 = 0
+    let landed: u64 = 0
+    let taken: u64 = 0
+    let torn: u64 = 0
     let seconds: f32 = 0.0
     for s: u64 in first..(first + rounds) {
         let w = duel.World.start(s + 900, vessel, carried, 0)
@@ -327,9 +349,20 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32) 
         let f: u64 = 0
         while w.phase == duel.PLAYING {
             w.inputs[0] = w.casually(mut person, f)
+            if style == 1 { w.inputs[0].fire = 0 } else if style == 2 || style == 5 { w.inputs[0] = ram(w, w.inputs[0], person.foe, style, f) } else if style != 4 {
+                w.inputs[0].move_x = 0.0
+                w.inputs[0].move_y = 0.0
+                if style == 0 { w.inputs[0].fire = 0 }
+            }
+            let before: u32 = w.smashes
             w.frame()
+            if w.smashes > before {
+                if w.smasher == 0 { landed += 1 } else if w.smasher < duel.HEAD_ON { taken += 1 }
+                torn += w.torn.to_u64()
+            }
             f += 1
         }
+        clashes += w.clashes.to_u64()
         won[w.winner.to_u64()] += 1
         if w.time_left > 0.0 { early += 1 }
         if w.hearts[0].active == 0 { out += 1 }
@@ -339,5 +372,5 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32) 
         gone += w.gone.to_u64()
         seconds += duel.ROUND_SECONDS - w.time_left
     }
-    "vessel $vessel skill ${(skill * 100.0).to_u64()} carried $carried: won ${won[1]} of $rounds (black ${won[2]}, yellow ${won[3]}, phlegm ${won[4]}), ended early $early, you drained $out, held ${held[0] / rounds} / ${held[1] / rounds} ${held[2] / rounds} ${held[3] / rounds}, seconds ${(seconds / rounds.to_f32()).to_u64()}, jets ${jets / rounds}, hits ${hits / rounds}, gone ${gone / rounds}\n"
+    "vessel $vessel skill ${(skill * 100.0).to_u64()} carried $carried: won ${won[1]} of $rounds (black ${won[2]}, yellow ${won[3]}, phlegm ${won[4]}), ended early $early, you drained $out, held ${held[0] / rounds} / ${held[1] / rounds} ${held[2] / rounds} ${held[3] / rounds}, seconds ${(seconds / rounds.to_f32()).to_u64()}, jets ${jets / rounds}, hits ${hits / rounds}, gone ${gone / rounds}, clashes $clashes, smashes by you $landed, by rivals $taken, torn $torn\n"
 }

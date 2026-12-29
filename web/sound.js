@@ -20,7 +20,7 @@ export function makeSound() {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // Winding up: blood rushing through a vessel in pulses, over a low strain.
     const rush = ctx.createBufferSource(), pipe = ctx.createBiquadFilter(), pulse = ctx.createGain(), level = ctx.createGain();
-    const beat = ctx.createOscillator(), depth = ctx.createGain(), strain = ctx.createOscillator(), low = ctx.createGain();
+    const beat = ctx.createOscillator(), depth = ctx.createGain(), strain = ctx.createOscillator(), hum = ctx.createGain();
     rush.buffer = hiss;
     rush.loop = true;
     pipe.type = 'bandpass';
@@ -30,28 +30,24 @@ export function makeSound() {
     depth.gain.value = 0.45;
     beat.frequency.value = 3;
     strain.frequency.value = 62;
-    low.gain.value = 0.22;
+    hum.gain.value = 0.22;
     level.gain.value = 0;
     beat.connect(depth).connect(pulse.gain);
     rush.connect(pipe).connect(pulse).connect(level).connect(world);
-    strain.connect(low).connect(pulse);
+    strain.connect(hum).connect(pulse);
     for (const n of [rush, beat, strain]) n.start();
     charge = { pipe, beat, strain, level, bubble: 0 };
-    // Liquid falling down a pipe: a low rush and a brighter splash on top.
-    falls = ctx.createGain();
-    falls.gain.value = 0;
-    falls.connect(world);
-    for (const [f, q, k] of [[260, 0.7, 1], [1500, 0.9, 0.28]]) {
-      const n = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain();
-      n.buffer = hiss;
-      n.loop = true;
-      b.type = 'bandpass';
-      b.frequency.value = f;
-      b.Q.value = q;
-      g.gain.value = k;
-      n.connect(b).connect(g).connect(falls);
-      n.start(0, Math.random());
-    }
+    // A thin wash under the slurping, so the gulps don't sound cut out of silence.
+    falls = { level: ctx.createGain(), sip: 0, glug: 0 };
+    falls.level.gain.value = 0;
+    const wash = ctx.createBufferSource(), low = ctx.createBiquadFilter();
+    wash.buffer = hiss;
+    wash.loop = true;
+    low.type = 'bandpass';
+    low.frequency.value = 330;
+    low.Q.value = 0.8;
+    wash.connect(low).connect(falls.level).connect(world);
+    wash.start();
   };
   const thump = (at, from, to, long, loud, shape = 'sine') => {
     const o = ctx.createOscillator(), g = ctx.createGain();
@@ -94,6 +90,32 @@ export function makeSound() {
     o.start(at);
     o.stop(at + long + 0.02);
   };
+  // One suck through a wet gap: it swells, slides up like a mouth closing, flutters and cuts off.
+  const sip = (from, to, long, loud, flutter) => {
+    const at = ctx.currentTime, s = ctx.createBufferSource(), g = ctx.createGain(), chop = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+    s.buffer = hiss;
+    s.loop = true;
+    chop.gain.value = 0.6;
+    depth.gain.value = 0.4;
+    lfo.frequency.setValueAtTime(flutter, at);
+    lfo.frequency.linearRampToValueAtTime(flutter * 1.5, at + long);
+    lfo.connect(depth).connect(chop.gain);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(loud, at + long * 0.6);
+    g.gain.setTargetAtTime(0, at + long * 0.82, 0.014);
+    // Two resonances, as a throat has, make it a slurp and not a hiss.
+    for (const [k, q, share] of [[1, 5, 1], [2.7, 7, 0.4]]) {
+      const f = ctx.createBiquadFilter(), part = ctx.createGain();
+      f.type = 'bandpass';
+      f.Q.value = q;
+      f.frequency.setValueAtTime(from * k, at);
+      f.frequency.exponentialRampToValueAtTime(to * k, at + long);
+      part.gain.value = share;
+      s.connect(f).connect(part).connect(chop);
+    }
+    chop.connect(g).connect(world);
+    for (const n of [s, lfo]) { n.start(at, n === s ? Math.random() * 0.5 : undefined); n.stop(at + long + 0.1); }
+  };
   const ready = () => ctx && ctx.state === 'running';
   return {
     start,
@@ -126,7 +148,26 @@ export function makeSound() {
         charge.bubble = at + (0.17 - level * 0.11) * (0.6 + Math.random() * 0.8);
       }
     },
-    pour(level) { if (ready()) falls.gain.setTargetAtTime(level * 0.55, ctx.currentTime, level ? 0.12 : 0.2); },
+    // Blood going down a pipe. `flow` runs from 0 to 1 with how much is moving, and `last` is the
+    // final suck as it runs dry.
+    pour(flow, last) {
+      if (!ready()) return;
+      const at = ctx.currentTime, any = Math.random;
+      falls.level.gain.setTargetAtTime(flow * 0.07, at, 0.08);
+      if (last) { sip(300, 900, 0.42, 0.4, 17); falls.sip = at + 0.5; return; }
+      if (flow < 0.08) return;
+      if (at > falls.sip) {
+        const from = 260 + any() * 160;
+        sip(from, from * (1.5 + any() * 0.8), 0.12 + any() * 0.12, 0.27 + flow * 0.33, 11 + any() * 9);
+        falls.sip = at + 0.13 + any() * 0.14;
+      }
+      if (at > falls.glug) {
+        const f = 105 + any() * 60;
+        thump(at, f, f * 1.8, 0.09 + any() * 0.05, 0.10 + flow * 0.10);
+        bubble(0.03 + flow * 0.05);
+        falls.glug = at + 0.16 + any() * 0.22;
+      }
+    },
     // The Heart's own beat: its valves knock open, louder as time runs out.
     valve(loud) {
       if (!ready()) return;
@@ -142,6 +183,15 @@ export function makeSound() {
       wet(420 + Math.random() * 500, 130, 0.09 + size * 0.1, 0.18 + size * 0.45, 2.6, pan);
     },
     clash(pan) { if (ready()) { thump(ctx.currentTime, 170, 30, 0.42, 1.0); wet(900, 110, 0.4, 0.9, 0.8, pan); } },
+    // A smash rips on top of the clash, then gulps.
+    smash(pan) {
+      if (!ready()) return;
+      wet(3200, 420, 0.24, 0.6, 1.6, pan);
+      thump(ctx.currentTime, 95, 26, 0.55, 0.9);
+      sip(240, 620, 0.26, 0.42, 15);
+    },
+    // Blood setting: a small dry tick.
+    clot() { if (ready()) { thump(ctx.currentTime, 620, 410, 0.05, 0.10, 'triangle'); thump(ctx.currentTime + 0.05, 900, 700, 0.04, 0.06, 'triangle'); } },
     bell(won) {
       if (!ready()) return;
       const t = ctx.currentTime;

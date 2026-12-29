@@ -57,6 +57,8 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
     let range: f32 = w.flight_path(me.x, me.y, ux, uy, speed, std.f32.min(jet_range(power), 299.0))
     // Enemy blood in the jet's path, counted in six-unit slices.
     let slices: [f32; 50] = [0.0; 50]
+    // The punch it would take to knock all of that loose.
+    let holds: [f32; 50] = [0.0; 50]
     let side: u8 = (p + 1).to_u8()
     for i: u64 in 0..DROPS {
         let o: u8 = w.owner[i]
@@ -71,6 +73,7 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
         let across: f32 = ((ax + foe.vx * late) * uy - (ay + foe.vy * late) * ux).abs()
         if along >= 0.0 && along < range && across < 4.2 + along * (0.07 - 0.035 * power) {
             slices[(along / 6.0).to_u64()] += 1.0
+            holds[(along / 6.0).to_u64()] += grip(foe.clot)
         }
     }
     let heart_at: f32 = 1.0e9
@@ -84,6 +87,7 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
     }
     let first: f32 = w.first_punch(p, power)
     let knock: f32 = 0.0
+    let spent: f32 = 0.0
     let fed: f32 = 0.0
     let depth: f32 = range
     let struck: bool = false
@@ -96,13 +100,16 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
             break
         }
         if slices[s] <= 0.0 { continue }
-        let punch: f32 = first - at * PUNCH_FADE - knock / cost
+        let punch: f32 = first - at * PUNCH_FADE - spent / cost
         if punch < 1.0 {
             depth = at
             fed = cost
             break
         }
-        knock += std.f32.min(slices[s], cost * (punch - 0.5))
+        let each: f32 = holds[s] / slices[s]
+        let loose: f32 = std.f32.min(slices[s], cost * ((punch - 1.0) / each + 0.5))
+        knock += loose
+        spent += loose * each
     }
     let gain: f32 = knock - fed
     let quality: u32 = if knock < 3.0 && fed <= 0.0 { MISS } else if struck { HEART_SHOT } else if gain > cost * 1.2 { PAYS } else { FEEDS }

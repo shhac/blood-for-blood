@@ -50,10 +50,13 @@ To start part of the way along, add `?vessel=4&carry=450` to the address. Vessel
 - **Hits** knock enemy blood loose. Weak shots get absorbed and feed your enemy.
 - **The aim line** shows what your shot will do: a grey cross misses, a pink shield feeds your enemy, and a gold burst or heart is worth firing.
 - **Hitting someone who's charging** spoils their shot.
+- **Holding still** lets your blood clot, so hits knock less of it loose. Swimming breaks the clot up and firing bursts it.
 - **Firing along the wall** slides you out of a corner.
 - **Falling behind** makes your hits stronger.
 - **Loose blood** is pale and belongs to nobody. Touch it to soak it up.
-- **When hearts touch,** both bleed. The faster one bleeds half as much.
+- **When hearts touch,** both bleed, more the faster they meet.
+- **Smashing** into a heart after a run-up tears blood straight from it, shatters its clot and spoils its shot. Then you're deep in its blood, right in front of it. A hit on the way in breaks your run-up.
+- **Head on,** when both have a run-up, nobody wins: both burst, and the faster you meet the more you lose.
 - **Holding less** makes you smaller and quicker.
 
 ## Build
