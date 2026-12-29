@@ -1,6 +1,6 @@
 // A run through the vessels: what they're called, who waits in them, and which come next.
 // Numbers match the constants in ../duel/vessel.blood and ../duel/gifts.blood.
-export const SKIN = 11, BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_VESSEL = 7, DISH = 8, SYRINGE = 9, WOUND = 10;
+export const SKIN = 11, BONE = 12, LUNGS = 13, ARTERY = 14, STOMACH = 15, EYE = 16, BRAIN = 17, BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_VESSEL = 7, DISH = 8, SYRINGE = 9, WOUND = 10;
 // `skill` runs from 0 to 100. See tools/balance.ps1 for how a casual player fares in each.
 export const VESSELS = [
   { name: 'Basin', skill: 40, rule: '' },
@@ -15,7 +15,15 @@ export const VESSELS = [
   { name: 'Syringe', skill: 65, rule: 'The plunger closes in. Mind the needle' },
   { name: 'Wound', skill: 60, rule: 'Spilled blood sets hard. Shoot through it' },
   { name: 'Skin', skill: 0, rule: 'Sew up both cuts before the germs get in' },
+  { name: 'Bone', skill: 0, rule: 'Put the pieces back before the germs get in' },
+  { name: 'Lungs', skill: 0, rule: 'Fill the air sacs before the germs get in' },
+  { name: 'Artery', skill: 0, rule: 'Smash the lumps before the germs get in' },
+  { name: 'Stomach', skill: 0, rule: 'Cover the raw patches before the germs get in' },
+  { name: 'Eye', skill: 0, rule: 'Pull out the splinters before the germs get in' },
+  { name: 'Brain', skill: 0, rule: 'Light every nerve before the germs get in' },
 ];
+/// The sites of the body, in the order you visit them.
+export const SITES = [SKIN, BONE, LUNGS, ARTERY, STOMACH, EYE, BRAIN], isSite = (v) => SITES.includes(v);
 /// The ones where the view follows you. They drain through holes in the floor instead of tipping.
 export const BIG = [CENTRIFUGE, STAR, HEART_VESSEL, WOUND];
 // What the jars hold: what one does, then what having two does. Rivals only ever bring the ones with `theirs`.
@@ -55,9 +63,9 @@ export const TIERS = [[BASIN], SMALL, WIDE, WIDE, [HEART_VESSEL]], LAST = TIERS.
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
 /// `&gifts=00102000000000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
 export function newRun(query) {
-  const vessel = query?.has('body') ? SKIN : Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
+  const vessel = query?.has('body') ? { bone: BONE, lungs: LUNGS, artery: ARTERY, stomach: STOMACH, eye: EYE, brain: BRAIN }[query.get('body')] ?? SKIN : Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
-  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[BASIN, DRAIN, CENTRIFUGE, STAR].slice(0, stage), vessel], exits: [], jars: [], did: { hearts: 0, smashes: 0, seconds: 0 }, trial: !!query?.has('vessel'), gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
+  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[BASIN, DRAIN, CENTRIFUGE, STAR].slice(0, stage), vessel], exits: [], jars: [], did: { hearts: 0, smashes: 0, seconds: 0 }, trial: !!query?.has('vessel'), healing: 0, healed: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
 }
 /// Minutes and seconds.
 export const span = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;

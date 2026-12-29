@@ -27,16 +27,32 @@ pub fn duel_start(mut w: duel.World, seed: u32, vessel: u32, carried: u32, skill
 @export("duel_practice")
 pub fn duel_practice(mut w: duel.World) { w.go_easy() }
 
-/// Stitch `s` of the cut in the skin: where it is, and how tight it is.
+/// The nth place to mend at a site of the body: where it is, and how far it has mended.
 @export("duel_stitch")
 pub fn duel_stitch(w: duel.World, s: u32, field: u32) -> f32 {
-    let (x, y) = w.stitch_at(s.to_u64())
+    let (x, y) = w.place_at(s.to_u64())
     match field {
         0 => x
         1 => y
         _ => w.mend[s.to_u64()]
     }
 }
+
+/// Loose piece `s` of the bone: where it is.
+@export("duel_shard")
+pub fn duel_shard(w: duel.World, s: u32, field: u32) -> f32 { if field == 0 { w.shards[s.to_u64()].x } else { w.shards[s.to_u64()].y } }
+
+/// Which nerve lit nerve `s`.
+@export("duel_wired")
+pub fn duel_wired(w: duel.World, s: u32) -> u32 { w.wired[s.to_u64()] }
+
+/// Leaves your blood in the syringe until the needle goes in.
+@export("duel_syringe")
+pub fn duel_syringe(mut w: duel.World) { w.load_syringe() }
+
+/// Draws your blood up into a needle.
+@export("duel_draw_up")
+pub fn duel_draw_up(mut w: duel.World, x: f32, y: f32) { w.draw_up(x, y) }
 
 /// Germ `g`: where it is, where it's going, what's left of it (0 when it isn't there), its age, and how far it has dug in.
 @export("duel_germ")
@@ -354,6 +370,15 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         60 => w.burst.to_f32()
         61 => w.got_in.to_f32()
         63 => w.snags.to_f32()
+        64 => w.puffs.to_f32()
+        65 => w.places().to_f32()
+        66 => w.knocks.to_f32()
+        67 => w.knock_by
+        68 => w.gripped.to_f32()
+        69 => w.spark
+        70 => w.spark_from.to_f32()
+        71 => w.parked.to_f32()
+        72 => w.rushing()
         _ => w.shut().to_f32()
     }
 }
@@ -369,7 +394,10 @@ pub fn root(flag: u32) -> f32 {
     duel_give(mut w, 0, 0, 0)
     duel_thicken(mut w, 1)
     odd *= duel_hole(w, 0, 2) + duel_vein(w, 0, 3) + duel_jar(w, 0, 2) + duel_kink(w, 0, 0, 1) + duel_swerve(w, 9.0) + duel_jaw(w, 0, 5) + duel_puddle(w, 0, 3)
-    odd *= duel_stitch(w, 0, 2) + duel_germ(w, 0, 4)
+    odd *= duel_stitch(w, 0, 2) + duel_germ(w, 0, 4) + duel_shard(w, 0, 0)
+    odd *= duel_wired(w, 0).to_f32()
+    duel_syringe(mut w)
+    duel_draw_up(mut w, 0.0, 0.0)
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)
     duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)

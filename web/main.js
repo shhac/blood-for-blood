@@ -4,14 +4,15 @@ import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { makePractice } from './practice.js';
 import { makeSite } from './site.js';
+import { makeBody } from './body.js';
 import { fontReady, writeTitle } from './title.js';
 import { INSIDE, ease, proboscis, taproot, weave } from './veins.js';
-import { keep, span, SKIN, BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { keep, span, SITES, isSite, SKIN, BONE, ARTERY, STOMACH, EYE, BRAIN, BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17, callus: 18, struck: 19 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45, lunges: 46, latches: 47, snaps: 48, snapper: 49, sucked: 50, nose: 51, burnt: 52, snapped: 53, bites: 54, biter: 55, bitten: 56, biteX: 57, biteY: 58, knitted: 59, burst: 60, gotIn: 61, shut: 62, snags: 63 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45, lunges: 46, latches: 47, snaps: 48, snapper: 49, sucked: 50, nose: 51, burnt: 52, snapped: 53, bites: 54, biter: 55, bitten: 56, biteX: 57, biteY: 58, knitted: 59, burst: 60, gotIn: 61, shut: 62, snags: 63, puffs: 64, places: 65, knocks: 66, knockBy: 67, gripped: 68, spark: 69, sparkFrom: 70, parked: 71, rushing: 72 };
 const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
@@ -73,7 +74,7 @@ const nearest = () => living().sort((a, b) => onScreen(b) - onScreen(a) || away(
 /// What a plain press aims at: the nearest rival, or the nearer jar.
 const target = () => {
   if (rivals.length) return [heart(nearest(), HEART.x), heart(nearest(), HEART.y)];
-  if (run.vessel === SKIN) return site.target();
+  if (isSite(run.vessel)) return site.target();
   const at = [0, 1].map((k) => [blood.duel_jar(world, k, 0), blood.duel_jar(world, k, 1)]), far = ([x, y]) => Math.hypot(x - heart(0, HEART.x), y - heart(0, HEART.y));
   return far(at[0]) < far(at[1]) ? at[0] : at[1];
 };
@@ -122,7 +123,7 @@ function frame() {
     return;
   }
   // Skin has no edge to show, so it fills the screen, however wide, and the picture stops before the end of it.
-  const sheet = run.vessel === SKIN;
+  const sheet = isSite(run.vessel);
   if (sheet) {
     const rest = foot > 100 * dpr ? foot * 0.55 : 0;
     view.scale = Math.max(Math.min(liquid.width, liquid.height) / 205, liquid.width / across, (liquid.height - top - rest) / down);
@@ -284,7 +285,7 @@ function padMenus() {
   padHeld = new Set(Object.entries({ a: down(0), b: down(1), start: down(9), up: down(12) || y < -0.6, down: down(13) || y > 0.6, left: down(14) || x < -0.6, right: down(15) || x > 0.6 }).filter(([, on]) => on).map(([k]) => k));
   const now = (k) => padHeld.has(k) && !was.has(k);
   if (live()) { if (now('start')) pause(); return; }
-  if (screen === 'loading') return;
+  if (screen === 'loading' || document.body.classList.contains('going')) return;
   if (screen === 'paused' && (now('b') || now('start'))) { resume(); return; }
   if (now('up')) choose(-1);
   if (now('down')) choose(1);
@@ -297,6 +298,8 @@ function padMenus() {
 // `play` is a duel, `room` is the dish and `pour` is any way from one vessel to the next.
 let screen = 'loading', before = 'play', demo = true, intro = 0, outro = 0;
 let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1, cappedUntil = 0, givenUntil = 0, glory = 0, shell = 0, twinShell = 0, carriedUntil = 0, chords = 0, prize = null;
+// How far your heart is out of the syringe, and whether it's drawing you up: 1 as the needle comes down, then 2 or more.
+let tucked = 1, drawing = 0, ran = 0;
 const live = () => screen === 'play' || screen === 'pour' || screen === 'room';
 function show(name) {
   screen = name;
@@ -318,18 +321,20 @@ function reset(isDemo, pour) {
   camera.pull = 0;
   document.body.classList.toggle('roams', camera.roams);
   document.body.classList.toggle('resting', run.vessel === DISH);
-  document.body.classList.toggle('site', run.vessel === SKIN);
+  document.body.classList.toggle('site', isSite(run.vessel));
   frame();
   follow(-1);
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, burst: 0, knitted: 0, gotIn: 0, snags: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), struck: each((p) => heart(p, HEART.struck)), landed: 0, rung: {}, since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
+  seen = { knocks: 0, jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, burst: 0, knitted: 0, gotIn: 0, snags: 0, puffs: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), struck: each((p) => heart(p, HEART.struck)), landed: 0, rung: {}, since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = broken.length = spray.length = flakes.length = gashes.length = 0;
   prize = null;
-  freeze = trauma = flash = outro = going = 0;
+  freeze = trauma = flash = outro = going = drawing = ran = 0;
+  tucked = 1;
+  body.stop();
   conquered = -1;
   chords = 0;
   document.body.classList.remove('won');
@@ -345,6 +350,7 @@ function begin(practise = !practised() && !query.has('vessel')) {
   pan = null;
   $('spouts').replaceChildren();
   if (run.vessel === DISH) { run.jars = twoJars(run); reset(false, true); show('pour'); return; }
+  if (isSite(run.vessel)) { body.fetch(); travel(run.vessel); return; }
   run.practice = practise && run.vessel === BASIN;
   square();
   if (run.practice) practice.start();
@@ -354,11 +360,98 @@ function square() {
   reset(false, false);
   intro = 2.1;
   ruleAge = 0;
-  lesson = run.stage > 0 || run.vessel === SKIN ? LESSONS.length : learned();
+  lesson = run.stage > 0 || isSite(run.vessel) ? LESSONS.length : learned();
   site.start();
   lessonAge = 0;
   show('play');
   document.activeElement?.blur();
+}
+// ── The body ─────────────────────────────────────────────────────────────────────────────────
+const body = makeBody($);
+/// How the syringe leans, and how big it is, over your heart and over the picture of the body.
+const lying = () => view.turned ? { high: innerHeight * 0.80, turn: 15 } : { high: innerHeight * 0.80, turn: 36 };
+const small = () => ({ high: innerHeight * (innerWidth > innerHeight ? 0.62 : 0.44), turn: 24 });
+const overHeart = () => { const [x, y] = toScreen(heart(0, HEART.x), heart(0, HEART.y)); return { x: x / dpr, y: y / dpr, ...lying() }; };
+/// Off the screen, back the way the needle points.
+const outOf = (at, by = 1.1) => ({ ...at, x: at.x + Math.sin(at.turn * Math.PI / 180) * at.high * by, y: at.y - Math.cos(at.turn * Math.PI / 180) * at.high * by });
+/// Goes to a site of the body with this much blood, which comes out of the syringe.
+function visit(vessel, carried) {
+  sound.start();
+  dropInput();
+  Object.assign(run, { vessel, carried });
+  square();
+  intro = 2.5;
+  blood.duel_syringe(world);
+  tucked = 0;
+  const speed = calm.matches ? 0.01 : 1;
+  body.play([
+    { start: () => ({ ...outOf(overHeart()), full: 1 }), to: () => ({ ...outOf(overHeart()), full: 1 }), long: 0.42 * speed, then: () => document.body.classList.remove('diving', 'going') },
+    { start: () => ({ ...outOf(overHeart()), full: 1 }), to: () => ({ ...overHeart(), full: 1 }), long: 0.34 * speed, then: () => { sound.jab(); buzz(30); trauma = Math.min(1, trauma + 0.45); } },
+    { to: () => ({ ...overHeart(), full: match(MATCH.parked) / run.carried }), until: () => !match(MATCH.parked) || intro <= 0, during: () => { tucked = Math.max(tucked, 1 - match(MATCH.parked) / run.carried); sound.pour(0.75); }, then: () => { tucked = 1; sound.pour(0, true); } },
+    { to: () => ({ ...outOf(overHeart()), full: 0 }), long: 0.42 * speed, then: () => body.stop() },
+  ]);
+}
+/// A site is healed, so the needle comes down and draws you up.
+function takeUp() {
+  drawing = 1;
+  tally();
+  const speed = calm.matches ? 0.01 : 1, had = Math.max(1, heart(0, HEART.held));
+  body.play([
+    { start: () => ({ ...outOf(overHeart()), full: 0 }), to: () => ({ ...overHeart(), full: 0 }), long: 0.40 * speed, then: () => { drawing = 2; sound.jab(); buzz(30); trauma = Math.min(1, trauma + 0.35); } },
+    // The last few drops can be a long way off, so it doesn't wait for them all.
+    { to: () => ({ ...overHeart(), full: 1 - heart(0, HEART.held) / had }), until: () => heart(0, HEART.held) < had * 0.03 || drawing > 2 + 1.9, during: (_, dt) => { drawing += dt; sound.pour(0.85); }, then: () => sound.pour(0, true) },
+    { to: () => ({ ...overHeart(), full: 1 }), long: 0.22 * speed, curve: (t) => t, during: (t) => { tucked = 1 - t; } },
+    { to: () => ({ ...outOf(overHeart()), full: 1 }), long: 0.38 * speed, then: showBody },
+  ]);
+}
+/// What you did there. The words go up beside the body once the syringe has you.
+function tally() {
+  const words = site.words(), took = 600 - match(MATCH.time), burst = match(MATCH.burst), next = SITES.find((s) => !run.healed.includes(s) && s !== run.vessel && s > run.vessel);
+  run.healing += took;
+  run.healed.push(run.vessel);
+  run.carried = Math.min(CARRY_MAX, Math.max(350, yours()));
+  $('well').textContent = next ? 'Healed' : 'Back to life';
+  $('done').textContent = `${words.done} in ${span(took)} and burst ${burst} ${burst === 1 ? 'germ' : 'germs'}.${next || run.healed.length < 2 ? '' : ` The whole body took you ${span(run.healing)}.`}`;
+  $('onward').textContent = next ? site.words(next).on : 'Go again';
+  $('onward').onclick = next ? () => travel(next) : () => { run = newRun(query); travel(SITES[0]); };
+  run.next = next;
+}
+function showBody() {
+  drawing = 0;
+  sound.pour(0);
+  body.stop();
+  body.dive(null);
+  body.mark(run.healed, run.next);
+  document.body.classList.remove('going');
+  show('body');
+  // It hangs over where you've just been.
+  const here = run.vessel;
+  body.play([{ start: () => ({ ...body.spot(here), ...small(), full: 1, show: 0 }), to: () => ({ ...hover(body.spot(here)), full: 1 }), long: 0.5 }, { to: () => ({ ...hover(body.spot(here)), full: 1 }), until: () => false }]);
+  if (!run.next) sound.bell(true);
+  $('onward').focus({ preventScroll: true });
+}
+const hover = (at) => ({ ...outOf({ ...at, ...small() }, 0.10) });
+/// The syringe carries you over the body to the next site, and in.
+function travel(next) {
+  sound.start();
+  dropInput();
+  document.activeElement?.blur();
+  const first = screen !== 'body', to = () => ({ ...body.spot(next), ...small(), full: 1 });
+  if (calm.matches) { visit(next, run.carried); return; }
+  body.dive(null);
+  body.mark(run.healed, next);
+  $('well').textContent = VESSELS[next].name;
+  document.body.classList.add('going');
+  show('body');
+  const here = first ? null : run.vessel;
+  body.play([
+    { start: () => first ? { ...outOf(hover(body.spot(next)), 1.3), full: 1 } : { ...hover(body.spot(here)), full: 1 }, to: () => ({ ...hover(body.spot(next)), full: 1 }), long: first ? 1.1 : 1.0, over: first ? 0 : innerHeight * 0.07 },
+    { to: () => ({ ...outOf(to(), 0.15), full: 1 }), long: 0.16 },
+    { to, long: 0.09, curve: (t) => t, then: () => {
+      // The site is ready underneath by the time you're through the skin.
+      sound.jab(); buzz(40); body.dive(next); document.body.classList.add('diving'); visit(next, run.carried);
+    } },
+  ]);
 }
 /// Practice is over, or you've had enough of it, so this time it counts.
 function endPractice() {
@@ -441,12 +534,12 @@ function pause() {
   $('resume').focus({ preventScroll: true });
 }
 let sure = false;
-const leaving = () => run.practice ? 'Skip practice' : run.vessel === SKIN ? 'Leave' : 'Leave this run';
+const leaving = () => run.practice ? 'Skip practice' : isSite(run.vessel) ? 'Leave' : 'Leave this run';
 /// Back to the title. It ends the run, so it takes two presses.
 function abandon() {
   if (run.practice) { endPractice(); return; }
-  if (!sure) { sure = true; $('leave').textContent = run.vessel === SKIN ? 'Press again to leave' : 'Press again to end the run'; return; }
-  if (run.vessel !== SKIN) keep(run, false);
+  if (!sure) { sure = true; $('leave').textContent = isSite(run.vessel) ? 'Press again to leave' : 'Press again to end the run'; return; }
+  if (!isSite(run.vessel)) keep(run, false);
   run = newRun();
   pan = null;
   $('spouts').replaceChildren();
@@ -485,13 +578,14 @@ function recap(won) {
 }
 function finish() {
   const you = yours(), top = strongest(), them = heart(top, HEART.held), winner = match(MATCH.winner);
-  if (run.vessel === SKIN) {
-    const healed = winner === 1, dry = site.infected() < 1;
-    $('trophy').src = `art/${SIDES[0].art}${healed ? '' : '-cracked'}.webp`;
-    $('verdict').textContent = healed ? 'Healed' : dry ? 'Bled dry' : 'Infected';
-    $('tally').textContent = healed ? `You sewed up both cuts in ${span(600 - match(MATCH.time))} and burst ${match(MATCH.burst)} germs.` : `${dry ? '' : 'Too many germs got in. '}You put in ${site.sewn()} of ${site.all} stitches.`;
-    $('again').textContent = healed ? 'Go again' : 'Try again';
-    $('again').onclick = () => begin();
+  if (isSite(run.vessel)) {
+    if (winner === 1) { takeUp(); return; }
+    const dry = site.infected() < 1;
+    $('trophy').src = `art/${SIDES[0].art}-cracked.webp`;
+    $('verdict').textContent = dry ? 'Bled dry' : 'Infected';
+    $('tally').textContent = `${dry ? '' : 'Too many germs got in. '}${site.words().short(site.mended(), site.all())}`;
+    $('again').textContent = 'Try again';
+    $('again').onclick = () => visit(run.vessel, 500);
     $('over').hidden = $('recap').hidden = true;
     show('result');
     $('again').focus({ preventScroll: true });
@@ -568,7 +662,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 
 // ── First-match hints: each one waits until you've done it ───────────────────────────────────
 const how = (keys, touch, pad) => gamepad ? pad : touchy.matches ? touch : keys;
-const site = makeSite({ stitch: (s, f) => blood.duel_stitch(world, s, f), germ: (g, f) => blood.duel_germ(world, g, f), match, heart, HEART, MATCH });
+const site = makeSite({ middle: () => [land.wide / 2, land.high / 2], wired: (s) => blood.duel_wired(world, s), kind: () => run.vessel, spot: (s, f) => blood.duel_stitch(world, s, f), shard: (s, f) => blood.duel_shard(world, s, f), germ: (g, f) => blood.duel_germ(world, g, f), match, heart, HEART, MATCH });
 const practice = makePractice({ heart, match, views, how, HEART, MATCH });
 // The ones marked `drilled` come up in the practice round.
 const LESSONS = [
@@ -718,13 +812,30 @@ function feel() {
   if (struck > 0) trauma = Math.min(1, trauma + struck * 0.012);
   if (wounds > 0) { trauma = Math.min(1, trauma + 0.1); freeze = Math.max(freeze, 0.02); }
   // A shot arrives as a stream of drops, so only the first of them rings out.
-  if (run.vessel === SKIN) {
+  if (isSite(run.vessel)) {
     const burst = match(MATCH.burst), knitted = match(MATCH.knitted), gotIn = match(MATCH.gotIn), snags = match(MATCH.snags);
     if (burst > seen.burst) { const x = match(MATCH.clashX), y = match(MATCH.clashY); splashes.push({ x, y, age: 0 }); spatter(x, y, 0, 3.14, 12, [[0.42, 0.62, 0.10]], 130); if (loud) sound.pop(ear(x)); buzz(20); trauma = Math.min(1, trauma + 0.2); }
-    if (knitted > seen.knitted) { if (loud) sound.knit(knitted); buzz(12); }
+    if (knitted > seen.knitted) {
+      if (loud) sound.knit(Math.ceil((knitted * 16) / site.all()));
+      const small_ = run.vessel === SKIN || run.vessel === STOMACH;
+      buzz(small_ ? 12 : 35);
+      if (!small_) { splashes.push({ x: match(MATCH.clashX), y: match(MATCH.clashY), age: 0 }); trauma = Math.min(1, trauma + (run.vessel === ARTERY ? 0.5 : 0.28)); }
+      if (loud && run.vessel === BONE) sound.clink(1);
+      if (loud && run.vessel === ARTERY) sound.crack(1);
+      if (loud && run.vessel === EYE) sound.snap();
+      if (loud && run.vessel === BRAIN) sound.zap(1);
+      if (run.vessel === ARTERY) spatter(match(MATCH.clashX), match(MATCH.clashY), 0, 3.14, 14, [[0.93, 0.76, 0.40]], 150);
+    }
+    const knocks = match(MATCH.knocks);
+    if (knocks > seen.knocks) {
+      if (run.vessel === ARTERY) { trauma = Math.min(1, trauma + 0.35); freeze = Math.max(freeze, 0.05); buzz(30); splashes.push({ x: match(MATCH.clashX), y: match(MATCH.clashY), age: 0 }); if (loud) sound.crack(Math.min(1, match(MATCH.knockBy) / 160)); }
+      else if (loud) { if (run.vessel === BRAIN) sound.zap(0); else sound.clink(0); buzz(12); }
+    }
+    const puffs = match(MATCH.puffs);
+    if (puffs > seen.puffs && loud) sound.puff(puffs);
     if (gotIn > seen.gotIn) { if (loud) sound.leech(); buzz(60); trauma = Math.min(1, trauma + 0.35); floats.push({ p: 0, x: match(MATCH.clashX), y: match(MATCH.clashY), lift: 8, age: 0, text: 'Got in', good: false }); }
     if (snags > seen.snags) { site.snag(); if (loud) sound.spoil(0); buzz(35); }
-    Object.assign(seen, { burst, knitted, gotIn, snags });
+    Object.assign(seen, { knocks, burst, knitted, gotIn, snags, puffs });
   }
   const landed = [0, TWIN].reduce((n, p) => n + heart(p, HEART.strikes), 0);
   for (const p of all) {
@@ -910,8 +1021,8 @@ function heartbeat(dt) {
   const all = [0, ...rivals], held = SIDES.map((_, p) => p ? heart(p, HEART.held) : yours()), left = match(MATCH.time);
   for (const p of all) {
     const behind = Math.max(...all.filter((q) => q !== p).map((q) => held[q])) - held[p];
-    const low = Math.max((200 - held[p]) / 170, run.vessel === SKIN && !demo ? (site.infected() - 0.45) / 0.55 : 0), losing = (behind / 500) * 0.6, late = left < 20 && behind > 0 ? 0.55 + 0.45 * (1 - left / 20) : 0;
-    const now = match(MATCH.phase) ? 0 : Math.min(1, Math.max(0, low, losing, late));
+    const low = Math.max((200 - held[p]) / 170, isSite(run.vessel) && !demo ? (site.infected() - 0.45) / 0.55 : 0), losing = (behind / 500) * 0.6, late = left < 20 && behind > 0 ? 0.55 + 0.45 * (1 - left / 20) : 0;
+    const now = match(MATCH.phase) || (isSite(run.vessel) && intro > 0) ? 0 : Math.min(1, Math.max(0, low, losing, late));
     fear[p] += (now - fear[p]) * Math.min(1, dt * 5);
   }
   pulse = Math.max(0, pulse - dt * 3.2);
@@ -1256,7 +1367,7 @@ function veins(back, dt) {
   const { done, strip, disc, flake } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
   if (demo) return done();
   leeches(strip, now, still, dt);
-  if (run.vessel === SKIN) site.draw(strip, disc);
+  if (isSite(run.vessel)) site.draw(strip, disc, dt);
   drawSplashes(strip, disc);
   drawGashes(strip, dt);
   drawFlakes(flake, dt, still);
@@ -1327,6 +1438,7 @@ function veins(back, dt) {
 const WEAK = 170;
 function drawHeart(p, back) {
   if (!heart(p, HEART.active) || (p > 0 && p !== TWIN && conquered >= 0)) return;
+  if (p === 0 && tucked <= 0) return;
   const u = view.scale, charge = heart(p, HEART.charge), held = heart(p, HEART.held), now = performance.now();
   const vx = heart(p, HEART.vx), vy = heart(p, HEART.vy);
   const [x, y] = toScreen(heart(p, HEART.x) - vx * back, heart(p, HEART.y) - vy * back);
@@ -1337,7 +1449,7 @@ function drawHeart(p, back) {
   drawClot(p, x, y);
   // Below this, a heart is close to being drained: it cracks, shakes and shows what's left.
   const failing = Math.min(1, Math.max(0, (WEAK - held) / 50));
-  if (failing > 0 && charge <= 0 && match(MATCH.phase) === PLAYING) {
+  if (failing > 0 && charge <= 0 && tucked >= 1 && intro <= 0 && match(MATCH.phase) === PLAYING) {
     const left = Math.max(0, (held - 12) / (WEAK - 12));
     pen.lineCap = 'round';
     pen.lineWidth = u * 1.7;
@@ -1350,7 +1462,7 @@ function drawHeart(p, back) {
   }
   const throb = pulse * (0.07 + (fear[p] || 0) * 0.10);
   const tremble = calm.matches ? 0 : (charge >= 1 ? 0.4 : 0) + failing * 0.45;
-  const size = Math.max(u * 19, 30 * dpr) * (1 + throb - charge * 0.12) * (p === TWIN ? 0.86 : 1);
+  const size = Math.max(u * 19, 30 * dpr) * (1 + throb - charge * 0.12) * (p === TWIN ? 0.86 : p ? 1 : tucked);
   pen.save();
   pen.translate(x + Math.sin(now / 15 + p) * u * tremble, y + Math.cos(now / 19) * u * tremble * 0.6);
   pen.rotate(Math.max(-0.35, Math.min(0.35, turnOut(vx, vy)[0] * 0.0025)));
@@ -1591,6 +1703,7 @@ function works(back, dt) {
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
     glory, thick: run.thick && !demo ? 1 : 0, callus: [shell, twinned() ? twinShell : -1], vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
     acid: puddles(), teeth: teeth(back), veins: veins(back, dt), ember: run.gifts[BACKDRAFT] && !demo ? 1 : 0, collars: run.gifts[PROBOSCIS] > 1 ? 1 : 0,
+    places: isSite(run.vessel) && !demo ? site.places() : [], rush: [ran += match(MATCH.rushing) * dt * (run.vessel === ARTERY ? 1 : 0), Math.min(1, match(MATCH.rushing) / 178)],
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -1666,7 +1779,7 @@ function drawMarks(back, dt) {
   drawWarning();
   drawJars(dt);
   drawGoal();
-  if (run.vessel === SKIN && !demo) site.guide(pen, toScreen, view.scale, dpr, calm.matches, dt, camera.top);
+  if (isSite(run.vessel) && !demo && intro <= 0) site.guide({ pen, toScreen, u: view.scale, dpr, still: calm.matches, top: camera.top, foot: marks.height - camera.foot }, dt);
   for (const p of rivals) drawHeart(p, back);
   drawHeart(TWIN, back);
   drawHeart(0, back);
@@ -1764,12 +1877,12 @@ function buildScores() {
     return el;
   }));
   $('rivals').dataset.count = rivals.length || 1;
-  if (run.vessel === SKIN) {
+  if (isSite(run.vessel)) {
     // Nobody to beat here, so it says how much of the cut is shut.
     const el = document.createElement('div'), b = document.createElement('b'), name = document.createElement('span');
     el.className = 'score rival';
     b.id = 'stitched';
-    name.textContent = 'Stitches';
+    name.textContent = site.words().unit;
     el.append(b, name);
     $('rivals').replaceChildren(el);
   }
@@ -1862,10 +1975,10 @@ function hud() {
   const you = yours(), top = strongest(), them = heart(top, HEART.held), left = Math.ceil(match(MATCH.time)), phase = match(MATCH.phase);
   // While you're between vessels, it says what you're taking with you.
   put($('held-you'), String(phase !== TIPPING ? you : match(MATCH.choice) ? run.carried : Math.min(run.carried, you)));
-  if (run.vessel === SKIN && $('stitched')) { put($('stitched'), `${site.sewn()}/${site.all}`); }
-  put($('clock'), run.practice ? 'Practice' : run.vessel === SKIN ? `Infection ${Math.round(site.infected() * 100)}%` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
-  const lead = you - them, fighting = phase === PLAYING;
-  $('clock').classList.toggle('late', fighting && (run.vessel === SKIN ? site.infected() >= 0.6 : left <= 20 && lead < 0));
+  if (isSite(run.vessel) && $('stitched')) { put($('stitched'), `${site.mended()}/${site.all()}`); }
+  put($('clock'), run.practice ? 'Practice' : isSite(run.vessel) ? `Infection ${Math.round(site.infected() * 100)}%` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+  const lead = you - them, fighting = phase === PLAYING && !(isSite(run.vessel) && intro > 0);
+  $('clock').classList.toggle('late', fighting && (isSite(run.vessel) ? site.infected() >= 0.6 : left <= 20 && lead < 0));
   const mark = (el, ahead, held, out) => {
     el.classList.toggle('leads', ahead);
     el.classList.toggle('failing', fighting && held < WEAK && !out);
@@ -1888,8 +2001,8 @@ function hud() {
   $('vial-loose').style.width = `${(Math.max(0, total - held - match(MATCH.gone)) / total) * 100}%`;
   const playing = screen === 'play';
   let call = '', small = false;
-  if (playing && intro > 0) call = intro > 0.6 || run.practice ? '' : run.vessel === SKIN ? 'Sew' : 'Bleed';
-  else if (playing && outro > 0) call = match(MATCH.winner) === 1 ? (run.vessel === HEART_VESSEL ? '' : run.vessel === SKIN ? 'Healed' : 'Yours') : run.vessel === SKIN && site.infected() >= 1 ? 'Infected' : match(MATCH.time) > 0 ? 'Drained' : 'Time';
+  if (playing && intro > 0) call = intro > 0.6 || run.practice ? '' : isSite(run.vessel) ? site.words().call : 'Bleed';
+  else if (playing && outro > 0) call = match(MATCH.winner) === 1 ? (run.vessel === HEART_VESSEL ? '' : isSite(run.vessel) ? 'Healed' : 'Yours') : isSite(run.vessel) && site.infected() >= 1 ? 'Infected' : match(MATCH.time) > 0 ? 'Drained' : 'Time';
   else if (playing && left <= 3 && left > 0) call = String(left);
   else if (screen === 'room' && prize && prize.age < 1.9) { call = GIFTS[prize.kind].name; small = true; }
   else if (screen === 'pour' && phase === ARRIVING && run.vessel !== DISH && !pan?.out) { call = VESSELS[run.vessel].name; small = true; }
@@ -1899,11 +2012,11 @@ function hud() {
   // Trouble comes before lessons.
   let hint = '', urgent = false;
   if (playing && run.practice) hint = intro > 0 ? 'Nothing here can hurt you' : practice.text();
-  else if (playing && intro <= 0 && outro <= 0) {
+  else if (playing && intro <= 0 && outro <= 0 && !drawing) {
     if (clock < carriedUntil) { hint = 'Your heart drained. You’re your twin now'; urgent = true; }
     else if (you < WEAK) { hint = 'Nearly drained. Soak up loose blood'; urgent = true; }
-    else if (run.vessel !== SKIN && left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
-    else if (run.vessel === SKIN) [hint, urgent] = site.hint();
+    else if (!isSite(run.vessel) && left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
+    else if (isSite(run.vessel)) [hint, urgent] = site.hint();
     else hint = LESSONS[lesson]?.text() ?? rules();
   } else if (screen === 'pour' && !pan) {
     if (phase === TIPPING && match(MATCH.choice) === 0) hint = clock < givenUntil ? 'The hole gives back half the blood it took' : clock < cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? (run.exits.length > 1 ? 'Swim to the hole you want' : 'Swim to the hole. The jars are down there') : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
@@ -1926,7 +2039,13 @@ function hud() {
 let clock = 0, owed = 0;
 function step() {
   if (screen === 'play' && !demo) {
-    if (intro > 0) { intro -= STEP; return; }
+    if (intro > 0) {
+      intro -= STEP;
+      // You're still coming out of the needle.
+      if (match(MATCH.parked) && intro < 1.7) { blood.duel_input(world, 0, 0, 1, 0, 0); blood.duel_frame(world); intro = Math.max(intro, 0.75); }
+      return;
+    }
+    if (drawing) { if (drawing >= 2) { const x = heart(0, HEART.x), y = heart(0, HEART.y); blood.duel_draw_up(world, x, y); } blood.duel_frame(world); return; }
     const i = window.duel?.pilot?.() ?? readInput();
     blood.duel_input(world, i.ix, i.iy, i.ax, i.ay, i.fire);
     teach(i);
@@ -1943,7 +2062,7 @@ function step() {
   if (screen !== 'play') return;
   if (outro === 0) {
     const won = match(MATCH.winner) === 1, last = won && run.vessel === HEART_VESSEL;
-    outro = last ? 1.6 : won ? 0.8 : 1.6;
+    outro = last ? 1.6 : won ? (isSite(run.vessel) ? 0.45 : 0.8) : 1.6;
     if (last) { conquered = 0; beatAt = 1; document.body.classList.add('won'); for (const p of living()) fall(p); }
     // However close it was, your heart settles as soon as you've won.
     else if (won) { fear[0] = 0; beatAt = 1.05; }
@@ -2054,6 +2173,7 @@ function loop(now) {
     else owed = Math.min(owed + dt * (outro > 0 ? 0.35 : 1), STEP * 4);
     while (owed >= STEP) { owed -= STEP; if (!(screen === 'title' && calm.matches)) step(); }
     heartbeat(dt);
+    body.step(dt);
     trauma = Math.max(0, trauma - dt * 1.7);
     flash = Math.max(0, flash - dt * 5);
   }
@@ -2090,10 +2210,11 @@ try {
   addEventListener('resize', resize);
   resize();
   reset(true, false);
+  if (query.has('body')) body.fetch();
   show('title');
   $('start').focus({ preventScroll: true });
   // For tests and for poking at the match from the console. Set `duel.pilot` to a function to steer with it.
-  window.duel = { heart, match, tube, vein: (n, f) => blood.duel_vein(world, n, f), stitch: (s, f) => blood.duel_stitch(world, s, f), germ: (g, f) => blood.duel_germ(world, g, f), HEART, MATCH, views, begin, slot: () => run, run: (n) => { while (n-- > 0) step(); }, get screen() { return screen; } };
+  window.duel = { heart, match, tube, vein: (n, f) => blood.duel_vein(world, n, f), stitch: (s, f) => blood.duel_stitch(world, s, f), shard: (s, f) => blood.duel_shard(world, s, f), wired: (s) => blood.duel_wired(world, s), germ: (g, f) => blood.duel_germ(world, g, f), land: () => land, HEART, MATCH, views, begin, slot: () => run, run: (n) => { while (n-- > 0) step(); }, get screen() { return screen; } };
   clock = performance.now();
   requestAnimationFrame(loop);
 } catch (e) {

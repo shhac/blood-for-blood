@@ -1296,6 +1296,170 @@ test "a germ dug into the cut snags the thread, but only just there" {
     assert w.mend[5] > 0.0
 }
 
+test "shoving every piece of bone home mends it, and none of them comes out again" {
+    let w = World.basin(2)
+    w.restart(2, BONE, 500, 0)
+    for _f: u64 in 0..7200 {
+        if w.phase != PLAYING { break }
+        for g: u64 in 0..GERMS { w.germs[g].on = 0 }
+        let shut: u32 = w.shut()
+        // Get behind the nearest loose piece, then swim through it towards the hole.
+        let at: u64 = PIECES
+        let best: f32 = 1.0e9
+        for s: u64 in 0..PIECES {
+            let d: f32 = length(w.shards[s].x - w.hearts[0].x, w.shards[s].y - w.hearts[0].y)
+            if w.mend[s] <= 0.0 && d < best {
+                best = d
+                at = s
+            }
+        }
+        if at < PIECES {
+            let b: Shard = w.shards[at]
+            let (tx, ty) = w.slot_at(at)
+            let l: f32 = length(tx - b.x, ty - b.y) + 0.001
+            let ux: f32 = (tx - b.x) / l
+            let uy: f32 = (ty - b.y) / l
+            let hx: f32 = w.hearts[0].x - b.x
+            let hy: f32 = w.hearts[0].y - b.y
+            let behind: f32 = 0.0 - (hx * ux + hy * uy)
+            let off: f32 = hx * uy - hy * ux
+            let side: f32 = if off > 0.0 { 1.0 } else { -1.0 }
+            // Round it if you're in front, up behind it if you aren't lined up yet.
+            let (gx, gy) = if behind > 10.0 && off.abs() < 7.0 { (ux, uy) } else if behind > 10.0 { (0.0 - uy * side, ux * side) } else if off.abs() < 26.0 { (uy * side, 0.0 - ux * side) } else { (0.0 - ux, 0.0 - uy) }
+            w.inputs[0].move_x = gx
+            w.inputs[0].move_y = gy
+        }
+        w.frame()
+        assert w.shut() >= shut
+        for s: u64 in 0..PIECES { assert w.wall_at(w.shards[s].x, w.shards[s].y) < 0.0 }
+    }
+    assert w.winner == 1
+    assert w.knitted == PIECES.to_u32()
+}
+
+test "a piece of bone crushes the germ that was digging where it lands" {
+    let w = World.basin(2)
+    w.restart(2, BONE, 500, 0)
+    for g: u64 in 0..GERMS { w.germs[g].on = 0 }
+    let (x, y) = w.slot_at(3)
+    w.germs[0] = Germ { x, y, vx: 0.0, vy: 0.0, life: 1.0, age: 0.0, dug: 0.5, on: 1 }
+    w.shards[3].x = x + 12.0
+    w.shards[3].y = y
+    w.play(60)
+    assert w.mend[3] == 1.0
+    assert w.burst == 1
+    assert w.got_in == 0
+}
+
+test "firing into the air sacs fills them, and the last one ends the round" {
+    let w = World.basin(2)
+    w.restart(2, LUNGS, 500, 0)
+    for f: u64 in 0..9000 {
+        if w.phase != PLAYING { break }
+        for g: u64 in 0..GERMS { w.germs[g].on = 0 }
+        let at: u64 = 0
+        while at < SACS - 1 && w.mend[at] >= 1.0 { at += 1 }
+        let (x, y) = w.sac_at(at)
+        let dx: f32 = x - w.hearts[0].x
+        let dy: f32 = y - w.hearts[0].y
+        let d: f32 = length(dx, dy) + 0.001
+        let go: f32 = if d > 70.0 { 1.0 } else if d < 45.0 { -1.0 } else { 0.0 }
+        w.inputs[0] = Input { move_x: dx / d * go, move_y: dy / d * go, aim_x: dx, aim_y: dy, fire: if d < 90.0 && f % 90 < 60 { 1 } else { 0 } }
+        w.frame()
+    }
+    assert w.winner == 1
+    assert w.knitted == SACS.to_u32()
+}
+
+/// Steers at the nearest place still to mend. `through` keeps going past it, and turns round.
+priv fn World.chase(mut w: World, frames: u64) {
+    let from_x: f32 = 0.0
+    let from_y: f32 = 0.0
+    for f: u64 in 0..frames {
+        if w.phase != PLAYING { return }
+        for g: u64 in 0..GERMS { w.germs[g].on = 0 }
+        let at: u64 = 0
+        let best: f32 = 1.0e9
+        let h: Heart = w.hearts[0]
+        for s: u64 in 0..w.places() {
+            let (x, y) = w.place_at(s)
+            let d: f32 = length(x - h.x, y - h.y)
+            if !w.healed(s) && d < best {
+                best = d
+                at = s
+            }
+        }
+        let (x, y) = w.place_at(at)
+        let dx: f32 = x - h.x
+        let dy: f32 = y - h.y
+        let d: f32 = length(dx, dy) + 0.001
+        let goes: (f32, f32) = (dx / d, dy / d)
+        // A run-up, a sweep, a tug, or a trip back for another spark.
+        if w.vessel == ARTERY && f % 90 < 35 && d < 60.0 { goes = (0.0 - dx / d, 0.0 - dy / d) }
+        if w.vessel == STOMACH && d < 14.0 { goes = (if f % 24 < 12 { 1.0 } else { -1.0 }, 0.0) }
+        if w.vessel == EYE && w.gripped > 0 { goes = w.lean_of((w.gripped - 1).to_u64()) }
+        if w.vessel == BRAIN && w.spark <= 0.0 {
+            let near: f32 = 1.0e9
+            for s: u64 in 0..NERVES {
+                let (nx, ny) = w.nerve_at(s)
+                let n: f32 = length(nx - x, ny - y)
+                if w.healed(s) && n < near {
+                    near = n
+                    from_x = nx
+                    from_y = ny
+                }
+            }
+            let l: f32 = length(from_x - h.x, from_y - h.y) + 0.001
+            goes = ((from_x - h.x) / l, (from_y - h.y) / l)
+        }
+        let (gx, gy) = goes
+        w.inputs[0].move_x = gx
+        w.inputs[0].move_y = gy
+        w.frame()
+    }
+}
+
+test "the artery, stomach, eye and brain can all be healed, by going at them the right way" {
+    for v: u32 in ARTERY..(BRAIN + 1) {
+        let w = World.basin(2)
+        w.restart(2, v, 500, 0)
+        w.chase(9000)
+        assert w.winner == 1
+        assert w.knitted == (if v == BRAIN { NERVES.to_u32() - 1 } else { w.places().to_u32() })
+    }
+}
+
+test "you go into the syringe and come out of it with all your blood" {
+    let w = World.basin(2)
+    w.restart(2, BONE, 500, 0)
+    w.load_syringe()
+    w.count_held()
+    assert w.parked == 500
+    assert w.hearts[0].held == 0
+    w.play(70)
+    assert w.parked == 0
+    assert w.phase == PLAYING
+    assert w.hearts[0].held > 480
+    w.phase = FINISHED
+    for _f: u64 in 0..240 {
+        w.draw_up(w.hearts[0].x, w.hearts[0].y)
+        w.settle()
+    }
+    w.count_held()
+    assert w.hearts[0].held < 10
+}
+
+test "left alone, every site gets infected" {
+    for v: u32 in SKIN..(BRAIN + 1) {
+        let w = World.basin(2)
+        w.restart(2, v, 500, 0)
+        for _f: u64 in 0..5400 { if w.phase == PLAYING { w.frame() } }
+        assert w.winner == 2
+        assert w.got_in == INFECTS
+        assert w.shut() == (if v == BRAIN { 1 } else { 0 })
+    }
+}
+
 test "in the Basin a rival that's well ahead leaves loose blood for a person, but not for another CPU" {
     let w = World.basin(4)
     w.add_rival(1, 0.45)

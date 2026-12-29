@@ -1,0 +1,325 @@
+/// The sites you visit once you're injected into a body: what they have in common. Each has a few places to
+/// mend and germs making for whichever are still open. Nothing you've mended ever comes undone.
+namespace duel
+
+pub const GERMS: u64 = 24
+/// How fast a germ crawls, and how long it takes to dig its way in.
+const CRAWLS: f32 = 13.0
+const DIGS: f32 = 9.0
+/// Once this many get in, it's infected.
+pub const INFECTS: u32 = 10
+/// Seconds between new germs at first, and how long it takes them to be coming their fastest.
+const COMES: f32 = 3.8
+const WORST: f32 = 80.0
+/// How many drops you get out of one.
+const YIELDS: u32 = 11
+/// The fastest a shot can knock one along.
+const FLUNG: f32 = 130.0
+/// How fast you have to be going to burst one.
+const BURSTS: f32 = 70.0
+/// How many drops leave the needle each frame.
+const INJECTS: u32 = 9
+
+/// Whether a vessel is one of the sites.
+pub fn is_site(vessel: u32) -> bool { vessel >= SKIN && vessel <= BRAIN }
+
+/// How many places there are to mend here, where the nth is, and whether it's shut to germs.
+pub fn World.places(w: World) -> u64 {
+    match w.vessel {
+        11 => STITCHES
+        12 => PIECES
+        13 => SACS
+        14 => LUMPS
+        15 => SORES
+        16 => SPLINTERS
+        _ => NERVES
+    }
+}
+pub fn World.place_at(w: World, s: u64) -> (f32, f32) {
+    match w.vessel {
+        11 => w.stitch_at(s)
+        12 => w.slot_at(s)
+        13 => w.sac_at(s)
+        14 => w.lump_at(s)
+        15 => w.sore_spot_at(s)
+        16 => w.splinter_at(s)
+        _ => w.nerve_at(s)
+    }
+}
+/// A stitch or a piece of bone is there to stay the moment it goes in. The rest only count once they're done.
+pub fn World.healed(w: World, s: u64) -> bool { if w.vessel == SKIN || w.vessel == BONE { w.mend[s] > 0.0 } else { w.mend[s] >= 1.0 } }
+
+/// Place `s` is mended for good, and any germ this near it bursts.
+pub fn World.finish_place(mut w: World, s: u64, near: f32) {
+    let (x, y) = w.place_at(s)
+    w.mend[s] = 1.0
+    w.knitted += 1
+    w.clash_x = x
+    w.clash_y = y
+    for g: u64 in 0..GERMS { if w.germs[g].on == 1 && length(w.germs[g].x - x, w.germs[g].y - y) < near { w.germs[g].life = 0.0 } }
+}
+
+/// Uses up some of your blood lying about here.
+pub fn World.spin_out(mut w: World, x: f32, y: f32, drops: u32) {
+    let left: u32 = drops
+    for i: u64 in 0..DROPS {
+        if left == 0 { return }
+        if w.owner[i] != 1 || w.flight[i] > 0.0 || length(w.x[i] - x, w.y[i] - y) > 16.0 { continue }
+        w.lose(i)
+        left -= 1
+    }
+}
+
+/// Before you've been injected: all your blood is still in the syringe.
+pub fn World.load_syringe(mut w: World) {
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != 1 { continue }
+        w.owner[i] = GONE
+        w.x[i] = -60.0
+        w.y[i] = -60.0
+        w.parked += 1
+    }
+}
+
+/// Lets some of it out of the needle, which goes in where your heart is.
+pub fn World.inject(mut w: World) {
+    let left: u32 = INJECTS
+    for i: u64 in 0..DROPS {
+        if left == 0 || w.parked == 0 { return }
+        if w.owner[i] != GONE || i >= w.filled.to_u64() { continue }
+        let turn: f32 = w.random(0.0, 6.2832)
+        let fast: f32 = w.random(30.0, 120.0)
+        w.owner[i] = 1
+        w.cut[i] = 0.0
+        w.x[i] = w.hearts[0].x + turn.cos() * 2.0
+        w.y[i] = w.hearts[0].y + turn.sin() * 2.0
+        w.vx[i] = turn.cos() * fast
+        w.vy[i] = turn.sin() * fast
+        w.parked -= 1
+        left -= 1
+    }
+}
+
+/// Draws your blood up into a needle at (`x`, `y`), once the site is healed.
+pub fn World.draw_up(mut w: World, x: f32, y: f32) {
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != 1 { continue }
+        let dx: f32 = x - w.x[i]
+        let dy: f32 = y - w.y[i]
+        let d: f32 = length(dx, dy) + 0.001
+        if d < 5.0 {
+            w.lose(i)
+            continue
+        }
+        w.flight[i] = 0.0
+        w.vx[i] = w.vx[i] * 0.80 + (dx - dy * 0.35) / d * 46.0
+        w.vy[i] = w.vy[i] * 0.80 + (dy + dx * 0.35) / d * 46.0
+    }
+    w.count_held()
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Germ {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    /// What's left of it, from 1 down, how old it is, how far it has dug in, and 1 while it's there.
+    life: f32
+    age: f32
+    dug: f32
+    on: u32
+}
+
+pub fn no_germ() -> Germ { Germ { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, life: 0.0, age: 0.0, dug: 0.0, on: 0 } }
+
+/// How many are mended for good.
+pub fn World.shut(w: World) -> u32 {
+    let n: u32 = 0
+    for s: u64 in 0..w.places() { if w.mend[s] >= 1.0 { n += 1 } }
+    n
+}
+
+/// A germ crawls in from somewhere round the edge, out of sight.
+priv fn World.infect(mut w: World, far: f32) {
+    for g: u64 in 0..GERMS {
+        if w.germs[g].on == 1 { continue }
+        let turn: f32 = w.random(0.0, 6.2832)
+        let (x, y) = w.inside(w.wide * 0.5 + turn.cos() * w.wide * far, w.high * 0.5 + turn.sin() * w.high * far, 7.0)
+        w.germs[g] = Germ { x, y, vx: 0.0, vy: 0.0, life: 1.0, age: w.random(0.0, 5.0), dug: 0.0, on: 1 }
+        return
+    }
+}
+
+/// The site as you find it: bleeding, with a few germs dug in already and more on their way.
+pub fn World.open_site(mut w: World, first: u64) {
+    for i: u64 in first..w.filled.to_u64() {
+        let (x, y) = if w.vessel == SKIN { w.by_the_cuts(i) } else if w.vessel == BONE { w.by_the_break() } else { w.inside(w.random(20.0, w.wide - 20.0), w.random(20.0, w.high - 20.0), 4.0) }
+        w.x[i] = x
+        w.y[i] = y
+    }
+    if w.vessel == BONE { w.strew() }
+    if w.vessel == BRAIN {
+        w.mend[NERVES - 1] = 1.0
+        w.spark_from = NERVES.to_u32() - 1
+    }
+    for g: u64 in 0..3 {
+        let s: u64 = if w.places() == 16 { g * 5 + 2 } else { g * 2 + 1 }
+        let (x, y) = w.place_at(s)
+        w.germs[g] = Germ { x, y, vx: 0.0, vy: 0.0, life: 1.0, age: w.random(0.0, 5.0), dug: ROOTED, on: 1 }
+    }
+    for _n: u32 in 0..4 { w.infect(0.36) }
+}
+
+/// One frame of the site: you heal it, and the germs get on with it.
+pub fn World.tend(mut w: World, dt: f32) {
+    match w.vessel {
+        11 => w.tend_skin(dt)
+        12 => w.tend_bone(dt)
+        13 => w.tend_lungs(dt)
+        14 => w.tend_artery(dt)
+        15 => w.tend_stomach(dt)
+        16 => w.tend_eye(dt)
+        _ => w.tend_brain(dt)
+    }
+    // They come faster the longer it's left.
+    w.beat += dt
+    let late: f32 = std.f32.min((round_seconds(w.vessel) - w.time_left) / WORST, 1.0)
+    if w.beat > COMES * (1.0 - 0.4 * late) {
+        w.beat = 0.0
+        w.beats += 1
+        // Every fourth time, a crowd of them.
+        for _n: u32 in 0..(if w.beats % 4 == 0 { 3 } else { 1 }) { w.infect(0.5) }
+    }
+    for g: u64 in 0..GERMS { if w.germs[g].on == 1 { w.crawl(g, dt) } }
+    w.count_held()
+}
+
+priv fn World.crawl(mut w: World, g: u64, dt: f32) {
+    let near: [u32; 64] = [0; 64]
+    let b: Germ = w.germs[g]
+    b.age += dt
+    // It goes for the nearest place that's still open.
+    let most: u64 = w.places()
+    let best: f32 = 1.0e9
+    let at: u64 = most
+    for s: u64 in 0..most {
+        if w.healed(s) { continue }
+        let (x, y) = w.place_at(s)
+        let d: f32 = length(x - b.x, y - b.y)
+        if d < best {
+            best = d
+            at = s
+        }
+    }
+    let (tx, ty) = if at < most { w.place_at(at) } else { (b.x, b.y) }
+    let dx: f32 = tx - b.x
+    let dy: f32 = ty - b.y
+    let d: f32 = length(dx, dy) + 0.001
+    let mired: f32 = 1.0
+    let n: u64 = w.neighbours(b.x, b.y, 7.0, mut near)
+    for k: u64 in 0..n {
+        let i: u64 = near[k].to_u64()
+        if w.owner[i] != 1 { continue }
+        if w.flight[i] > 0.0 {
+            b.life -= 0.13
+            b.vx += w.vx[i] * 0.05
+            b.vy += w.vy[i] * 0.05
+            w.loosen(i, w.vx[i] * 0.3, w.vy[i] * 0.3)
+        } else { mired = 0.55 }
+    }
+    // Lying over it slows them down, but it won't keep them out.
+    b.dug = if at < most && d < 8.0 { b.dug + dt / DIGS * mired } else { std.f32.max(b.dug - dt * 0.5, 0.0) }
+    let sway: f32 = (b.age * 1.7 + g.to_f32() * 2.3).sin() * 0.7
+    let pull: f32 = if d < 5.0 { 0.0 } else { CRAWLS * mired }
+    let ease: f32 = std.f32.min(dt * 3.0, 1.0)
+    b.vx += ((dx - dy * sway) / d * pull - b.vx) * ease
+    b.vy += ((dy + dx * sway) / d * pull - b.vy) * ease
+    // They keep off one another.
+    for q: u64 in 0..GERMS {
+        if q == g || w.germs[q].on == 0 { continue }
+        let ox: f32 = b.x - w.germs[q].x
+        let oy: f32 = b.y - w.germs[q].y
+        let o: f32 = length(ox, oy) + 0.001
+        if o < 12.0 {
+            b.vx += ox / o * 60.0 * dt
+            b.vy += oy / o * 60.0 * dt
+        }
+    }
+    let speed: f32 = length(b.vx, b.vy)
+    if speed > FLUNG {
+        b.vx *= FLUNG / speed
+        b.vy *= FLUNG / speed
+    }
+    let (x, y) = w.inside(b.x + b.vx * dt, b.y + b.vy * dt, 6.0)
+    b.x = x
+    b.y = y
+    // A heart at speed goes straight through one.
+    let h: Heart = w.hearts[0]
+    if length(h.x - b.x, h.y - b.y) < HEART_RADIUS + 7.0 && length(h.vx, h.vy) > BURSTS { b.life = 0.0 }
+    if b.life <= 0.0 {
+        b.on = 0
+        w.germs[g] = b
+        w.burst += 1
+        w.clash_x = b.x
+        w.clash_y = b.y
+        w.give_back(b.x, b.y)
+        return
+    }
+    if b.dug >= 1.0 {
+        b.on = 0
+        w.got_in += 1
+        w.clash_x = b.x
+        w.clash_y = b.y
+    }
+    w.germs[g] = b
+}
+
+/// Whether the shot you're winding up will reach something of `wide` at (`x`, `y`).
+priv fn World.reaches(w: World, power: f32, x: f32, y: f32, wide: f32) -> bool {
+    let h: Heart = w.hearts[0]
+    let a: f32 = length(w.inputs[0].aim_x, w.inputs[0].aim_y)
+    if a < 0.001 { return false }
+    let ux: f32 = w.inputs[0].aim_x / a
+    let uy: f32 = w.inputs[0].aim_y / a
+    let along: f32 = (x - h.x) * ux + (y - h.y) * uy
+    along > 0.0 && along < jet_range(power) && ((x - h.x) * uy - (y - h.y) * ux).abs() < wide
+}
+
+/// Whether it'll do any good, for the colour of the aim line: a germ, a piece of bone, a flat air sac or a lump.
+pub fn World.worth_firing(w: World, power: f32) -> bool {
+    for g: u64 in 0..GERMS { if w.germs[g].on == 1 && w.reaches(power, w.germs[g].x, w.germs[g].y, 8.0) { return true } }
+    if w.vessel != BONE && w.vessel != LUNGS && w.vessel != ARTERY { return false }
+    for s: u64 in 0..w.places() {
+        if w.healed(s) { continue }
+        let (x, y) = if w.vessel == BONE { (w.shards[s].x, w.shards[s].y) } else { w.place_at(s) }
+        if w.reaches(power, x, y, 11.0) { return true }
+    }
+    false
+}
+
+/// What a germ has drunk spills out of it.
+priv fn World.give_back(mut w: World, x: f32, y: f32) {
+    let left: u32 = YIELDS
+    for i: u64 in 0..DROPS {
+        if left == 0 || w.gone == 0 { return }
+        if w.owner[i] != GONE || i >= w.filled.to_u64() { continue }
+        let turn: f32 = w.random(0.0, 6.2832)
+        w.x[i] = x + turn.cos() * 3.0
+        w.y[i] = y + turn.sin() * 3.0
+        w.loosen(i, turn.cos() * w.random(20.0, 90.0), turn.sin() * w.random(20.0, 90.0))
+        w.gone -= 1
+        left -= 1
+    }
+}
+
+/// Over the moment the last of it is mended, or once you're dry or too many germs have got in. There's no
+/// clock: the germs are what you're racing.
+pub fn World.discharge(mut w: World) {
+    let won: bool = w.shut() == w.places().to_u32()
+    let dry: bool = w.hearts[0].held <= DRAINED && w.hearts[0].jet_left == 0
+    if !won && !dry && w.got_in < INFECTS { return }
+    w.phase = FINISHED
+    w.winner = if won { 1 } else { 2 }
+}

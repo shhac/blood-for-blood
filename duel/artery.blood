@@ -1,0 +1,90 @@
+/// The artery: the fourth site. Fat has set hard on the lining, and the blood can hardly get by. Take a run at
+/// each lump and smash it, with the current dragging at you all the while.
+namespace duel
+
+pub const LUMPS: u64 = 8
+const LUMP: f32 = 13.0
+/// The slowest hit that cracks one, and how much faster than that breaks it outright.
+const LUMP_CRACKS: f32 = 32.0
+const LUMP_BREAKS: f32 = 105.0
+/// How long before the next hit counts, and what each drop of a shot chips off.
+const REELS: f32 = 0.25
+const CHIPS: f32 = 0.007
+/// How hard the current pulls between beats, and how much harder on one.
+const RUNS: f32 = 48.0
+const SURGES: f32 = 130.0
+
+/// Where each lump is, right of and below the middle.
+priv fn lump(s: u64) -> (f32, f32) {
+    match s {
+        0 => (-158.0, -34.0)
+        1 => (-92.0, 70.0)
+        2 => (-78.0, -78.0)
+        3 => (-10.0, -8.0)
+        4 => (44.0, 84.0)
+        5 => (66.0, -66.0)
+        6 => (128.0, 18.0)
+        _ => (170.0, -84.0)
+    }
+}
+pub fn World.lump_at(w: World, s: u64) -> (f32, f32) {
+    let (x, y) = lump(s)
+    (w.wide * 0.5 + x, w.high * 0.5 + y)
+}
+
+/// The way the blood runs, harder with each beat.
+pub fn World.rushing(w: World) -> f32 {
+    let t: f32 = (w.age * 1.05) % 1.0
+    RUNS + SURGES * std.f32.max(1.0 - t * 3.2, 0.0)
+}
+
+pub fn World.tend_artery(mut w: World, dt: f32) {
+    w.reel = std.f32.max(w.reel - dt, 0.0)
+    for i: u64 in 0..w.filled.to_u64() {
+        // What runs off one end comes round again at the other.
+        if w.owner[i] == 0 && w.x[i] > w.wide - 9.0 { w.x[i] = 8.0 }
+        if w.owner[i] != 1 || w.flight[i] <= 0.0 { continue }
+        for s: u64 in 0..LUMPS {
+            if w.mend[s] >= 1.0 { continue }
+            let (x, y) = w.lump_at(s)
+            if length(w.x[i] - x, w.y[i] - y) > LUMP { continue }
+            w.loosen(i, w.vx[i] * -0.2, w.vy[i] * -0.2)
+            w.chip_lump(s, CHIPS)
+            break
+        }
+    }
+    for s: u64 in 0..LUMPS {
+        if w.mend[s] >= 1.0 { continue }
+        let (x, y) = w.lump_at(s)
+        let h: Heart = w.hearts[0]
+        let nx: f32 = h.x - x
+        let ny: f32 = h.y - y
+        let d: f32 = length(nx, ny) + 0.001
+        if d > HEART_RADIUS + LUMP { continue }
+        let into: f32 = 0.0 - (h.vx * nx + h.vy * ny) / d
+        let (ox, oy) = w.inside(x + nx / d * (HEART_RADIUS + LUMP), y + ny / d * (HEART_RADIUS + LUMP), HEART_RADIUS)
+        h.x = ox
+        h.y = oy
+        if into > 0.0 {
+            // You come off it harder the harder you hit it.
+            let back: f32 = into + (if into > LUMP_CRACKS { 40.0 + into * 0.45 } else { 0.0 })
+            h.vx += nx / d * back
+            h.vy += ny / d * back
+        }
+        w.hearts[0] = h
+        if into < LUMP_CRACKS || w.reel > 0.0 { continue }
+        w.reel = REELS
+        w.knocks += 1
+        w.knock_by = into
+        w.chip_lump(s, 0.28 + (into - LUMP_CRACKS) / LUMP_BREAKS)
+    }
+}
+
+/// Takes this much off a lump. Once there's nothing left the blood runs through.
+priv fn World.chip_lump(mut w: World, s: u64, much: f32) {
+    let (x, y) = w.lump_at(s)
+    w.mend[s] += much
+    w.clash_x = x
+    w.clash_y = y
+    if w.mend[s] >= 1.0 { w.finish_place(s, 20.0) }
+}

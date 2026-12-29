@@ -151,9 +151,30 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
   text-align: center;
   background: radial-gradient(ellipse at center, rgb(19 10 11 / .86), rgb(19 10 11 / .62));
 }
+/* The body, with a mark at each site, and the syringe that takes you round it. */
+#body { flex-direction: row; gap: clamp(24px, 7vw, 110px); background: radial-gradient(ellipse at 38% 45%, #3a1418, var(--table) 68%); overflow: hidden; transition: opacity .26s .14s; }
+.diving #body { display: flex; opacity: 0; pointer-events: none; }
+#figure { position: relative; flex: none; height: min(88vh, 88dvh); aspect-ratio: 2 / 3; transform: scale(calc(var(--near, 1) * var(--dive, 1))); transition: transform .75s cubic-bezier(.4, 0, .2, 1); }
+.diving #figure { transition-duration: .42s; transition-timing-function: cubic-bezier(.6, 0, 1, .6); }
+#figure img { display: block; width: 100%; height: 100%; }
+#figure.whole img { filter: drop-shadow(0 0 34px rgb(255 198 90 / .55)); }
+#spots i { position: absolute; width: calc(17px / var(--near, 1)); height: calc(17px / var(--near, 1)); margin: calc(-8.5px / var(--near, 1)); border-radius: 50%; background: rgb(74 16 22 / .8); box-shadow: 0 0 0 calc(2px / var(--near, 1)) rgb(120 40 44 / .55); }
+#spots .healed { background: radial-gradient(circle at 35% 30%, #fff3cf, var(--gold) 45%, #a86f18); box-shadow: 0 0 calc(18px / var(--near, 1)) calc(4px / var(--near, 1)) rgb(255 198 90 / .75); }
+#spots .next { background: var(--crimson); animation: throb 1.05s infinite; }
+@keyframes throb { 0%, 100% { box-shadow: 0 0 0 0 rgb(208 20 42 / .9); } 70% { box-shadow: 0 0 0 calc(17px / var(--near, 1)) rgb(208 20 42 / 0); } }
+#body .words { position: relative; z-index: 1; width: min(420px, 40vw); display: grid; gap: 16px; justify-items: start; text-align: left; transition: opacity .2s; }
+.going #body .words > :not(h2) { visibility: hidden; }
+#body .words::before { content: ""; position: absolute; z-index: -1; inset: -40px -60px; background: radial-gradient(closest-side, rgb(19 10 11 / .8) 30%, transparent); }
+#body .words h2 { font-size: clamp(44px, 9vmin, 84px); text-shadow: 0 2px 18px var(--table); }
+#body .words .pitch { text-shadow: 0 1px 8px var(--table); }
+#needle { position: fixed; left: 0; top: 0; opacity: 0; pointer-events: none; transform-origin: 50% 99.46%; filter: drop-shadow(0 14px 18px rgb(20 0 4 / .5)); }
+#needle img { position: relative; display: block; width: 100%; height: 100%; }
+#drawn { position: absolute; left: 36.8%; right: 36%; top: 27.8%; bottom: 51.6%; background: linear-gradient(90deg, #5d000d, var(--crimson) 32%, #ff5a66 44%, #b30a1e 60%, #6d0010); transform-origin: 50% 100%; }
+body:not([data-screen="play"], [data-screen="body"]) #needle { visibility: hidden; }
+[data-screen="body"] :is(#hud, #hint, #call) { visibility: hidden; }
 /* The gold shows round the edges once you've won it all. */
 .won .panel { background: radial-gradient(ellipse at center, rgb(19 10 11 / .84) 20%, rgb(19 10 11 / .5) 55%, rgb(19 10 11 / .08)); }
-[data-screen="title"] #title, [data-screen="result"] #result, [data-screen="paused"] #paused { display: flex; }
+[data-screen="title"] #title, [data-screen="result"] #result, [data-screen="paused"] #paused, [data-screen="body"] #body { display: flex; }
 h1, h2 { font: italic 600 clamp(52px, 11vmin, 128px)/.95 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 h2 { font-size: clamp(44px, 8vmin, 92px); }
 .pitch { max-width: 36em; font-size: 18px; color: var(--bone); text-wrap: balance; }
@@ -273,6 +294,9 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   #rivals:not([data-count="1"]) .crown { display: none; }
   #rivals:not([data-count="1"]) img { width: 30px; height: 30px; margin: -2px 0 -4px; }
   #rivals:not([data-count="1"]) b { font-size: 19px !important; }
+  #body { flex-direction: column; gap: 10px; padding-top: 12px; }
+  #figure { height: min(58vh, 58dvh); }
+  #body .words { width: min(100%, 360px); justify-items: center; text-align: center; gap: 8px; }
   #trail li { width: 54px; height: 62px; }
   #trail li + li { margin-left: 14px; }
   #trail li + li::before { left: -12px; width: 10px; }

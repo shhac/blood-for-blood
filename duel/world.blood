@@ -263,11 +263,28 @@ pub struct World {
     ticks: u64
     /// 1 in the practice round: the clock stands still and nobody runs dry.
     practice: u32
-    /// In the skin: how tight each stitch is, the germs, which side of each cut you were last on (0 for
-    /// neither), and running totals of stitches pulled, germs burst, germs that got in and snagged threads.
+    /// At a site of the body: how far each place has mended, the germs, which side of each cut in the skin you
+    /// were last on (0 for neither), and running totals of places mended, germs burst, germs that got in and
+    /// snagged threads.
     mend: [f32; 16]
     germs: [Germ; 24]
     side: [i32; 2]
+    /// The loose pieces of the bone, and how many drops have gone into the lungs.
+    shards: [Shard; 8]
+    puffs: u32
+    /// Knocks a lump has had, splinters caught hold of and sparks picked up, how hard the last knock was, and
+    /// how long until the next one counts.
+    knocks: u32
+    knock_by: f32
+    reel: f32
+    /// The splinter you have hold of, counting from 1.
+    gripped: u32
+    /// Seconds left in the spark you're carrying, the nerve it came from, and which one lit each of them.
+    spark: f32
+    spark_from: u32
+    wired: [u32; 16]
+    /// Drops still in the syringe.
+    parked: u32
     knitted: u32
     burst: u32
     got_in: u32
@@ -353,7 +370,7 @@ priv fn World.empty(seed: u64, vessel: u32, tall: u32) -> World {
         turned: 0.0, drum_way: [0.0; 6], needle: if tall == 1 { -1.0 } else { 1.0 }, press: PLUNGER_OUT, stroke: 0.0, cracks: 0, arm: 1, warn: 0.0, flushing: 0, surge: 0.0, holes: [no_hole(); 2], hole_count: 0,
         jars: [no_jar(); 2], jar_count: 0, broken: 0,
         gifts: [0; 70], crust: [0; 5], parry: [0.0; 5], crust_wait: [0.0; 5], spares: [0; 5], thick: [0; 5], callus: [0; 5], braced: [0; 5], felt: [0; 5], unhurt: [9.0; 5], veins: [no_vein(); 12], thirsts: [0.0; 5], drunk: 0, parted: 0, carried_on: 0, shared: 0, tubes: [no_tube(); 5], barbs: [no_barb(); 5], lunges: 0, latches: 0, snaps: 0, snapper: 0, marks: [0; 5], nose: 0, curve: [0.0; 52], kinks: [0; 5], kink_x: [0.0; 30], kink_y: [0.0; 30], puddles: [no_puddle(); 48], next_puddle: 0, trail_x: [0.0; 5], trail_y: [0.0; 5], stung: [0; 5], burning: [0.0; 5], burnt: 0, jaws: [no_jaw(); 5], rims: [40.0; 35], bitten: [0.0; 5], snapped: 0, bites: 0, biter: 0, bite_size: 0, bite_x: 0.0, bite_y: 0.0, sucked: 0, pricks: 0, parries: 0, parried: 0, revivals: 0, revived: 0,
-        gone: 0, pending: 0, choice: 0, poured: 0.0, idle: 0.0, lure: 0.0, lean: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0, practice: 0, mend: [0.0; 16], germs: [no_germ(); 24], side: [0; 2], knitted: 0, burst: 0, got_in: 0, snags: 0,
+        gone: 0, pending: 0, choice: 0, poured: 0.0, idle: 0.0, lure: 0.0, lean: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0, practice: 0, mend: [0.0; 16], germs: [no_germ(); 24], side: [0; 2], shards: [no_shard(); 8], puffs: 0, knocks: 0, knock_by: 0.0, reel: 0.0, gripped: 0, spark: 0.0, spark_from: 0, wired: [0; 16], parked: 0, knitted: 0, burst: 0, got_in: 0, snags: 0,
         touch: [0; 2000], punch: [0.0; 2000], soak: [0.0; 2000],
         old_x: [0.0; 2000], old_y: [0.0; 2000], cell_start: [0; 7905], cell_drop: [0; 2000],
         hearts: [no_heart(), no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 5], brains: [no_brain(); 5],
@@ -368,7 +385,7 @@ priv fn World.set_up(mut w: World, carried: u32) {
     w.build()
     let rivals: u32 = 0
     for p: u64 in 1..RIVALS { if lives_in(vessel, p) { rivals += 1 } }
-    let loose: u32 = if vessel == HEART { 200 } else if vessel == CENTRIFUGE { 360 } else if vessel == STAR { 340 } else if vessel == WOUND { 580 } else if vessel == SKIN { 150 } else { 200 }
+    let loose: u32 = if vessel == HEART { 200 } else if vessel == CENTRIFUGE { 360 } else if vessel == STAR { 340 } else if vessel == WOUND { 580 } else if is_site(vessel) { 150 } else { 200 }
     let mine: u32 = std.num.min(std.num.max(carried, CARRY_MIN), CARRY_MAX)
     let each: u32 = if rivals > 0 { (w.filled - loose - mine) / rivals } else { 0 }
     let from: u64 = w.place_heart(0, 0, mine, 0)
@@ -381,7 +398,7 @@ priv fn World.set_up(mut w: World, carried: u32) {
     if vessel == DISH {
         w.filled = mine
         w.set_out()
-    } else if vessel == BASIN { w.scatter_evenly(from) } else if vessel == SKIN { w.open_cut(from) } else {
+    } else if vessel == BASIN { w.scatter_evenly(from) } else if is_site(vessel) { w.open_site(from) } else {
         if vessel == WOUND { from = w.old_scabs(from) }
         w.scatter(from)
     }
@@ -396,13 +413,13 @@ priv fn World.set_up(mut w: World, carried: u32) {
 }
 
 pub fn vessel_size(vessel: u32, tall: u32) -> (f32, f32) {
-    if vessel == CENTRIFUGE || vessel == STAR || vessel == WOUND { (450.0, 450.0) } else if vessel == SKIN { (470.0, 310.0) } else if vessel != HEART { (WIDTH, HEIGHT) } else if tall == 1 { (450.0, 620.0) } else { (620.0, 450.0) }
+    if vessel == CENTRIFUGE || vessel == STAR || vessel == WOUND { (450.0, 450.0) } else if is_site(vessel) { (470.0, 310.0) } else if vessel != HEART { (WIDTH, HEIGHT) } else if tall == 1 { (450.0, 620.0) } else { (620.0, 450.0) }
 }
 
-priv fn vessel_drops(vessel: u32) -> u32 { if vessel == HEART { 2000 } else if vessel == CENTRIFUGE { 1800 } else if vessel == STAR { 1550 } else if vessel == WOUND { 1700 } else if vessel == SKIN { 700 } else { 1200 } }
+priv fn vessel_drops(vessel: u32) -> u32 { if vessel == HEART { 2000 } else if vessel == CENTRIFUGE { 1800 } else if vessel == STAR { 1550 } else if vessel == WOUND { 1700 } else if is_site(vessel) { 700 } else { 1200 } }
 
 /// The big vessels are a long way round, so they get longer.
-pub fn round_seconds(vessel: u32) -> f32 { if vessel == SKIN { 600.0 } else if roams(vessel) { 120.0 } else { ROUND_SECONDS } }
+pub fn round_seconds(vessel: u32) -> f32 { if is_site(vessel) { 600.0 } else if roams(vessel) { 120.0 } else { ROUND_SECONDS } }
 
 /// True when a place is on screen, so nobody gets shot by someone they can't see.
 pub fn World.in_view(w: World, x: f32, y: f32) -> bool {
@@ -426,10 +443,10 @@ pub fn lives_in(vessel: u32, p: u64) -> bool {
         6 => p == 1 || p == 3
         7 => p >= 1
         8 => false
-        11 => false
         9 => p == 2
         10 => p == 1 || p == 2
-        _ => p == 1
+        0 => p == 1
+        _ => false
     }
 }
 
@@ -441,6 +458,12 @@ priv fn World.start_place(w: World, nth: u64) -> (f32, f32) {
         return if nth == 0 { (-112.0, -88.0) } else if nth == 1 { (98.0, -98.0) } else if nth == 2 { (-98.0, 60.0) } else { (92.0, 52.0) }
     }
     if w.vessel == SKIN { return if tall { (22.0, 24.0) } else { (-24.0, 22.0) } }
+    if w.vessel == BONE { return if tall { (4.0, 96.0) } else { (-96.0, 4.0) } }
+    if w.vessel == LUNGS { return if tall { (-4.0, 34.0) } else { (-34.0, -4.0) } }
+    if w.vessel == ARTERY { return if tall { (22.0, 50.0) } else { (-50.0, 22.0) } }
+    if w.vessel == STOMACH { return if tall { (8.0, 22.0) } else { (-22.0, 8.0) } }
+    if w.vessel == EYE { return if tall { (0.0, 0.0) } else { (0.0, 0.0) } }
+    if w.vessel == BRAIN { return if tall { (36.0, 60.0) } else { (-60.0, 36.0) } }
     if w.vessel == STAR {
         // Everyone gets a pool to themselves.
         let (wx, wy) = arm_way(if nth == 0 { 0 } else { nth + 1 })

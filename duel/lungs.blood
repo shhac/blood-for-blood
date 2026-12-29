@@ -1,0 +1,46 @@
+/// The lungs: the third site. The air sacs have gone flat. Fire into one and it swells, until it holds by
+/// itself.
+namespace duel
+
+pub const SACS: u64 = 10
+/// How wide a sac is, and how many drops of a shot it takes to fill one. A full shot is 36.
+const SAC: f32 = 15.0
+const FILLS: f32 = 44.0
+
+/// Where each sac is, right of and below the middle.
+priv fn sac(s: u64) -> (f32, f32) {
+    match s {
+        0 => (-150.0, -52.0)
+        1 => (-92.0, -86.0)
+        2 => (-20.0, -70.0)
+        3 => (58.0, -92.0)
+        4 => (138.0, -58.0)
+        5 => (-134.0, 40.0)
+        6 => (-62.0, 84.0)
+        7 => (16.0, 62.0)
+        8 => (84.0, 14.0)
+        _ => (132.0, 82.0)
+    }
+}
+pub fn World.sac_at(w: World, s: u64) -> (f32, f32) {
+    let (x, y) = sac(s)
+    (w.wide * 0.5 + x, w.high * 0.5 + y)
+}
+
+pub fn World.tend_lungs(mut w: World, _dt: f32) {
+    for i: u64 in 0..w.filled.to_u64() {
+        if w.owner[i] != 1 || w.flight[i] <= 0.0 { continue }
+        for s: u64 in 0..SACS {
+            if w.mend[s] >= 1.0 { continue }
+            let (x, y) = w.sac_at(s)
+            let dx: f32 = w.x[i] - x
+            let dy: f32 = w.y[i] - y
+            if length(dx, dy) > SAC { continue }
+            w.mend[s] += 1.0 / FILLS
+            w.puffs += 1
+            w.loosen(i, dx * 5.0 - w.vx[i] * 0.12, dy * 5.0 - w.vy[i] * 0.12)
+            if w.mend[s] >= 1.0 { w.finish_place(s, 22.0) }
+            break
+        }
+    }
+}

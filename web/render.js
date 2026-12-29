@@ -118,6 +118,46 @@ float cloud(vec2 p) {
 }
 `;
 
+// The bone's surface and how it broke, for the hole and for the pieces lying round it.
+const BONEWORK = `
+// Skin is tiled with tiny plates. Returns the way down into the nearest line between two of them, then how
+// deep in it this is, for plates about 1 across.
+vec3 plates(vec2 g) {
+  vec2 cell = floor(g), q = fract(g), near = vec2(0.0), next = vec2(0.0);
+  float a = 9.0, b = 9.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 c = vec2(i % 3 - 1, i / 3 - 1), at = c + 0.5 + (vec2(hash(cell + c), hash(cell + c + 17.0)) - 0.5) * 0.85 - q;
+    float d = dot(at, at);
+    if (d < a) { b = a; next = near; a = d; near = at; } else if (d < b) { b = d; next = at; }
+  }
+  vec2 way = normalize(next - near + 1e-4);
+  return vec3(way, 1.0 - smoothstep(0.0, 0.24, dot(0.5 * (near + next), way)));
+}
+// Where each piece belongs, from the middle. The same as \`slot\` in ../duel/bone.blood.
+const vec2 SLOTS[8] = vec2[8](vec2(-3.0, 2.0), vec2(37.0, 10.0), vec2(16.0, 36.0), vec2(-18.0, 37.0), vec2(-41.0, 12.0), vec2(-36.0, -20.0), vec2(-6.0, -38.0), vec2(27.0, -28.0));
+// Breaks are never straight.
+vec2 jag(vec2 q) { return q + (vec2(cloud(q * 0.30), cloud(q * 0.30 + 9.0)) - 0.5) * 6.0 + (vec2(cloud(q * 0.7), cloud(q * 0.7 + 5.0)) - 0.5) * 1.3; }
+// How far outside the hole a place is.
+float hole(vec2 q) { float a = atan(q.y, q.x); return length(q) - 59.0 - 4.5 * sin(a * 3.0 + 1.0) - 2.5 * sin(a * 7.0); }
+// How far inside piece \`id\` it is.
+float chip(vec2 q, int id) {
+  float d = -hole(q);
+  for (int k = 0; k < 8; k++) if (k != id) d = min(d, dot((SLOTS[k] + SLOTS[id]) * 0.5 - q, normalize(SLOTS[k] - SLOTS[id])));
+  return d;
+}
+// Old ivory, streaked along the bone and pricked with holes that blood vessels run through.
+vec3 ivory(vec2 q) {
+  vec2 g = mat2(0.97, 0.24, -0.24, 0.97) * q;
+  float long_ = cloud(g * vec2(0.022, 0.30) + cloud(q * 0.04) * 1.5), fine = cloud(g * vec2(0.09, 1.1)), warm = cloud(q * 0.019 + 5.0);
+  vec3 c = mix(vec3(0.965, 0.925, 0.845), vec3(0.875, 0.785, 0.655), long_ * 0.62 + warm * 0.30);
+  c *= 0.955 + 0.075 * fine;
+  c = mix(c, c * vec3(0.98, 0.84, 0.76), smoothstep(0.52, 0.85, cloud(q * 0.030 + 21.0)) * 0.55);
+  vec2 n = g / vec2(17.0, 8.5), cell = floor(n), at = (fract(n) - 0.5 - (vec2(hash(cell), hash(cell + 5.0)) - 0.5) * 0.6) * vec2(17.0, 8.5);
+  float size = 0.35 + 0.85 * hash(cell + 3.0), pit = length(at * vec2(0.42, 1.0));
+  return mix(c, vec3(0.42, 0.20, 0.15), 0.75 * step(0.48, hash(cell + 8.0)) * (1.0 - smoothstep(size * 0.45, size, pit)));
+}
+`;
+
 // The basin's own pattern never changes, so it's drawn once into a texture: how far stains creep
 // (red, green), how evenly they dry (blue) and the distance to the nearest crack (alpha).
 const WARE_FS = `#version 300 es
@@ -185,6 +225,8 @@ uniform vec2 plunger; // The Syringe's: how far in its plunger is, and which way
 uniform float thick; // 1 once your blood has thickened.
 uniform vec2 callus; // How far the edge of your blood has hardened, then your twin's, which is -1 if you have none.
 uniform float glory; // How far the gold has spread through the table, once the Heart is yours.
+uniform vec2 rush; // In the artery: how far the blood has run, and how hard it's running now.
+uniform vec3 places[16]; // At a site of the body: where each place to mend is, and how far it has. Below 0, it glows.
 uniform vec3 warned, flushed; // Arms of the Star, or tears in the Wound: which way they lie, then how far along the warning or the flush is.
 out vec4 color;
 const float EDGE = 0.62;
@@ -233,7 +275,7 @@ float wall(vec2 w) {
 vec2 wallSlope(vec2 w) {
   return 0.5 * vec2(wall(w + vec2(1.0, 0.0)) - wall(w - vec2(1.0, 0.0)), wall(w + vec2(0.0, 1.0)) - wall(w - vec2(0.0, 1.0)));
 }
-${NOISE}// Spilled blood creeps unevenly over the glaze, so its edge wanders where a held pool's is taut.
+${NOISE}${BONEWORK}// Spilled blood creeps unevenly over the glaze, so its edge wanders where a held pool's is taut.
 vec2 ragged(vec2 w, vec4 f) {
   float loose = f.b / max(f.a, 0.001);
   if (floating || f.a < 0.02 || loose < 0.05) return w;
@@ -345,19 +387,6 @@ float sore(vec2 w) {
   }
   return 1.0 - smoothstep(4.0, 44.0, near + (cloud(w * 0.07) - 0.5) * 26.0);
 }
-// Skin is tiled with tiny plates. Returns the way down into the nearest line between two of them, then how
-// deep in it this is, for plates about 1 across.
-vec3 plates(vec2 g) {
-  vec2 cell = floor(g), q = fract(g), near = vec2(0.0), next = vec2(0.0);
-  float a = 9.0, b = 9.0;
-  for (int i = 0; i < 9; i++) {
-    vec2 c = vec2(i % 3 - 1, i / 3 - 1), at = c + 0.5 + (vec2(hash(cell + c), hash(cell + c + 17.0)) - 0.5) * 0.85 - q;
-    float d = dot(at, at);
-    if (d < a) { b = a; next = near; a = d; near = at; } else if (d < b) { b = d; next = at; }
-  }
-  vec2 way = normalize(next - near + 1e-4);
-  return vec3(way, 1.0 - smoothstep(0.0, 0.24, dot(0.5 * (near + next), way)));
-}
 vec3 flesh(vec2 w) {
   vec2 warp = vec2(cloud(w * 0.05), cloud(w * 0.05 + 13.0)) * 9.0;
   mat2 lean = mat2(0.90, 0.44, -0.44, 0.90);
@@ -394,9 +423,194 @@ vec3 flesh(vec2 w) {
     base *= 1.0 - 0.20 * (1.0 - t) * exp(-pow((off - 0.6 - 3.0 * t) * (1.3 - 0.8 * t), 2.0));
     base = mix(base, mix(vec3(0.27, 0.14, 0.09), vec3(0.52, 0.32, 0.20), t), (1.0 - smoothstep(thin - px * 0.5, thin + px, abs(off))) * (0.95 - 0.55 * t));
   }
-  // Seen as if through a glass, so it falls into shadow round the edge.
+  return base;
+}
+// Bone, with a hole stove in it. The marrow shows until the pieces are back, and gold runs along the joins.
+vec3 bone(vec2 w) {
+  vec2 q = w - world * 0.5, p = jag(q);
+  float puff = cloud(q * 0.013 + 3.0), out_ = hole(p), lit, r = length(q);
+  vec2 slope = vec2(cloud((q + vec2(6.0, 0.0)) * 0.013 + 3.0) - puff, cloud((q + vec2(0.0, 6.0)) * 0.013 + 3.0) - puff) * 4.0;
+  // The whole of it curves away, up and down the screen.
+  vec3 l = normalize(vec3(light, 0.85)), n = normalize(vec3(-slope + vec2(0.0, q.y * 0.0030), 1.0)), face = ivory(q);
+  lit = max(dot(n, l), 0.0);
+  float shine = pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 22.0) * 0.16;
+  // Cracks run out from the break.
+  float ray = cloud(q / max(r, 1.0) * 3.1 + 20.0 + (vec2(cloud(q * 0.05), cloud(q * 0.05 + 7.0)) - 0.5) * 0.9), away = max(out_, 0.0);
+  float crack = (1.0 - smoothstep(0.0, 0.7 / max(r, 40.0) + 0.012 * exp(-away * 0.05), abs(ray - 0.5))) * (1.0 - smoothstep(30.0, 105.0, away + cloud(q * 0.06) * 40.0));
+  vec3 c = mix(face, vec3(0.33, 0.13, 0.10), crack * 0.85);
+  c = mix(c, c * vec3(0.97, 0.66, 0.60), 0.60 * exp(-away * 0.055));
+  c = c * (0.50 + 0.62 * lit) + shine * vec3(1.0, 0.97, 0.90);
+  if (out_ > 2.5) return c;
+  int id = 0; float inside = -1e3;
+  for (int k = 0; k < 8; k++) { float d = chip(p, k); if (d > inside) { inside = d; id = k; } }
+  float m = places[id].z;
+  // Spongy bone over red marrow, in the shadow of the edge above it.
+  vec3 net = plates(q * 0.21 + 3.0), net2 = plates(q * 0.13 + 30.0);
+  float wall_ = max(net.z * 0.85, net2.z * 0.55);
+  vec3 deep = mix(vec3(0.30, 0.018, 0.030), vec3(0.60, 0.10, 0.09), cloud(q * 0.12)) * (0.62 + 0.5 * cloud(q * 0.5));
+  deep = mix(deep, vec3(0.82, 0.55, 0.44) * (0.55 + 0.5 * dot(normalize(vec3(net.xy * net.z * 0.9, 1.0)), l)), wall_ * 0.72);
+  deep *= mix(0.34, 1.0, smoothstep(2.0, -9.0, hole(jag(q + light * 8.0))));
+  if (m <= 0.0) {
+    // A glow in the shape of the piece that goes here.
+    float ring = 1.0 - smoothstep(0.6, 3.2, inside);
+    deep = mix(deep, vec3(1.0, 0.74, 0.30), -m * (0.34 + 0.60 * ring));
+  } else {
+    float seam = 1.0 - smoothstep(0.75, 0.75 + 2.0 * px, inside), edge = 1.0 - smoothstep(0.7, 2.8, inside);
+    vec3 set = face * (0.50 + 0.62 * lit) * (1.0 - 0.20 * edge) + shine;
+    set = mix(set, GOLD * (0.60 + 0.70 * lit) + vec3(0.5, 0.36, 0.14) * pow(cloud(q * 0.9), 3.0), seam);
+    // It flashes as it sets.
+    deep = set + vec3(0.75, 0.50, 0.18) * (1.0 - m) * (0.4 + seam);
+  }
+  // The broken lip, lit on the far side.
+  float lip = smoothstep(-1.6, 0.4, out_);
+  vec2 way = q / max(r, 1.0);
+  return mix(deep, c * (0.86 + 0.5 * dot(-way, light)), lip);
+}
+// Lung, wet and spongy, swelling with every breath. It's a poor colour round the sacs that have gone flat.
+vec3 lung(vec2 w) {
+  float breath = sin(time * 1.1), blue = 0.0;
+  for (int k = 0; k < 10; k++) { vec2 d = w - places[k].xy; blue = max(blue, (1.0 - places[k].z) * exp(-dot(d, d) / 1500.0)); }
+  vec2 q = (w - world * 0.5) * (1.0 - 0.012 * breath), warp = vec2(cloud(q * 0.04), cloud(q * 0.04 + 13.0)) * 13.0;
+  vec3 big = plates((q + warp) * vec2(0.040, 0.047) + 9.0), small = plates((q + warp * 0.5) * 0.155 + 70.0);
+  float puff = cloud(q * 0.016 + 3.0);
+  vec2 slope = big.xy * big.z * (0.27 + 0.07 * breath) + small.xy * small.z * 0.11 * (1.0 - 0.5 * big.z);
+  slope += vec2(cloud((q + vec2(5.0, 0.0)) * 0.016 + 3.0) - puff, cloud((q + vec2(0.0, 5.0)) * 0.016 + 3.0) - puff) * -3.0;
+  vec3 n = normalize(vec3(slope, 1.0)), l = normalize(vec3(light, 0.85));
+  vec3 c = mix(vec3(0.965, 0.640, 0.620), vec3(0.860, 0.440, 0.475), smoothstep(0.25, 0.80, cloud(q * 0.026 + 7.0) * 0.6 + cloud(q * 0.09) * 0.4));
+  c = mix(c, c * vec3(0.74, 0.55, 0.62), big.z * 0.50);
+  c = mix(c, c * vec3(0.90, 0.78, 0.80), small.z * 0.42 * (1.0 - big.z));
+  c *= 0.965 + 0.07 * cloud(q * 0.55);
+  // Fine vessels, red and blue, creeping over it.
+  float a = abs(cloud(q * 0.030 + cloud(q * 0.06) * 1.2 + 50.0) - 0.5), b = abs(cloud(q * 0.027 + cloud(q * 0.07) * 1.1 + 90.0) - 0.5);
+  c = mix(c, vec3(0.66, 0.10, 0.13), 0.55 * (1.0 - smoothstep(0.006, 0.020, a)));
+  c = mix(c, vec3(0.34, 0.28, 0.50), 0.50 * (1.0 - smoothstep(0.005, 0.018, b)));
+  c = mix(c, vec3(0.42, 0.37, 0.52) * (0.75 + 0.5 * cloud(q * 0.07)), blue * 0.72);
+  return c * (0.50 + 0.66 * max(dot(n, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.10 + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 40.0) * 0.09;
+}
+// How much gold shows this far from the middle of somewhere that's been mended: a seam in every crack.
+float scar(vec2 d, float r, float seed) { return (1.0 - smoothstep(0.55 * r, r, length(d) + (cloud(d * 0.5 + seed) - 0.5) * 6.0)) * smoothstep(0.68, 0.80, plates(d * 0.13 + seed * 7.0).z); }
+// An artery's lining: folds running the way the blood does, with red cells tumbling past over it.
+vec3 artery(vec2 w) {
+  vec2 q = w - world * 0.5;
+  float y = q.y + cloud(q * vec2(0.012, 0.03) + 2.0) * 18.0, x = q.x * 0.006;
+  float fold = cloud(vec2(x, y * 0.052) + 11.0), fine = cloud(vec2(x * 3.0, y * 0.21) + 31.0);
+  float dy = (cloud(vec2(x, (y + 3.0) * 0.052) + 11.0) - fold) * 2.0 + (cloud(vec2(x * 3.0, (y + 1.2) * 0.21) + 31.0) - fine) * 0.45;
+  vec3 n = normalize(vec3(0.0, -dy + q.y * 0.0036, 1.0)), l = normalize(vec3(light, 0.85));
+  vec3 c = mix(vec3(0.800, 0.250, 0.225), vec3(0.955, 0.560, 0.480), fold * 0.75 + fine * 0.25);
+  // Rings of muscle show through it.
+  c *= 0.94 + 0.08 * smoothstep(0.3, 0.7, cloud(vec2(q.x * 0.075 + cloud(q * 0.03) * 2.0, 4.0)));
+  c *= 0.97 + 0.06 * cloud(w * 0.8);
+  float fat = 0.0, gold = 0.0;
+  for (int k = 0; k < 8; k++) {
+    vec2 d = q + world * 0.5 - places[k].xy;
+    if (dot(d, d) > 3600.0) continue;
+    if (places[k].z < 1.0) fat = max(fat, exp(-dot(d * vec2(0.8, 1.15), d * vec2(0.8, 1.15)) / 620.0)); else gold = max(gold, scar(d, 19.0, float(k)));
+  }
+  c = mix(c, vec3(0.93, 0.74, 0.40), fat * 0.62 * (0.6 + 0.6 * cloud(q * 0.12)));
+  c = c * (0.44 + 0.70 * max(dot(n, l), 0.0)) + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 30.0) * 0.16;
+  c = mix(c, GOLD * (0.75 + 0.6 * cloud(w * 0.7)), gold);
+  for (int k = 0; k < 2; k++) {
+    float size = k == 0 ? 47.0 : 33.0, fast = k == 0 ? 1.0 : 0.62, round_ = k == 0 ? 7.5 : 4.6;
+    vec2 g = (q - vec2(rush.x * fast, 0.0)) / size + float(k) * 7.3, cell = floor(g);
+    if (hash(cell + 2.0) < 0.42) continue;
+    vec2 at = (fract(g) - 0.5 - (vec2(hash(cell), hash(cell + 5.0)) - 0.5) * 0.62) * size;
+    float turn = hash(cell + 9.0) * 3.1 + rush.x * 0.012 * (hash(cell + 4.0) - 0.5), flat_ = 0.45 + 0.55 * hash(cell + 12.0);
+    at = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * at;
+    // Faster blood smears them out.
+    float r = length(at * vec2(1.0 - 0.25 * rush.y, 1.0 / flat_)) / round_, cellular = 1.0 - smoothstep(1.0 - 0.12, 1.0 + 0.12, r);
+    c = mix(c, mix(vec3(0.62, 0.035, 0.05), vec3(0.86, 0.14, 0.12), smoothstep(0.35, 0.85, r)) * (0.8 + 0.3 * at.y / -round_), cellular * (k == 0 ? 0.50 : 0.34));
+  }
+  return c;
+}
+// Thick folds of flesh, winding about and running into each other: 1 along the top of one and 0 down in the
+// groove between two. way is how they mostly run, and wind how much they wander off it.
+float folds(vec2 q, vec2 way, float wind) {
+  q = mat2(0.86, 0.51, -0.51, 0.86) * q;
+  float s = 0.5 + 0.5 * cos(dot(q, way) + wind * (cloud(q * 0.0165 + 5.0) + 0.36 * cloud(q * 0.041 + 40.0)));
+  return 1.0 - pow(1.0 - s, 2.6);
+}
+// A thread of blood vessel that comes and goes. at picks which.
+float vessels(vec2 q, float at, float thin) {
+  float v = cloud(q * 0.021 + cloud(q * 0.052 + at) * 1.5 + at) + 0.10 * cloud(q * 0.17 + at), there = smoothstep(0.40, 0.62, cloud(q * 0.013 + at * 3.0));
+  return (1.0 - smoothstep(thin * 0.35, thin, abs(v - 0.55))) * there;
+}
+// The stomach's lining, slick with mucus. The raw patches heal over where you sweep, with gold round the join.
+vec3 stomach(vec2 w) {
+  vec2 q = w - world * 0.5, run = vec2(0.045, 0.135), g = mat2(0.80, 0.60, -0.60, 0.80) * q; g += vec2(cloud(g * 0.13), cloud(g * 0.13 + 9.0)) * 7.0;
+  float all_ = 0.0, left = 0.0; vec2 fall = vec2(0.0);
+  for (int k = 0; k < 16; k++) {
+    vec2 d = w - places[k].xy; float e = exp(-dot(d, d) / 170.0), m = clamp(1.0 - places[k].z, 0.0, 1.0);
+    all_ += e; left += e * m; fall += d * e * m;
+  }
+  float rough = (cloud(g * 0.17) - 0.5) * 0.34;
+  float patch_ = smoothstep(0.34, 0.60, all_ + rough), raw = smoothstep(0.40, 0.56, left + rough), sore_ = smoothstep(0.02, 0.50, left);
+  float h = folds(q, run, 9.0), hx = folds(q + vec2(3.0, 0.0), run, 9.0), hy = folds(q + vec2(0.0, 3.0), run, 9.0), fine = cloud(g * 0.24), crust = cloud(g * 0.13 + 3.0) * 0.6 + fine * 0.4;
+  // It's worn flat where it's sore.
+  float flat_ = 1.0 - 0.80 * patch_;
+  vec2 slope = vec2(hx - h, hy - h) * 1.30 * flat_ + vec2(cloud(g * 0.24 + vec2(0.3, 0.0)) - fine, cloud(g * 0.24 + vec2(0.0, 0.3)) - fine) * (0.25 + 1.3 * raw);
+  slope -= fall * 0.030 * (1.0 - raw) + fall * 0.045 * raw * (1.0 - smoothstep(0.5, 1.2, left));
+  vec3 n = normalize(vec3(-slope, 1.0)), l = normalize(vec3(light, 0.85));
+  vec3 c = mix(vec3(0.60, 0.150, 0.130), mix(vec3(0.930, 0.430, 0.330), vec3(0.965, 0.600, 0.470), cloud(q * 0.05)), mix(smoothstep(-0.1, 0.85, h), 0.85, 1.0 - flat_));
+  c = mix(c, vec3(0.80, 0.10, 0.09), sore_ * (1.0 - raw) * 0.75);
+  // Raw: a yellowish crust over wet red.
+  c = mix(c, mix(vec3(0.42, 0.015, 0.025), vec3(0.93, 0.80, 0.52), smoothstep(0.38, 0.64, crust) * 0.85), raw);
+  // A gleaming new lining where you've been.
+  float fresh = patch_ * (1.0 - raw);
+  c = mix(c, vec3(1.0, 0.70, 0.62), fresh * 0.72);
+  c = c * (0.42 + 0.74 * max(dot(n, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * (0.16 + 0.22 * fresh) + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 55.0) * (0.22 + 0.25 * raw);
+  float rim = (1.0 - smoothstep(0.035, 0.085, abs(all_ + rough - 0.47))) * (1.0 - smoothstep(0.02, 0.25, left));
+  return mix(c, GOLD * (0.70 + 0.65 * cloud(q * 0.6)) + 0.12, rim);
+}
+// An iris big enough to swim across, under a wet, clear cornea.
+vec3 iris(vec2 w) {
+  vec2 q = w - world * 0.5, way = q / max(length(q), 0.01);
+  float r = length(q), wide = 31.0 + 1.8 * sin(time * 0.8) + 1.2 * sin(time * 1.9);
+  float out_ = clamp((r - wide) / (158.0 - wide), 0.0, 1.0), wave = (cloud(way * 6.0 + out_ * 1.5) - 0.5) * 0.09;
+  float thick_ = cloud(way * 17.0 + out_ * 1.2 + wave * 20.0), thin = cloud(way * 46.0 + out_ * 2.5), hair = cloud(way * 95.0 + out_ * 3.0);
+  float fibre = thick_ * 0.45 + thin * 0.35 + hair * 0.20, ruff = 0.27 + wave + (thick_ - 0.5) * 0.07;
+  vec3 c = mix(vec3(0.030, 0.150, 0.190), vec3(0.440, 0.700, 0.690), smoothstep(0.28, 0.74, fibre));
+  // Amber round the pupil, out to a frilled edge.
+  vec3 amber = mix(vec3(0.33, 0.13, 0.035), vec3(0.93, 0.66, 0.27), smoothstep(0.28, 0.72, fibre));
+  c = mix(amber, c, smoothstep(ruff - 0.05, ruff + 0.10, out_));
+  c += vec3(0.30, 0.27, 0.18) * exp(-pow((out_ - ruff) * 26.0, 2.0)) * (0.3 + thin);
+  // Hollows between the fibres.
+  c *= 1.0 - 0.60 * smoothstep(0.60, 0.78, cloud(way * 9.0 + out_ * 3.4 + 20.0)) * smoothstep(ruff, ruff + 0.12, out_) * (1.0 - smoothstep(0.62, 0.85, out_));
+  c *= (0.62 + 0.55 * dot(way, -light) * 0.5 + 0.30) * (1.0 - 0.76 * smoothstep(0.78, 0.96, out_));
+  c *= smoothstep(-0.004, 0.030, out_);
+  if (r > 146.0) {
+    vec3 white = vec3(0.90, 0.865, 0.835) * (0.80 + 0.12 * cloud(q * 0.03));
+    white = mix(white, vec3(0.72, 0.09, 0.08), min(0.62 * vessels(q, 50.0, 0.020) + 0.40 * vessels(q * 1.3, 90.0, 0.014), 1.0));
+    c = mix(c, white * (0.45 + 0.55 * smoothstep(150.0, 172.0, r)), smoothstep(147.0, 159.0, r));
+  }
+  float gold = 0.0, hurt = 0.0;
+  for (int k = 0; k < 7; k++) {
+    vec2 d = w - places[k].xy; float e = exp(-dot(d, d) / 420.0);
+    if (places[k].z < 1.0) hurt = max(hurt, e); else gold = max(gold, scar(d, 13.0, float(k) + 3.0));
+  }
+  c = mix(c, vec3(0.62, 0.05, 0.05) * (0.6 + 0.8 * fibre), hurt * 0.80);
+  c = mix(c, GOLD * (0.75 + 0.6 * cloud(w * 0.7)) + 0.08, gold);
+  // The window, bent round the cornea.
+  vec2 b = q / 175.0; vec3 n = normalize(vec3(b * 0.95 + (vec2(cloud(q * 0.02 + time * 0.05), cloud(q * 0.02 + 8.0)) - 0.5) * 0.05, 1.0));
+  return c + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.30 * (1.0 - smoothstep(150.0, 200.0, r) * 0.6);
+}
+// The brain's folds, under a wet skin with vessels in it. It's dark except round the nerves that fire.
+vec3 brain(vec2 w) {
+  vec2 q = w - world * 0.5, run = vec2(0.075, 0.065);
+  float h = folds(q, run, 15.0), hx = folds(q + vec2(3.0, 0.0), run, 15.0), hy = folds(q + vec2(0.0, 3.0), run, 15.0), fine = cloud(q * 0.09), lit_ = 0.0;
+  for (int k = 0; k < 9; k++) { vec2 d = w - places[k].xy; lit_ += clamp(places[k].z, 0.0, 1.0) * exp(-dot(d, d) / 3200.0); }
+  lit_ = min(lit_, 1.0);
+  vec3 n = normalize(vec3(-vec2(hx - h, hy - h) * 1.45 - vec2(cloud(q * 0.09 + vec2(0.3, 0.0)) - fine, cloud(q * 0.09 + vec2(0.0, 0.3)) - fine) * 0.6, 1.0)), l = normalize(vec3(light, 0.85));
+  vec3 c = mix(vec3(0.33, 0.085, 0.095), mix(vec3(0.830, 0.560, 0.530), vec3(0.925, 0.740, 0.680), fine), smoothstep(0.0, 0.62, h));
+  c = mix(c, vec3(0.62, 0.05, 0.07), 0.80 * vessels(q, 50.0, 0.034));
+  c = mix(c, vec3(0.28, 0.13, 0.33), 0.65 * vessels(q * 1.2, 90.0, 0.026));
+  c = c * (0.42 + 0.74 * max(dot(n, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.15 + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 50.0) * 0.16;
+  return c * mix(vec3(0.50, 0.50, 0.62), vec3(1.05, 0.98, 0.90), lit_) + vec3(0.30, 0.16, 0.05) * lit_ * lit_ * 0.45;
+}
+// A site of the body fills the screen. It's seen as if through a glass, so it falls into shadow round the edge.
+vec3 bodyAt(vec2 w) {
   vec2 v = (w - seen.xy) / seen.zw - 0.5;
-  return base * (1.0 - 0.55 * smoothstep(0.38, 0.76, length(v)));
+  vec3 c = vessel == 11 ? flesh(w) : vessel == 12 ? bone(w) : vessel == 13 ? lung(w) : vessel == 14 ? artery(w) : vessel == 15 ? stomach(w) : vessel == 16 ? iris(w) : brain(w);
+  return c * (1.0 - 0.55 * smoothstep(0.38, 0.76, length(v)));
 }
 
 vec3 porcelain(vec2 w, float d) {
@@ -427,7 +641,7 @@ vec3 porcelain(vec2 w, float d) {
     float tick = (1.0 - smoothstep(0.45 - px, 0.45 + px + 0.15, abs(s - n * 11.0))) * smoothstep(64.0 - 11.0 * big - px, 64.0 - 11.0 * big + px, side) * (1.0 - smoothstep(72.0 - px, 72.0 + px, side));
     base = mix(base, vec3(0.13, 0.22, 0.27), tick * in_ * 0.62);
   }
-  if (vessel == 11) base = flesh(w);
+  if (vessel > 10) base = bodyAt(w);
   if (vessel == 10) {
     // Raw flesh, redder and rougher towards the edge.
     float grain = cloud(w * vec2(0.05, 0.16) + cloud(w * 0.04) * 4.0);
@@ -438,7 +652,7 @@ vec3 porcelain(vec2 w, float d) {
     base = mix(base, vec3(0.98, 0.34, 0.16), min(t.x, 1.0) * 0.85);
     base = mix(base, vec3(0.20, 0.0, 0.015), t.y);
   }
-  vec4 glaze = vessel == 11 ? vec4(cloud(w * 0.3), cloud(w * 0.3 + 9.0), 0.5, 1.0) : texture(ware, w / world);
+  vec4 glaze = vessel > 10 ? vec4(cloud(w * 0.3), cloud(w * 0.3 + 9.0), 0.5, 1.0) : texture(ware, w / world);
   float k = glaze.a * 6.0;
   float seam = 1.0 - smoothstep(0.45, 0.45 + max(px, 0.25), k);
   base *= 1.0 - 0.16 * exp(-k * 1.3);
@@ -446,7 +660,7 @@ vec3 porcelain(vec2 w, float d) {
   // Old blood dries darker at its edge, and fresh smears stay wet enough to shine.
   // Its edge wanders a little, as liquid does when it creeps over a glaze.
   vec2 uv = clamp((w + (glaze.rg - 0.5) * 3.4) / world, 0.0, 1.0);
-  vec4 s = texture(stain, uv) * (vessel == 11 ? step(0.0, -wall(w)) : 1.0);
+  vec4 s = texture(stain, uv) * (vessel > 10 ? step(0.0, -wall(w)) : 1.0);
   vec2 e = vec2(0.9) / world;
   vec4 gx = texture(stain, uv + vec2(e.x, 0)) - texture(stain, uv - vec2(e.x, 0));
   vec4 gy = texture(stain, uv + vec2(0, e.y)) - texture(stain, uv - vec2(0, e.y));
@@ -619,7 +833,7 @@ vec4 stopper(vec2 w, float inside) {
 void main() {
   vec2 w = origin + toWorld * gl_FragCoord.xy;
   face = plunger.x;
-  float d = vessel == 11 ? -60.0 : wall(w);
+  float d = vessel > 10 ? -60.0 : wall(w);
   vec3 c;
   if (floating) {
     // Only the title: its liquid, and the shadow it drops on whatever is below.
@@ -771,7 +985,7 @@ in vec2 w; in vec2 side; in vec2 norm; in vec4 look; in vec3 tint; in vec4 more;
 out vec4 color;
 const float EDGE = 0.62;
 const vec3 GOLD = vec3(0.83, 0.60, 0.25);
-${NOISE}${ROOM}
+${NOISE}${BONEWORK}${ROOM}
 void main() {
   float full = look.x, bone = look.y, tight = look.z, horn = look.w, kind = more.x, reel = more.y, fade = more.z, half_ = max(more.w, 0.1);
   vec2 at = (w - seen.xy) / seen.zw;
@@ -785,6 +999,124 @@ void main() {
   // The colour of whatever pool this is under.
   vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
   vec3 l = normalize(vec3(light, 0.85));
+  if (kind > 16.5) {
+    // A nerve's long arm: beads of sheath, with sparks running down it once it's joined up.
+    float s = side.x, a = abs(s), bead = 0.62 + 0.38 * pow(abs(sin(side.y * 0.30)), 0.5), core = 1.0 - smoothstep(bead - px / half_, bead + px / half_, a);
+    if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.45 * (1.0 - smoothstep(0.5, 1.25, a)) * fade); return; }
+    vec3 n = normalize(vec3(normalize(norm) * s / bead, sqrt(max(1.0 - s * s / bead / bead, 0.0)) + 0.2));
+    float run = pow(0.5 + 0.5 * cos((side.y - time * 85.0) * 0.105), 14.0);
+    vec3 body = mix(GOLD, vec3(1.0, 0.90, 0.70), 0.35) * (0.36 + 0.85 * max(dot(n, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.35 + vec3(1.0, 0.86, 0.50) * run * 0.95;
+    color = vec4(body, 1.0) * core * fade + vec4(vec3(1.0, 0.70, 0.25) * run * exp(-a * a * 2.6) * 0.5 * fade, 0.0);
+    return;
+  }
+  if (kind > 15.5) {
+    // A spark: a white core with forks that jump about, going out as its time does.
+    if (shadow) { color = vec4(0.0); return; }
+    float r = length(side), tick = floor(time * 16.0), forks = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float way = hash(vec2(tick + float(i) * 7.0, bone)) * 6.283, bent = (cloud(vec2(r * 7.0, tick + float(i) * 3.0)) - 0.5) * 1.5 * r;
+      vec2 d = vec2(cos(way), sin(way));
+      float along_ = dot(side, d), across_ = abs(dot(side, vec2(-d.y, d.x)) - bent * 0.35);
+      forks += step(0.0, along_) * exp(-across_ * 34.0) * (1.0 - smoothstep(0.35, 0.60 + 0.5 * hash(vec2(way, tick)), along_));
+    }
+    float k = (0.34 + 0.66 * full) * fade;
+    color = vec4((mix(vec3(1.0, 0.66, 0.20), vec3(1.0, 0.97, 0.88), min(forks, 1.0)) * min(forks, 1.4) + vec3(1.0, 0.74, 0.34) * 0.62 * exp(-r * r * 4.5)) * k, 0.0);
+    return;
+  }
+  if (kind > 14.5) {
+    // A nerve: a star with a soft body and arms that wander off it. It's slate until it's lit.
+    float r = length(side), d = r - 0.36 - 0.04 * sin(atan(side.y, side.x) * 3.0 + bone * 2.0);
+    for (int i = 0; i < 6; i++) {
+      float way = float(i) * 1.0472 + bone * 1.3 + (hash(vec2(bone, float(i))) - 0.5) * 0.7; vec2 u = vec2(cos(way), sin(way));
+      float t = dot(side, u), long_ = 0.95 + 0.40 * hash(vec2(float(i), bone + 4.0));
+      float arm = abs(dot(side, vec2(-u.y, u.x)) - 0.10 * sin(t * 5.0 + bone + float(i) * 2.0) * t) - mix(0.15, 0.012, clamp(t / long_, 0.0, 1.0)) + step(t, 0.0) * 9.0 + max(t - long_, 0.0);
+      float k = clamp(0.5 + 0.5 * (arm - d) / 0.10, 0.0, 1.0);
+      d = mix(arm, d, k) - 0.10 * k * (1.0 - k);
+    }
+    if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.55 * (1.0 - smoothstep(-0.05, 0.20, d)) * fade); return; }
+    float aa = px / half_, core = 1.0 - smoothstep(-aa, aa, d), high = clamp(-d / 0.30, 0.0, 1.0), beat = 0.5 + 0.5 * sin(time * 5.0 + bone);
+    vec2 out_ = (norm * side.x + vec2(-norm.y, norm.x) * side.y) / max(r, 0.05);
+    vec3 n = normalize(vec3(out_ * (1.0 - high) * 0.9, 0.55 + 0.6 * high));
+    float lit = max(dot(n, l), 0.0), seed_ = smoothstep(0.17, 0.12, length(side - vec2(0.05, 0.03)));
+    vec3 dim = mix(vec3(0.20, 0.21, 0.33), vec3(0.50, 0.50, 0.66), high), on_ = mix(vec3(0.95, 0.56, 0.18), vec3(1.0, 0.93, 0.74), high);
+    vec3 body = mix(dim, on_, full) * (0.45 + 0.70 * lit) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.45;
+    body = mix(body, mix(vec3(0.10, 0.09, 0.18), vec3(1.0, 1.0, 0.95), full), seed_ * 0.85) + vec3(0.55, 0.34, 0.12) * full * beat * 0.5;
+    color = vec4(body, 1.0) * core * fade + vec4(vec3(1.0, 0.66, 0.24) * full * (0.22 + 0.12 * beat) * exp(-max(d, 0.0) * 5.0) * (1.0 - core) * (1.0 - smoothstep(0.9, 1.4, r)) * fade, 0.0);
+    return;
+  }
+  if (kind > 13.5) {
+    // A splinter of wood: split along the grain, pale inside and dark at the edges.
+    float s = side.x, a = abs(s) + (cloud(vec2(side.y * 0.55, sign(s) * 5.0 + bone)) - 0.5) * 0.34, core = 1.0 - smoothstep(0.90 - px / half_, 0.90 + px / half_, a);
+    if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.62 * (1.0 - smoothstep(0.5, 1.25, a)) * fade); return; }
+    float grain = cloud(vec2(side.y * 0.10, s * 5.0 + bone * 3.0)), hair = cloud(vec2(side.y * 0.22, s * 13.0 + bone));
+    vec3 n = normalize(vec3(normalize(norm) * (s * 0.8 + (grain - 0.5) * 1.3), 0.75));
+    vec3 body = mix(vec3(0.42, 0.21, 0.09), vec3(0.93, 0.70, 0.42), smoothstep(0.25, 0.75, grain * 0.6 + hair * 0.4)) * (0.42 + 0.85 * max(dot(n, l), 0.0)) * (1.0 - 0.45 * smoothstep(0.55, 0.95, a));
+    // Bloody where it was buried.
+    body = mix(body, vec3(0.50, 0.02, 0.03) * (0.5 + 0.8 * hair), smoothstep(16.0, 4.0, side.y) * 0.85);
+    color = vec4(body, 1.0) * core * fade;
+    return;
+  }
+  if (kind > 12.5) {
+    // Plaque: a waxy yellow lump, chalky on top, that cracks a little more with every knock.
+    float way = atan(side.y, side.x), r = length(side), rim = 0.90 + 0.07 * sin(way * 3.0 + bone * 2.1) + 0.045 * sin(way * 5.0 + bone * 3.7) + (cloud(side * 5.0 + bone * 3.0) - 0.5) * 0.10, k = r / rim;
+    if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.60 * (1.0 - smoothstep(0.75, 1.30, k)) * fade); return; }
+    float inside = 1.0 - smoothstep(1.0 - px / half_, 1.0 + px / half_, k);
+    if (inside <= 0.0) { color = vec4(0.0); return; }
+    vec2 q = side * 2.6 + bone * 5.0; float lump_ = cloud(q), small = cloud(q * 2.7);
+    vec2 slope = vec2(cloud(q + vec2(0.25, 0.0)) - lump_, cloud(q + vec2(0.0, 0.25)) - lump_) * -4.2 + vec2(cloud(q * 2.7 + vec2(0.3, 0.0)) - small, cloud(q * 2.7 + vec2(0.0, 0.3)) - small) * -1.1 + side * k * k * 1.15;
+    vec3 break_ = plates(side * (1.9 + 1.2 * full) + bone * 9.0);
+    float gap = smoothstep(0.80, 0.93, break_.z) * smoothstep(0.02, 0.10, full) * smoothstep(1.25 - 1.5 * full, 0.75 - 1.5 * full, cloud(side * 1.7 + bone * 4.0));
+    slope -= break_.xy * smoothstep(0.35, 0.9, break_.z) * full * 0.8;
+    vec3 n = normalize(vec3(norm * slope.x + vec2(-norm.y, norm.x) * slope.y, 1.0));
+    float lit = max(dot(n, l), 0.0);
+    vec3 fat = mix(vec3(0.82, 0.52, 0.17), vec3(0.985, 0.875, 0.560), smoothstep(0.25, 0.75, lump_ * 0.7 + small * 0.3));
+    fat = mix(fat, vec3(0.98, 0.955, 0.88), smoothstep(0.55, 0.80, small) * 0.65);
+    vec3 body = fat * (0.40 + 0.80 * lit) * (1.0 - 0.38 * smoothstep(0.72, 1.0, k)) + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 34.0) * 0.30;
+    color = vec4(mix(body, vec3(0.30, 0.02, 0.02), gap * 0.9), 1.0) * inside * fade;
+    return;
+  }
+  if (kind > 11.5) {
+    // A loose piece of bone, cut to the shape of the place it came out of and lifted off whatever's under it.
+    int id = int(full + 0.5);
+    vec2 p = side * half_ + SLOTS[id];
+    float sd = chip(jag(p), id);
+    if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.68 * smoothstep(-4.0, 2.5, sd) * fade); return; }
+    float inside = smoothstep(-px, px, sd);
+    if (inside <= 0.0) { color = vec4(0.0); return; }
+    // The way out of it, on screen.
+    vec2 up = vec2(chip(jag(p + vec2(0.8, 0.0)), id) - sd, chip(jag(p + vec2(0.0, 0.8)), id) - sd);
+    vec2 out_ = -(norm * up.x + vec2(-norm.y, norm.x) * up.y); out_ /= max(length(out_), 1e-3);
+    float edge = 1.0 - smoothstep(0.6, 3.4, sd);
+    vec3 n = normalize(vec3(out_ * edge * 1.1, 1.0));
+    float lit = max(dot(n, l), 0.0);
+    vec3 raw = mix(vec3(0.72, 0.30, 0.24), vec3(0.93, 0.76, 0.64), cloud(p * 0.9)), body = mix(ivory(p), raw, edge * 0.72) * (0.52 + 0.66 * lit) + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 40.0) * 0.20;
+    color = vec4(body, 1.0) * inside * fade;
+    return;
+  }
+  if (kind > 10.5) {
+    // An air sac: a bunch of bubbles, wrinkled and blue when it's flat, tight and pink once it's full.
+    float high = 0.0, next = 0.0, plump = full, wrong = 1.0 - full; vec2 slope = vec2(0.0);
+    vec2 q = side + (vec2(cloud(side * 3.5 + bone * 3.0), cloud(side * 3.5 + bone * 3.0 + 9.0)) - 0.5) * (0.10 + 0.34 * wrong);
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.8976 + bone * 1.7, size = i == 7 ? 0.46 : 0.34 + 0.07 * sin(float(i) * 2.4 + bone);
+      vec2 d = (q - (i == 7 ? vec2(0.0) : vec2(cos(a), sin(a)) * 0.56)) / (size * (0.90 + 0.22 * plump));
+      float h = 1.0 - dot(d, d);
+      if (h > high) { next = high; high = h; slope = d; } else next = max(next, h);
+    }
+    float inside = smoothstep(0.0, 0.10, high);
+    if (shadow) { color = vec4(0.0, 0.0, 0.0, (0.22 + 0.26 * plump) * (1.0 - smoothstep(0.75, 1.2, length(side))) * fade); return; }
+    float grain = cloud(side * 8.0 + bone * 5.0), join_ = 1.0 - smoothstep(0.0, 0.16, high - next);
+    vec2 crumple = vec2(cloud(side * 8.0 + bone * 5.0 + vec2(0.4, 0.0)) - grain, cloud(side * 8.0 + bone * 5.0 + vec2(0.0, 0.4)) - grain) * wrong * 2.6;
+    vec3 n = normalize(vec3((norm * slope.x + vec2(-norm.y, norm.x) * slope.y) * (0.35 + 0.75 * plump) - crumple, 0.55 + 0.45 * sqrt(max(high, 0.0))));
+    float lit = max(dot(n, l), 0.0);
+    vec3 flat_ = mix(vec3(0.30, 0.27, 0.42), vec3(0.50, 0.44, 0.58), grain), good = mix(vec3(0.95, 0.42, 0.42), vec3(1.0, 0.72, 0.68), sqrt(max(high, 0.0)));
+    vec3 body = mix(flat_, good, smoothstep(0.05, 0.95, plump)) * (0.46 + 0.72 * lit) * (1.0 - 0.45 * join_ * inside);
+    body += room(reflect(vec3(0.0, 0.0, -1.0), n)) * (0.18 + 0.75 * plump);
+    // Full for good, it's netted in gold.
+    body = mix(body, GOLD * (0.55 + 0.85 * lit), smoothstep(0.93, 1.0, plump) * (1.0 - smoothstep(0.05, 0.13, high - next)) * smoothstep(0.05, 0.2, next));
+    color = vec4(body, 1.0) * inside * fade;
+    return;
+  }
   if (kind > 9.5) {
     // Gold thread: two strands twisted together, lying on top of everything.
     float s = side.x, a = abs(s), aa = px / half_, core = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, a);
@@ -1208,6 +1540,8 @@ export function makeRenderer(canvas) {
     }
     gl.uniform2fv(look.u.plunger, works.plunger);
     gl.uniform1f(look.u.glory, works.glory);
+    if (works.places.length) gl.uniform3fv(look.u['places[0]'], works.places);
+    gl.uniform2fv(look.u.rush, works.rush);
     gl.uniform3fv(look.u.warned, works.warned);
     gl.uniform3fv(look.u.flushed, works.flushed);
     gl.uniform1i(look.u.stain, 1);

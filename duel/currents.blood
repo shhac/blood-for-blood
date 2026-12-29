@@ -136,6 +136,7 @@ pub fn World.current(w: World, x: f32, y: f32) -> (f32, f32) {
         }
         6 => (w.swing * 130.0, 0.0)
         9 => w.suction(x, y)
+        14 => (w.rushing(), 0.0)
         7 => {
             // Each beat drags everything in a chamber towards the valve that lets it out.
             let (u, v) = w.on_screen(x, y)

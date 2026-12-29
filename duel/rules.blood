@@ -101,7 +101,7 @@ pub fn World.frame(mut w: World) {
     let power: f32 = w.hearts[0].charge
     w.aim = if power > 0.0 && w.gifts[PROBOSCIS] > 0 { w.foresee(0, aim.aim_x, aim.aim_y, power) } else if power > 0.0 && w.toothed(0) { w.foresee_bite(0, power) } else if power > 0.0 { w.forecast(0, aim.aim_x, aim.aim_y, power) } else { no_forecast() }
     w.smell_ahead()
-    if w.vessel == SKIN && power > 0.0 { w.aim.quality = if w.spots_germ(power) { PAYS } else { MISS } }
+    if is_site(w.vessel) && power > 0.0 { w.aim.quality = if w.worth_firing(power) { PAYS } else { MISS } }
     w.step_teeth(SUBSTEP * 2.0)
     w.ticks += 1
     if w.ticks % CUT_EVERY == 0 {
@@ -117,7 +117,12 @@ pub fn World.frame(mut w: World) {
     // Most people shoot themselves dry the first time they play.
     if w.first_lesson() { w.top_up(0, BASIN_LEAST, 1) }
     w.time_left = std.f32.max(w.time_left - SUBSTEP * 2.0, 0.0)
-    if w.vessel == SKIN {
+    if is_site(w.vessel) {
+        if w.parked > 0 {
+            w.inject()
+            w.count_held()
+            return
+        }
         w.tend(SUBSTEP * 2.0)
         w.discharge()
         return

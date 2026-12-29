@@ -1,0 +1,132 @@
+/// The bone: the second site. Something has stove it in, and the pieces lie scattered about. Shove each one
+/// back to the hole it came out of, by swimming into it or shooting it, and it sets there.
+namespace duel
+
+pub const PIECES: u64 = 8
+/// How big a piece is when something runs into it.
+const CHUNK: f32 = 14.0
+/// How near its own place a piece has to come before it drops in, and how near before it's drawn there.
+const DROPS_IN: f32 = 10.0
+const DRAWN: f32 = 30.0
+/// Seconds it takes to set.
+const SETS: f32 = 0.5
+/// How much of your push goes the way the piece wants to go, so it doesn't slide off to one side.
+const STEERS: f32 = 0.62
+/// How fast a piece slows down, the fastest one can go, and what each drop of a shot adds.
+const SCRAPES: f32 = 3.0
+const HURLED: f32 = 170.0
+const KNOCKS: f32 = 0.034
+
+@repr(C)
+@derive(Copy)
+pub struct Shard {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+}
+
+pub fn no_shard() -> Shard { Shard { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0 } }
+
+/// Where each piece belongs, right of and below the middle. The numbers match `SLOTS` in ../web/render.js.
+priv fn slot(s: u64) -> (f32, f32) {
+    match s {
+        0 => (-3.0, 2.0)
+        1 => (37.0, 10.0)
+        2 => (16.0, 36.0)
+        3 => (-18.0, 37.0)
+        4 => (-41.0, 12.0)
+        5 => (-36.0, -20.0)
+        6 => (-6.0, -38.0)
+        _ => (27.0, -28.0)
+    }
+}
+pub fn World.slot_at(w: World, s: u64) -> (f32, f32) {
+    let (x, y) = slot(s)
+    (w.wide * 0.5 + x, w.high * 0.5 + y)
+}
+
+/// Flings the pieces out, each more or less the way it was facing.
+pub fn World.strew(mut w: World) {
+    for s: u64 in 0..PIECES {
+        let (x, y) = slot(s)
+        let turn: f32 = if s == 0 { 2.6 } else { y.atan2(x) + w.random(-0.22, 0.22) }
+        let far: f32 = w.random(0.92, 1.08)
+        w.shards[s] = Shard { x: w.wide * 0.5 + turn.cos() * 132.0 * far, y: w.high * 0.5 + turn.sin() * 98.0 * far, vx: 0.0, vy: 0.0 }
+    }
+}
+
+/// Somewhere in the hole, for the blood lying in it.
+pub fn World.by_the_break(mut w: World) -> (f32, f32) {
+    let turn: f32 = w.random(0.0, 6.2832)
+    let far: f32 = w.random(0.0, 1.0).sqrt() * 62.0
+    (w.wide * 0.5 + turn.cos() * far, w.high * 0.5 + turn.sin() * far)
+}
+
+/// Turns a push along (`nx`, `ny`) towards where piece `s` belongs, unless it's being pushed away from there.
+priv fn World.coax(w: World, s: u64, nx: f32, ny: f32) -> (f32, f32) {
+    let (tx, ty) = w.slot_at(s)
+    let dx: f32 = tx - w.shards[s].x
+    let dy: f32 = ty - w.shards[s].y
+    let d: f32 = length(dx, dy) + 0.001
+    if (dx * nx + dy * ny) / d < 0.25 { return (nx, ny) }
+    let x: f32 = nx * (1.0 - STEERS) + dx / d * STEERS
+    let y: f32 = ny * (1.0 - STEERS) + dy / d * STEERS
+    let l: f32 = length(x, y) + 0.001
+    (x / l, y / l)
+}
+
+pub fn World.tend_bone(mut w: World, dt: f32) {
+    let h: Heart = w.hearts[0]
+    // Each drop of a shot that lands on a loose piece knocks it along.
+    for i: u64 in 0..w.filled.to_u64() {
+        if w.owner[i] != 1 || w.flight[i] <= 0.0 { continue }
+        for s: u64 in 0..PIECES {
+            if w.mend[s] > 0.0 || length(w.x[i] - w.shards[s].x, w.y[i] - w.shards[s].y) > CHUNK { continue }
+            let v: f32 = length(w.vx[i], w.vy[i]) + 0.001
+            let (px, py) = w.coax(s, w.vx[i] / v, w.vy[i] / v)
+            w.shards[s].vx += px * v * KNOCKS
+            w.shards[s].vy += py * v * KNOCKS
+            w.loosen(i, w.vx[i] * -0.15, w.vy[i] * -0.15)
+            break
+        }
+    }
+    for s: u64 in 0..PIECES {
+        if w.mend[s] > 0.0 {
+            w.mend[s] = std.f32.min(w.mend[s] + dt / SETS, 1.0)
+            continue
+        }
+        let b: Shard = w.shards[s]
+        let nx: f32 = b.x - h.x
+        let ny: f32 = b.y - h.y
+        let near: f32 = length(nx, ny) + 0.001
+        if near < HEART_RADIUS + CHUNK {
+            let (px, py) = w.coax(s, nx / near, ny / near)
+            let into: f32 = std.f32.max((h.vx * nx + h.vy * ny) / near, 24.0) * 1.12
+            b.vx = px * into
+            b.vy = py * into
+        }
+        let (tx, ty) = w.slot_at(s)
+        let dx: f32 = tx - b.x
+        let dy: f32 = ty - b.y
+        let d: f32 = length(dx, dy) + 0.001
+        if d < DRAWN {
+            b.vx += dx / d * 170.0 * dt
+            b.vy += dy / d * 170.0 * dt
+        }
+        let slow: f32 = 1.0 - SCRAPES * dt
+        let v: f32 = length(b.vx, b.vy)
+        let cap: f32 = (if v > HURLED { HURLED / v } else { 1.0 }) * slow
+        b.vx *= cap
+        b.vy *= cap
+        let (x, y) = w.inside(b.x + b.vx * dt, b.y + b.vy * dt, CHUNK + HEART_RADIUS * 2.0 + 4.0)
+        b.x = x
+        b.y = y
+        w.shards[s] = b
+        if d > DROPS_IN { continue }
+        w.shards[s] = Shard { x: tx, y: ty, vx: 0.0, vy: 0.0 }
+        // It lands on whatever had dug in there.
+        w.finish_place(s, 17.0)
+        w.mend[s] = 0.01
+    }
+}

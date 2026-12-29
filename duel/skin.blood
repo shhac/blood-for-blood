@@ -2,9 +2,8 @@
 /// germs crawling into them. Your heart is the needle: each time you cross a cut you pull a stitch.
 namespace duel
 
-/// Both cuts together take this many stitches, and there's room for this many germs.
+/// Both cuts together take this many stitches.
 pub const STITCHES: u64 = 16
-pub const GERMS: u64 = 24
 /// The first cut takes this many of them, and the second the rest.
 const FIRST: u64 = 9
 /// How far apart stitches lie along a cut.
@@ -19,37 +18,7 @@ const THREAD: u32 = 5
 /// A germ that's this far dug in, this close to where you cross, snags the thread. The rest of the cut is
 /// free to sew.
 const SNAGS: f32 = 10.0
-const ROOTED: f32 = 0.12
-/// How fast a germ crawls, and how long it takes to dig its way into a cut.
-const CRAWLS: f32 = 13.0
-const DIGS: f32 = 9.0
-/// Once this many get in, it's infected.
-pub const INFECTS: u32 = 10
-/// Seconds between new germs at first, and how long it takes them to be coming their fastest.
-const COMES: f32 = 3.8
-const WORST: f32 = 80.0
-/// How many drops you get out of one.
-const YIELDS: u32 = 11
-/// The fastest a shot can knock one along.
-const FLUNG: f32 = 130.0
-/// How fast you have to be going to burst one.
-const BURSTS: f32 = 70.0
-
-@repr(C)
-@derive(Copy)
-pub struct Germ {
-    x: f32
-    y: f32
-    vx: f32
-    vy: f32
-    /// What's left of it, from 1 down, how old it is, how far it has dug in, and 1 while it's there.
-    life: f32
-    age: f32
-    dug: f32
-    on: u32
-}
-
-pub fn no_germ() -> Germ { Germ { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, life: 0.0, age: 0.0, dug: 0.0, on: 0 } }
+pub const ROOTED: f32 = 0.12
 
 /// Which cut stitch `s` is in.
 priv fn cut_of(s: u64) -> u64 { if s < FIRST { 0 } else { 1 } }
@@ -84,58 +53,6 @@ priv fn stitch_along(s: u64) -> f32 {
 
 /// Where stitch `s` goes.
 pub fn World.stitch_at(w: World, s: u64) -> (f32, f32) { w.on_cut(cut_of(s), stitch_along(s), 0.0) }
-
-/// How many stitches have pulled tight.
-pub fn World.shut(w: World) -> u32 {
-    let n: u32 = 0
-    for s: u64 in 0..STITCHES { if w.mend[s] >= 1.0 { n += 1 } }
-    n
-}
-
-/// A germ crawls in from somewhere round the edge, out of sight.
-priv fn World.infect(mut w: World, far: f32) {
-    for g: u64 in 0..GERMS {
-        if w.germs[g].on == 1 { continue }
-        let turn: f32 = w.random(0.0, 6.2832)
-        let (x, y) = w.inside(w.wide * 0.5 + turn.cos() * w.wide * far, w.high * 0.5 + turn.sin() * w.high * far, 7.0)
-        w.germs[g] = Germ { x, y, vx: 0.0, vy: 0.0, life: 1.0, age: w.random(0.0, 5.0), dug: 0.0, on: 1 }
-        return
-    }
-}
-
-/// The cuts as you find them: bleeding, with germs already on their way.
-pub fn World.open_cut(mut w: World, first: u64) {
-    for i: u64 in first..w.filled.to_u64() {
-        let s: u64 = i % STITCHES
-        let (x, y) = w.on_cut(cut_of(s), stitch_along(s) + w.random(-11.0, 11.0), w.random(-9.0, 9.0) + w.random(-9.0, 9.0))
-        w.x[i] = x
-        w.y[i] = y
-    }
-    // Some got there before you.
-    for g: u64 in 0..3 {
-        let s: u64 = g * 5 + 2
-        let (x, y) = w.stitch_at(s)
-        w.germs[g] = Germ { x, y, vx: 0.0, vy: 0.0, life: 1.0, age: w.random(0.0, 5.0), dug: ROOTED, on: 1 }
-    }
-    for _n: u32 in 0..4 { w.infect(0.36) }
-}
-
-/// One frame of the site: you sew, and the germs get on with it.
-pub fn World.tend(mut w: World, dt: f32) {
-    for s: u64 in 0..STITCHES { if w.mend[s] > 0.0 { w.mend[s] = std.f32.min(w.mend[s] + dt / TIGHTENS, 1.0) } }
-    for k: u64 in 0..2 { w.sew(k) }
-    // They come faster the longer it's left.
-    w.beat += dt
-    let late: f32 = std.f32.min((round_seconds(w.vessel) - w.time_left) / WORST, 1.0)
-    if w.beat > COMES * (1.0 - 0.4 * late) {
-        w.beat = 0.0
-        w.beats += 1
-        // Every fourth time, a crowd of them.
-        for _n: u32 in 0..(if w.beats % 4 == 0 { 3 } else { 1 }) { w.infect(0.5) }
-    }
-    for g: u64 in 0..GERMS { if w.germs[g].on == 1 { w.crawl(g, dt) } }
-    w.count_held()
-}
 
 /// Pulls a stitch if your heart has just come across cut `k`.
 priv fn World.sew(mut w: World, k: u64) {
@@ -172,132 +89,17 @@ priv fn World.sew(mut w: World, k: u64) {
     }
     w.mend[at] = 0.01
     w.knitted += 1
-    let spun: u32 = THREAD
-    for i: u64 in 0..DROPS {
-        if spun == 0 { return }
-        if w.owner[i] != 1 || w.flight[i] > 0.0 || length(w.x[i] - x, w.y[i] - y) > 16.0 { continue }
-        w.lose(i)
-        spun -= 1
-    }
+    w.spin_out(x, y, THREAD)
 }
 
-priv fn World.crawl(mut w: World, g: u64, dt: f32) {
-    let near: [u32; 64] = [0; 64]
-    let b: Germ = w.germs[g]
-    b.age += dt
-    // It goes for the nearest place that's still open.
-    let best: f32 = 1.0e9
-    let at: u64 = STITCHES
-    for s: u64 in 0..STITCHES {
-        if w.mend[s] > 0.0 { continue }
-        let (x, y) = w.stitch_at(s)
-        let d: f32 = length(x - b.x, y - b.y)
-        if d < best {
-            best = d
-            at = s
-        }
-    }
-    let (tx, ty) = if at < STITCHES { w.stitch_at(at) } else { (b.x, b.y) }
-    let dx: f32 = tx - b.x
-    let dy: f32 = ty - b.y
-    let d: f32 = length(dx, dy) + 0.001
-    let mired: f32 = 1.0
-    let n: u64 = w.neighbours(b.x, b.y, 7.0, mut near)
-    for k: u64 in 0..n {
-        let i: u64 = near[k].to_u64()
-        if w.owner[i] != 1 { continue }
-        if w.flight[i] > 0.0 {
-            b.life -= 0.13
-            b.vx += w.vx[i] * 0.05
-            b.vy += w.vy[i] * 0.05
-            w.loosen(i, w.vx[i] * 0.3, w.vy[i] * 0.3)
-        } else { mired = 0.55 }
-    }
-    // Lying over the cut slows them down, but it won't keep them out.
-    b.dug = if at < STITCHES && d < 8.0 { b.dug + dt / DIGS * mired } else { std.f32.max(b.dug - dt * 0.5, 0.0) }
-    let sway: f32 = (b.age * 1.7 + g.to_f32() * 2.3).sin() * 0.7
-    let pull: f32 = if d < 5.0 { 0.0 } else { CRAWLS * mired }
-    let ease: f32 = std.f32.min(dt * 3.0, 1.0)
-    b.vx += ((dx - dy * sway) / d * pull - b.vx) * ease
-    b.vy += ((dy + dx * sway) / d * pull - b.vy) * ease
-    // They keep off one another.
-    for q: u64 in 0..GERMS {
-        if q == g || w.germs[q].on == 0 { continue }
-        let ox: f32 = b.x - w.germs[q].x
-        let oy: f32 = b.y - w.germs[q].y
-        let o: f32 = length(ox, oy) + 0.001
-        if o < 12.0 {
-            b.vx += ox / o * 60.0 * dt
-            b.vy += oy / o * 60.0 * dt
-        }
-    }
-    let speed: f32 = length(b.vx, b.vy)
-    if speed > FLUNG {
-        b.vx *= FLUNG / speed
-        b.vy *= FLUNG / speed
-    }
-    let (x, y) = w.inside(b.x + b.vx * dt, b.y + b.vy * dt, 6.0)
-    b.x = x
-    b.y = y
-    // A heart at speed goes straight through one.
-    let h: Heart = w.hearts[0]
-    if length(h.x - b.x, h.y - b.y) < HEART_RADIUS + 7.0 && length(h.vx, h.vy) > BURSTS { b.life = 0.0 }
-    if b.life <= 0.0 {
-        b.on = 0
-        w.germs[g] = b
-        w.burst += 1
-        w.clash_x = b.x
-        w.clash_y = b.y
-        w.give_back(b.x, b.y)
-        return
-    }
-    if b.dug >= 1.0 {
-        b.on = 0
-        w.got_in += 1
-        w.clash_x = b.x
-        w.clash_y = b.y
-    }
-    w.germs[g] = b
+/// The cuts pull tight, and you sew.
+pub fn World.tend_skin(mut w: World, dt: f32) {
+    for s: u64 in 0..STITCHES { if w.mend[s] > 0.0 { w.mend[s] = std.f32.min(w.mend[s] + dt / TIGHTENS, 1.0) } }
+    for k: u64 in 0..2 { w.sew(k) }
 }
 
-/// Whether the shot you're winding up will hit a germ, for the colour of the aim line.
-pub fn World.spots_germ(w: World, power: f32) -> bool {
-    let h: Heart = w.hearts[0]
-    let a: f32 = length(w.inputs[0].aim_x, w.inputs[0].aim_y)
-    if a < 0.001 { return false }
-    let ux: f32 = w.inputs[0].aim_x / a
-    let uy: f32 = w.inputs[0].aim_y / a
-    for g: u64 in 0..GERMS {
-        if w.germs[g].on == 0 { continue }
-        let gx: f32 = w.germs[g].x - h.x
-        let gy: f32 = w.germs[g].y - h.y
-        let along: f32 = gx * ux + gy * uy
-        if along > 0.0 && along < jet_range(power) && (gx * uy - gy * ux).abs() < 8.0 { return true }
-    }
-    false
-}
-
-/// What a germ has drunk spills out of it.
-priv fn World.give_back(mut w: World, x: f32, y: f32) {
-    let left: u32 = YIELDS
-    for i: u64 in 0..DROPS {
-        if left == 0 || w.gone == 0 { return }
-        if w.owner[i] != GONE || i >= w.filled.to_u64() { continue }
-        let turn: f32 = w.random(0.0, 6.2832)
-        w.x[i] = x + turn.cos() * 3.0
-        w.y[i] = y + turn.sin() * 3.0
-        w.loosen(i, turn.cos() * w.random(20.0, 90.0), turn.sin() * w.random(20.0, 90.0))
-        w.gone -= 1
-        left -= 1
-    }
-}
-
-/// Over the moment the last stitch pulls tight, or once you're dry or too many germs have got in. There's no
-/// clock: the germs are what you're racing.
-pub fn World.discharge(mut w: World) {
-    let won: bool = w.shut() == STITCHES.to_u32()
-    let dry: bool = w.hearts[0].held <= DRAINED && w.hearts[0].jet_left == 0
-    if !won && !dry && w.got_in < INFECTS { return }
-    w.phase = FINISHED
-    w.winner = if won { 1 } else { 2 }
+/// A place somewhere along the cuts, for blood that has run out of them.
+pub fn World.by_the_cuts(mut w: World, i: u64) -> (f32, f32) {
+    let s: u64 = i % STITCHES
+    w.on_cut(cut_of(s), stitch_along(s) + w.random(-11.0, 11.0), w.random(-9.0, 9.0) + w.random(-9.0, 9.0))
 }

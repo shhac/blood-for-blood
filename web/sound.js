@@ -1,6 +1,6 @@
 // Every sound is synthesised, so there's nothing to download.
 export function makeSound() {
-  let ctx, out, world, front, back, muffle, hiss, charge, falls, glow, muted = false, volume = 1, nextSplat = 0, nextDrip = 0, lastSplat = -9, owed = 0, lastCrack = 0;
+  let ctx, out, world, front, back, muffle, hiss, charge, falls, glow, muted = false, volume = 1, nextSplat = 0, nextDrip = 0, lastSplat = -9, owed = 0, lastCrack = 0, nextPuff = 0;
   // Ears hear loudness by ratio, so halfway along the slider is a quarter of the gain.
   const loudness = () => muted ? 0 : 0.8 * volume ** 2;
   const relevel = () => { if (ctx) out.gain.setTargetAtTime(loudness(), ctx.currentTime, 0.02); };
@@ -419,6 +419,14 @@ export function makeSound() {
     },
     // A stitch drawing shut: a dry tug, and a note that climbs as the cut closes. A germ going: a wet pop.
     knit(n) { if (ready()) { const at = ctx.currentTime; wet(520, 980, 0.09, 0.3, 4, 0, { at, into: front }); ring(at + 0.05, 330 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 12, 14, 16, 19, 21, 24, 26, 28][(n - 1) % 16] / 12), 0.55); } },
+    // Air going into a sac: a breath that rises as it fills. `n` counts the drops that have gone in.
+    // A needle going in: a quick prick, then a small wet give.
+    jab() { if (ready()) { const at = ctx.currentTime; thump(at, 2400, 900, 0.035, 0.22, 'triangle'); wet(1900, 380, 0.12, 0.5, 1.6, 0, { at: at + 0.02, into: front }); thump(at + 0.02, 150, 70, 0.10, 0.4); } },
+    // Hard fat giving way: a thud, with more grit in it the harder it's hit.
+    crack(k) { if (ready()) { const at = ctx.currentTime; thump(at, 170 + k * 60, 48, 0.17, 0.5 + k * 0.3); for (let i = 0; i < 3 + k * 4; i++) thump(at + 0.012 + i * 0.021, 1300 - i * 120, 320, 0.03, (0.16 + k * 0.14) / (1 + i * 0.3), 'triangle'); wet(1400, 420, 0.16, 0.22 + k * 0.25, 1.1, 0, { at, into: front }); } },
+    // A nerve firing. `on` is 1 when a new one lights, and 0 for picking up a spark.
+    zap(on) { if (ready()) { const at = ctx.currentTime; for (let i = 0; i < 4 + on * 3; i++) thump(at + i * 0.018, 2600 - i * 210, 700, 0.022, 0.13 / (1 + i * 0.25), 'sawtooth'); if (on) ring(at + 0.07, 1320, 0.16); } },
+    puff(n) { if (ready() && ctx.currentTime > nextPuff) { nextPuff = ctx.currentTime + 0.07; const f = 380 + (n % 44) * 22; wet(f, f * 1.5, 0.11, 0.34, 2.2, 0, { into: front }); } },
     pop(pan) { if (ready()) { const at = ctx.currentTime; thump(at, 190, 620, 0.06, 0.4); wet(1500, 420, 0.16, 0.6, 1.4, pan, { body: true, into: front }); bubble(0.08); } },
     // Blood setting: a small dry tick.
     clot() { if (ready()) { thump(ctx.currentTime, 620, 410, 0.05, 0.10, 'triangle'); thump(ctx.currentTime + 0.05, 900, 700, 0.04, 0.06, 'triangle'); } },
