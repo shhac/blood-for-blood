@@ -719,6 +719,19 @@ void main() {
   vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
   vec3 l = normalize(vec3(light, 0.85));
   if (kind > 0.5) {
+    if (kind > 4.5) {
+      // A gash: their blood torn open, dark inside, with a wet lip standing up along each edge.
+      if (shadow) { color = vec4(0.0); return; }
+      float s = side.x, a = abs(s) + (cloud(vec2(side.y * 0.24 + full * 9.0, sign(s) * 3.0 + full)) - 0.5) * 0.42;
+      float slope = 1.5 * smoothstep(0.72, 0.84, a) * (1.0 - smoothstep(0.90, 1.05, a)) - 2.0 * smoothstep(0.20, 0.48, a) * (1.0 - smoothstep(0.58, 0.70, a));
+      vec3 n = normalize(vec3(normalize(norm) * sign(s) * slope, 1.0));
+      float lit = max(dot(n, l), 0.0), inside = 1.0 - smoothstep(0.30, 0.62, a);
+      vec3 body = mix(pool * (0.45 + 0.90 * lit), tint * 0.16, inside * 0.88);
+      body += room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.8 * (1.0 - inside) + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 60.0) * 0.5;
+      float k = (1.0 - smoothstep(0.92, 1.06, a)) * fade * under * (1.0 - mine);
+      color = vec4(body * k, k);
+      return;
+    }
     if (kind > 3.5) {
       // A flake of callus: a chip with six broken sides, horn on top and still wet and red underneath.
       float m = 0.0, second = 0.0; vec2 out_ = vec2(0.0);

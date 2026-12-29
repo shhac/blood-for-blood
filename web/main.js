@@ -297,7 +297,7 @@ function reset(isDemo, pour) {
   seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
-  floats.length = splashes.length = fallen.length = shards.length = broken.length = spray.length = flakes.length = 0;
+  floats.length = splashes.length = fallen.length = shards.length = broken.length = spray.length = flakes.length = gashes.length = 0;
   prize = null;
   freeze = trauma = flash = outro = going = 0;
   conquered = -1;
@@ -637,7 +637,7 @@ function biting(loud) {
   if (match(MATCH.bites) > seen.bites) {
     seen.bites = match(MATCH.bites);
     const much = match(MATCH.bitten), x = match(MATCH.biteX), y = match(MATCH.biteY), p = match(MATCH.biter), hard = much >= 12;
-    splashes.push({ x, y, age: 0, bitten: true, hard, way: Math.atan2(blood.duel_jaw(world, p, 1), blood.duel_jaw(world, p, 0)) });
+    maul(x, y, Math.atan2(blood.duel_jaw(world, p, 1), blood.duel_jaw(world, p, 0)), hard);
     trauma = Math.max(trauma, hard ? 0.55 : 0.16);
     if (hard) freeze = Math.max(freeze, 0.07);
     if (loud) { sound.chomp(hard, ear(x)); if (p === 0) buzz(hard ? 60 : 18); }
@@ -914,6 +914,36 @@ function spatter(x, y, way, wide, n, tints, fast) {
     spray.push({ x: x + Math.cos(a) * out, y: y + Math.sin(a) * out, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 1.0 + 3.0 * Math.random() ** 3, age: 0, life: 0.35 + 0.3 * Math.random(), tint: tints[i % tints.length] });
   }
 }
+/// A bite tears their blood open. A snap rakes five long gashes back towards the jaw, and a chew leaves two
+/// small ones. They well open, then the blood closes over them.
+const gashes = [];
+function maul(x, y, way, hard) {
+  const [px, py, , , flight, owner] = views();
+  let foe = nearest(), best = 1e9;
+  for (let i = 0; i < drops; i++) {
+    const d = Math.hypot(px[i] - x, py[i] - y);
+    if (d < best && flight[i] <= 0 && rivals.includes(owner[i] - 1)) { best = d; foe = owner[i] - 1; }
+  }
+  const across = hard ? [-15, -7.5, 0, 7.5, 15] : [-3.5, 3.5], wx = Math.cos(way), wy = Math.sin(way);
+  for (const off of across) {
+    // The jaw's middle reaches furthest in, and drops of what it bit fly off each tooth.
+    const from = hard ? 27 - off * off * 0.045 + Math.random() * 4 : 8, long = hard ? 34 - off * off * 0.05 + Math.random() * 6 : 10;
+    spatter(x - wy * off, y + wx * off, way + Math.PI + off * 0.03, 1.5, hard ? 4 : 2, [INSIDE[foe]], hard ? 165 : 85);
+    gashes.push({ x: x - heart(foe, HEART.x), y: y - heart(foe, HEART.y), foe, way, off, from, long, wide: hard ? 3.3 + Math.random() * 0.9 : 2.0, bend: (Math.random() - 0.5) * 5, seed: Math.random() * 30, age: hard ? -0.08 : 0, life: hard ? 0.95 + Math.random() * 0.25 : 0.5 });
+  }
+}
+function drawGashes(strip, dt) {
+  for (let i = gashes.length - 1; i >= 0; i--) {
+    const g = gashes[i], k = (g.age += dt) / g.life;
+    if (k >= 1 || !heart(g.foe, HEART.active)) { gashes.splice(i, 1); continue; }
+    if (k <= 0) continue;
+    // It's torn from the far end back, and heals from both ends in.
+    const pull = 1 - (1 - Math.min(1, g.age / 0.13)) ** 2, shut = ease(0.35, 1, k), wx = Math.cos(g.way), wy = Math.sin(g.way), ox = heart(g.foe, HEART.x) + g.x, oy = heart(g.foe, HEART.y) + g.y, long = g.long * pull * (1 - 0.35 * shut);
+    if (long < 2) continue;
+    const points = Array.from({ length: 13 }, (_, n) => { const t = n / 12, l = g.from - g.long * 0.175 * shut - long * t, o = g.off * (1 - 0.3 * t) + Math.sin(t * Math.PI) * g.bend * 0.5; return [ox + wx * l - wy * o, oy + wy * l + wx * o]; });
+    strip(points, (far, left) => { const t = far / (far + left || 1); return { half: 0.2 + g.wide * Math.sin(Math.PI * t ** 0.7) ** 0.8 * (1 - 0.75 * shut), full: g.seed, tint: INSIDE[g.foe] }; }, { kind: 5, fade: 1 - ease(0.7, 1, k) });
+  }
+}
 /// A shot has cracked the callus round `p`, so chips of it break off the rim: most where the shot came in,
 /// and from all the way round if it was the last of it.
 const flakes = [];
@@ -993,6 +1023,7 @@ function veins(back, dt) {
   const { done, strip, disc, flake } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
   if (demo) return done();
   leeches(strip, now, still, dt);
+  drawGashes(strip, dt);
   drawFlakes(flake, dt, still);
   for (const p of [0, TWIN]) {
     gulps[p] = gulps[p].map((g) => g - dt / 0.42).filter((g) => g > 0);
@@ -1368,22 +1399,6 @@ function drawMarks(back, dt) {
       pen.strokeStyle = '#ffc65a';
       pen.lineWidth = u * 3 * (1 - t);
       for (let i = 0; i < 6; i++) { const a = i * 1.047; pen.beginPath(); pen.arc(x, y, u * (21 + 24 * t), a - 0.4, a + 0.4); pen.stroke(); }
-    } else if (s.bitten) {
-      // A snap rakes dark gashes back towards the jaw, and either kind of bite flicks blood out.
-      const [wx, wy] = turnOut(Math.cos(s.way), Math.sin(s.way)), pull = 1 - (1 - Math.min(1, t * 2.5)) ** 2;
-      if (s.hard) {
-        pen.fillStyle = '#2b0207';
-        for (let i = -2; i <= 2; i++) {
-          const off = i * 6.5, from = 13 - i * i * 1.6, to = from - (30 - i * i * 2) * pull, thick = 1.5 * (1 - t);
-          const at = (l, o) => [x + (wx * l - wy * o) * u, y + (wy * l + wx * o) * u];
-          pen.beginPath(); pen.moveTo(...at(from, off)); pen.quadraticCurveTo(...at((from + to) / 2, off * 0.86 + thick), ...at(to, off * 0.6)); pen.quadraticCurveTo(...at((from + to) / 2, off * 0.86 - thick), ...at(from, off)); pen.fill();
-        }
-      }
-      pen.fillStyle = '#c8152a';
-      for (let i = 0; i < (s.hard ? 13 : 4); i++) {
-        const b = Math.atan2(-wy, -wx) + ((i * 0.618) % 1 - 0.5) * 2.4, r = u * (4 + (s.hard ? 30 : 13) * (1 - (1 - t) ** 2) * (0.6 + (i % 4) * 0.2));
-        pen.beginPath(); pen.ellipse(x + Math.cos(b) * r, y + Math.sin(b) * r, u * (2 - (i % 3) * 0.4) * (1 - t), u * (1.1 - (i % 3) * 0.2) * (1 - t), b, 0, 7); pen.fill();
-      }
     } else if (s.smash) {
       // Torn blood sprays back over whoever landed it.
       pen.strokeStyle = '#ffc65a';
