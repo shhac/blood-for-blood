@@ -2,7 +2,7 @@
 // it. The rules are in ../duel/site.blood, skin.blood and the files named after the others.
 import { SKIN, BONE, LUNGS, ARTERY, STOMACH, EYE, BRAIN } from './run.js';
 
-const FIRST = 9, GERMS = 24, PUS = [0.42, 0.62, 0.10], ROOTED = 0.12, SAC = 15, LUMP = 15.5, SPARK = 2.3, RUN_UP = 32;
+const FIRST = 9, GERMS = 24, PUS = [0.42, 0.62, 0.10], ROOTED = 0.12, SAC = 15, LUMP = 15.5, SPARK = 2.3, RUN_UP = 24;
 export const INFECTS = 10;
 const some = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /// What's different about each site in words.

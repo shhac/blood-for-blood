@@ -5,8 +5,8 @@ namespace duel
 pub const LUMPS: u64 = 8
 const LUMP: f32 = 13.0
 /// The slowest hit that cracks one, and how much faster than that breaks it outright.
-const LUMP_CRACKS: f32 = 32.0
-const LUMP_BREAKS: f32 = 105.0
+const LUMP_CRACKS: f32 = 18.0
+const LUMP_BREAKS: f32 = 125.0
 /// How long before the next hit counts, and what each drop of a shot chips off.
 const REELS: f32 = 0.25
 const CHIPS: f32 = 0.007
@@ -76,7 +76,7 @@ pub fn World.tend_artery(mut w: World, dt: f32) {
         w.reel = REELS
         w.knocks += 1
         w.knock_by = into
-        w.chip_lump(s, 0.28 + (into - LUMP_CRACKS) / LUMP_BREAKS)
+        w.chip_lump(s, 0.24 + (into - LUMP_CRACKS) / LUMP_BREAKS)
     }
 }
 

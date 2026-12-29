@@ -1429,6 +1429,25 @@ test "the artery, stomach, eye and brain can all be healed, by going at them the
     }
 }
 
+test "a germ sitting on a dark nerve doesn't stop you lighting it" {
+    let w = World.basin(2)
+    w.restart(2, BRAIN, 500, 0)
+    let (x, y) = w.nerve_at(0)
+    w.germs[0].on = 1
+    w.germs[0].life = 1.0
+    w.germs[0].x = x
+    w.germs[0].y = y
+    w.germs[0].dug = 0.5
+    w.spark = 1.0
+    w.hearts[0].x = x + 14.0
+    w.hearts[0].y = y
+    w.tend_brain(0.01)
+    assert w.spark > 0.9
+    w.hearts[0].x = x + 12.0
+    w.tend_brain(0.01)
+    assert w.healed(0) && w.knitted == 1
+}
+
 test "you go into the syringe and come out of it with all your blood" {
     let w = World.basin(2)
     w.restart(2, BONE, 500, 0)
