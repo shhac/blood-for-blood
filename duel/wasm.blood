@@ -136,7 +136,7 @@ pub fn duel_frame(mut w: duel.World) {
 }
 
 /// Heart fields by number: x, y, vx, vy, charge, held, active, aim x, aim y, clash wait, then
-/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups. Then how far its blood has clotted and how much of a run-up it has. Last, whether its clot has a crust, and how many second hearts it has left.
+/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups. Then how far its blood has clotted and how much of a run-up it has. Last, whether its clot has a crust, how many second hearts it has left, and how many shots its callus will soften.
 @export("duel_heart")
 pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
     let p: u64 = side.to_u64()
@@ -159,7 +159,8 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
         14 => h.clot
         15 => h.rush
         16 => w.crust[p].to_f32()
-        _ => w.spares[p].to_f32()
+        17 => w.spares[p].to_f32()
+        _ => w.callus[p].to_f32()
     }
 }
 

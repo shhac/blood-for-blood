@@ -47,7 +47,7 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 - **Lose, and you get one more try.** Each win gives you a new one.
 - **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Leech, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=0010200` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
+To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=00102000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
 
 ## Power-ups
 
@@ -62,6 +62,7 @@ You can hold each of these twice, and you keep them until the run ends.
 | Backdraft | Shots hit harder and throw you back, hard enough to ram with | Harder still, both ways |
 | Thirst | You soak up loose blood from a quarter further away | Half as far again |
 | Second heart | Nearly drained, you come back once each duel | Twice |
+| Callus | A shot that hurts you hardens your blood, so the next one knocks a third less loose | So do the next two |
 
 ## Rules
 

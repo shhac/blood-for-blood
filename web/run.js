@@ -26,6 +26,7 @@ export const GIFTS = [
   { name: 'Backdraft', art: 'relic-backdraft', does: ['Harder shots, with enough recoil to smash with', 'Even harder shots, and even more recoil'], theirs: 'its shots hit harder and throw it back further' },
   { name: 'Thirst', art: 'relic-thirst', does: ['Soak up loose blood from 25% further away', 'Soak up loose blood from 50% further away'], theirs: 'it soaks up loose blood from 25% further away' },
   { name: 'Second heart', art: 'relic-second', does: ['Down to 40 drops, it pulls 150 back. Once a duel', 'Down to 40 drops, it pulls 150 back. Twice a duel'] },
+  { name: 'Callus', art: 'relic-callus', does: ['After a shot hurts you, the next takes a third less', 'After a shot hurts you, the next two take a third less'] },
 ];
 export const GIFT_MOST = 2;
 // What you get if you leave the jars alone. `worth` is the same as THICK_WORTH in ../duel/gifts.blood.
@@ -40,7 +41,7 @@ export const SIDES = [
 const TIERS = [[], [DRAIN, 2, 3, SYRINGE], [CENTRIFUGE, STAR, CRADLE, WOUND]];
 
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
-/// `&gifts=0010200` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
+/// `&gifts=00102000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
 export function newRun(query) {
   const vessel = Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = vessel === HEART_VESSEL ? 3 : Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));

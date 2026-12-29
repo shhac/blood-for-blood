@@ -244,6 +244,9 @@ export function makeSound() {
     // A power-up settling in your heart.
     gift() { if (ready()) { const t = ctx.currentTime; [294, 440, 587, 880].forEach((f, i) => thump(t + i * 0.07, f, f * 0.99, 0.9 - i * 0.1, 0.22)); thump(t, 78, 40, 0.25, 0.6); } },
     parry(pan) { if (ready()) { for (const f of [620, 1240, 2010]) thump(ctx.currentTime, f, f * 0.98, 0.3, 0.16, 'triangle'); wet(2400, 900, 0.2, 0.4, 2, pan); } },
+    // A callus setting: a dry creak that tightens. Then one cracking: a dull knock and a few flakes.
+    harden() { if (ready()) { for (let i = 0; i < 7; i++) thump(ctx.currentTime + 0.05 + i * (0.05 - i * 0.004), 190 + i * 42, 170 + i * 42, 0.035, 0.14, 'triangle'); wet(420, 1300, 0.22, 0.10, 2.4); } },
+    chip() { if (ready()) { const at = ctx.currentTime; thump(at, 240, 90, 0.10, 0.6, 'triangle'); for (let i = 0; i < 5; i++) thump(at + 0.02 + Math.random() * 0.12, 900 + Math.random() * 1100, 620, 0.03, 0.09, 'triangle'); } },
     // Your second heart: two huge beats out of nothing.
     revive() { if (ready()) for (const t of [0, 0.26]) { thump(ctx.currentTime + t, 110, 32, 0.45, 1); thump(ctx.currentTime + t, 330, 110, 0.14, 0.5, 'triangle'); } },
     // An arm of the Star filling up, then letting go.

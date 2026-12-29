@@ -7,7 +7,7 @@ import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, SIDES, STAR,
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
-const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17 };
+const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17, callus: 18 };
 const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41 };
 const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
@@ -261,7 +261,7 @@ function padMenus() {
 // ── A run: Basin, two choices, then the Heart, with a dish of jars after each win ────────────
 // `play` is a duel, `room` is the dish and `pour` is any way from one vessel to the next.
 let screen = 'loading', before = 'play', demo = true, intro = 0, outro = 0;
-let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1, cappedUntil = 0, glory = 0, chords = 0, prize = null;
+let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1, cappedUntil = 0, glory = 0, shell = 0, chords = 0, prize = null;
 const live = () => screen === 'play' || screen === 'pour' || screen === 'room';
 function show(name) {
   screen = name;
@@ -286,7 +286,7 @@ function reset(isDemo, pour) {
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = 0;
@@ -549,6 +549,14 @@ function feel() {
   const cracked = match(MATCH.cracks) - seen.cracks;
   if (cracked > 0 && loud) sound.crack(Math.min(1, cracked / 8));
   seen.cracks += cracked;
+  // Your blood hardens after a shot hurts you, and cracks as it takes the next.
+  const hard = heart(0, HEART.callus);
+  if (hard > seen.callus && loud) sound.harden();
+  if (hard < seen.callus) {
+    splashes.push({ x: heart(0, HEART.x), y: heart(0, HEART.y), age: 0, chipped: true });
+    if (loud) sound.chip();
+  }
+  seen.callus = hard;
   if (match(MATCH.parries) > seen.parries) {
     const p = match(MATCH.parried);
     splashes.push({ x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0, thrown: true });
@@ -599,6 +607,9 @@ function armWay(k) {
 /// A heart that's out cracks and sinks where it was.
 function fall(p) { fallen.push({ p, x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0 }); }
 function heartbeat(dt) {
+  // It sets slowly and breaks at once.
+  const hard = demo || match(MATCH.phase) !== PLAYING ? 0 : [0, 0.6, 1][heart(0, HEART.callus)];
+  shell += (hard - shell) * Math.min(1, dt * (hard > shell ? 6 : 22));
   // From 0, safe, to 1, about to lose: nearly drained, or behind with the clock running out.
   const all = [0, ...rivals], held = SIDES.map((_, p) => heart(p, HEART.held)), left = match(MATCH.time);
   for (const p of all) {
@@ -962,7 +973,7 @@ function works() {
     holes: run.vessel === DRAIN ? [WIDTH / 2, HEIGHT / 2, 7.4] : run.vessel === SYRINGE && !(view.turned && match(MATCH.phase) === TIPPING) ? [WIDTH / 2 + needle * 144, HEIGHT / 2, 5] : drains,
     plunger: [match(MATCH.press), needle],
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
-    glory, thick: run.thick && !demo ? 1 : 0, vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
+    glory, thick: run.thick && !demo ? 1 : 0, callus: shell, vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -1024,6 +1035,13 @@ function drawMarks(back, dt) {
       pen.strokeStyle = '#ffc65a';
       pen.lineWidth = u * 3 * (1 - t);
       for (let i = 0; i < 6; i++) { const a = i * 1.047; pen.beginPath(); pen.arc(x, y, u * (21 + 24 * t), a - 0.4, a + 0.4); pen.stroke(); }
+    } else if (s.chipped) {
+      // Flakes of callus fly off.
+      pen.fillStyle = '#d9a066';
+      for (let i = 0; i < 9; i++) {
+        const a = i * 0.698 + 0.3, r = u * (16 + (20 + (i % 3) * 7) * t), k = u * (2.6 + (i % 3)) * (1 - t);
+        pen.beginPath(); pen.moveTo(x + Math.cos(a) * (r + k), y + Math.sin(a) * (r + k)); pen.lineTo(x + Math.cos(a + 0.13) * r, y + Math.sin(a + 0.13) * r); pen.lineTo(x + Math.cos(a - 0.10) * (r - k * 0.5), y + Math.sin(a - 0.10) * (r - k * 0.5)); pen.fill();
+      }
     } else if (s.smash) {
       // Torn blood sprays back over whoever landed it.
       pen.strokeStyle = '#ffc65a';

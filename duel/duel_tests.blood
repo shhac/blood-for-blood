@@ -579,6 +579,31 @@ test "each power-up does its job, and twice does it better" {
     assert w.thirst(0) > w.thirst(1)
 }
 
+test "a callus softens the shot after one that hurts, and two soften the next two" {
+    for n: u32 in 0..3 {
+        let w = World.basin(6)
+        w.play(60)
+        w.bring_rival(75.0)
+        w.give(1, CALLUS, n)
+        let took: [u32; 4] = [0; 4]
+        for shot: u64 in 0..4 {
+            // The same shot each time, at a rival who's back where they were and hasn't clotted.
+            w.bring_rival(75.0)
+            w.hearts[1].clot = 0.0
+            w.inputs[1].move_y = 0.2
+            w.inputs[0] = Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y: 0.0, fire: 0 }
+            let before: u32 = w.hearts[0].dealt
+            w.hearts[0].charge = 1.0
+            w.play(50)
+            took[shot] = w.hearts[0].dealt - before
+        }
+        assert took[0] > 30
+        if n == 0 { assert w.callus[1] == 0 && took[1] * 6 > took[0] * 5 }
+        if n == 1 { assert took[1] * 6 < took[0] * 5 && took[2] > took[1] && took[3] < took[2] }
+        if n == 2 { assert took[1] * 6 < took[0] * 5 && took[2] * 6 < took[0] * 5 && took[3] > took[2] }
+    }
+}
+
 test "blood cut off from its pool turns loose, unless it gets back in time" {
     let w = World.basin(9)
     w.play(30)

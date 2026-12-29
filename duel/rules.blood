@@ -116,6 +116,7 @@ pub fn World.substep(mut w: World, dt: f32) {
             w.trigger(p, dt)
             w.set_clot(p, dt)
             w.grow_crust(p, dt)
+            w.unhurt[p] += dt
             w.steer(p, dt)
             if w.vessel == WOUND { w.bump_scabs(p, dt) }
         }
@@ -435,6 +436,7 @@ pub fn World.land_jets(mut w: World, dt: f32) {
                 w.hearts[mine.to_u64() - 1].fed += 1
             } else {
                 // Splashes out to the sides and back, so the shooter can reach what it knocked loose.
+                w.toughen(theirs.to_u64() - 1)
                 let holds: bool = w.holds(theirs.to_u64() - 1)
                 if !holds {
                     w.knock(i, j)
@@ -570,7 +572,8 @@ priv fn World.strike_heart(mut w: World, i: u64, mine: u8) -> bool {
         w.hearts[p].vy += w.vy[i] * 0.03
         w.loosen(i, w.vy[i] * 0.4, 0.0 - w.vx[i] * 0.4)
         // In proportion to size, so a lead doesn't turn straight into a rout.
-        w.spill(p, 1 + (h.held.to_f32() / 250.0 * bleeds(h.clot)).to_u32())
+        w.toughen(p)
+        if !w.holds(p) { w.spill(p, 1 + (h.held.to_f32() / 250.0 * bleeds(h.clot)).to_u32()) }
         w.heart_hits += 1
         w.hearts[mine.to_u64() - 1].strikes += 1
         return true

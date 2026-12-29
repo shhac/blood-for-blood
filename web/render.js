@@ -166,6 +166,7 @@ uniform vec2 drum[3]; // The Centrifuge's: which way each piece of its wall lies
 uniform vec3 holes[2]; uniform int holeCount; // x, y, size
 uniform vec2 plunger; // The Syringe's: how far in its plunger is, and which way the needle points.
 uniform float thick; // 1 once your blood has thickened.
+uniform float callus; // How far the edge of your blood has hardened.
 uniform float glory; // How far the gold has spread through the table, once the Heart is yours.
 uniform vec3 warned, flushed; // Arms of the Star, or tears in the Wound: which way they lie, then how far along the warning or the flush is.
 out vec4 color;
@@ -435,6 +436,16 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   // A thread of gold runs round the edge of thick blood.
   float thread = smoothstep(EDGE + 0.10, EDGE + 0.22, t) * (1.0 - smoothstep(EDGE + 0.42, EDGE + 0.62, t)) * smoothstep(0.75, 0.95, share.r) * thick;
   body = mix(body, GOLD * (0.55 + 0.75 * max(dot(n, l), 0.0)), thread * 0.85);
+  // A callus: the edge of your blood sets into cracked horn, which stays put as your heart moves.
+  vec2 h = (w - hearts[0].xy) * 0.22;
+  float grain = cloud(h), seam = abs(cloud(h * 0.9 + 7.0) - 0.5), rind = total(w - swell / (length(swell) + 0.02) * 7.5 * callus);
+  float shell = (1.0 - smoothstep(0.75, 1.0, rind + (grain - 0.5) * 1.1)) * smoothstep(0.55, 0.85, share.r) * smoothstep(0.0, 0.25, callus);
+  vec2 ridge = vec2(cloud(h + vec2(0.3, 0.0)) - grain, cloud(h + vec2(0.0, 0.3)) - grain);
+  vec3 plate = normalize(vec3(-lip * 1.6 - ridge * 2.2, 1.0));
+  vec3 horn = mix(vec3(0.23, 0.060, 0.045), vec3(0.56, 0.27, 0.17), smoothstep(0.2, 0.75, grain)) * (0.35 + 0.95 * max(dot(plate, l), 0.0));
+  horn *= mix(0.30, 1.0, smoothstep(0.012, 0.05, seam));
+  horn += pow(max(dot(plate, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 40.0) * 0.16;
+  body = mix(body, horn, shell);
   // Drying blood goes dull and dark, and a scab is a rough crust with cracks in it.
   float dry = smoothstep(0.05, 0.72, o.a / max(t, 0.001));
   if (dry > 0.0) {
@@ -802,6 +813,7 @@ export function makeRenderer(canvas) {
     gl.uniform4fv(look.u.seen, seen);
     gl.uniform1i(look.u.vessel, works.vessel);
     gl.uniform1f(look.u.thick, works.thick);
+    gl.uniform1f(look.u.callus, works.callus);
     gl.uniform1i(look.u.pipeCount, works.pipes.length / 4);
     if (works.pipes.length) gl.uniform4fv(look.u['pipes[0]'], works.pipes);
     gl.uniform1i(look.u.gateCount, works.gap.length);
