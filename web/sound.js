@@ -1,6 +1,6 @@
 // Every sound is synthesised, so there's nothing to download.
 export function makeSound() {
-  let ctx, out, world, muffle, hiss, charge, falls, glow, muted = false, lastSplat = 0;
+  let ctx, out, world, muffle, hiss, charge, falls, glow, muted = false, lastSplat = 0, lastCrack = 0;
   const start = () => {
     if (ctx) { ctx.resume(); return; }
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -249,6 +249,17 @@ export function makeSound() {
     // An arm of the Star filling up, then letting go.
     warn(near) { if (ready()) for (let i = 0; i < 6; i++) thump(ctx.currentTime + 2.3 * (1 - (1 - i / 6) ** 1.6), 150 + i * 26, 120 + i * 26, 0.14, 0.32 * near, 'triangle'); },
     flush(near) { if (ready()) { wet(260, 1100, 0.9, 0.8 * near, 0.8); wet(140, 420, 1.1, 0.6 * near, 1.5); thump(ctx.currentTime, 88, 30, 0.6, 0.8 * near); sip(220, 700, 0.5, 0.35 * near, 13); } },
+    // The Wound's scabs giving way: dry little snaps, more of them the more there are.
+    crack(much) {
+      if (!ready() || ctx.currentTime - lastCrack < 0.05) return;
+      const at = lastCrack = ctx.currentTime;
+      for (let i = 0; i < 1 + much * 4; i++) { const f = 480 + Math.random() * 900; thump(at + Math.random() * 0.06, f, f * 0.5, 0.03 + Math.random() * 0.03, 0.10 + much * 0.12, 'triangle'); }
+      wet(1900, 700, 0.05 + much * 0.05, 0.10 + much * 0.2, 1.4);
+    },
+    // The Wound opening along a line: a long rip over a thud.
+    tear(near) { if (ready()) { wet(500, 3400, 0.5, 0.7 * near, 1.1); wet(180, 520, 0.8, 0.6 * near, 1.4); thump(ctx.currentTime, 96, 28, 0.6, 0.9 * near); for (let i = 0; i < 12; i++) thump(ctx.currentTime + i * 0.035, 700 + Math.random() * 700, 320, 0.04, 0.16 * near, 'triangle'); } },
+    // The Syringe's plunger: a rubbery groan and a hiss as it starts in, and a suck as it draws back.
+    plunge(pushing) { if (ready()) { thump(ctx.currentTime, pushing ? 118 : 64, pushing ? 58 : 104, 0.7, 0.42, 'triangle'); if (pushing) wet(320, 900, 0.9, 0.26, 2.2); else sip(220, 560, 0.5, 0.34, 9); } },
     // Blood setting: a small dry tick.
     clot() { if (ready()) { thump(ctx.currentTime, 620, 410, 0.05, 0.10, 'triangle'); thump(ctx.currentTime + 0.05, 900, 700, 0.04, 0.06, 'triangle'); } },
     bell(won) {

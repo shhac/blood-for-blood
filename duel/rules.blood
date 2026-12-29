@@ -93,7 +93,10 @@ pub fn World.frame(mut w: World) {
     let power: f32 = w.hearts[0].charge
     w.aim = if power > 0.0 { w.forecast(0, aim.aim_x, aim.aim_y, power) } else { no_forecast() }
     w.ticks += 1
-    if w.ticks % CUT_EVERY == 0 { w.cut_loose(SUBSTEP * 2.0 * CUT_EVERY.to_f32()) }
+    if w.ticks % CUT_EVERY == 0 {
+        w.cut_loose(SUBSTEP * 2.0 * CUT_EVERY.to_f32())
+        if w.vessel == WOUND { w.dry_out(SUBSTEP * 2.0 * CUT_EVERY.to_f32()) }
+    }
     w.time_left = std.f32.max(w.time_left - SUBSTEP * 2.0, 0.0)
     w.judge()
 }
@@ -108,6 +111,7 @@ pub fn World.substep(mut w: World, dt: f32) {
             w.set_clot(p, dt)
             w.grow_crust(p, dt)
             w.steer(p, dt)
+            if w.vessel == WOUND { w.bump_scabs(p, dt) }
         }
     }
     w.work(dt)
@@ -361,6 +365,7 @@ pub fn World.spill(mut w: World, p: u64, count: u32) {
 
 priv fn World.loosen(mut w: World, i: u64, vx: f32, vy: f32) {
     w.owner[i] = 0
+    w.cut[i] = 0.0
     w.flight[i] = 0.0
     w.punch[i] = 0.0
     w.soak[i] = 0.0 - SPILL_SECONDS
@@ -397,6 +402,12 @@ pub fn World.land_jets(mut w: World, dt: f32) {
         for k: u64 in 0..n {
             let j: u64 = near[k].to_u64()
             let theirs: u8 = w.owner[j]
+            if w.scab(j) {
+                w.crack(j, w.vx[i] * w.random(0.1, 0.5) - w.vy[i] * w.random(-0.4, 0.4), w.vy[i] * w.random(0.1, 0.5) + w.vx[i] * w.random(-0.4, 0.4))
+                w.punch[i] -= SCAB_GRIP
+                if w.punch[i] < ONE_PUNCH { w.loosen(i, w.vx[i] * 0.2, w.vy[i] * 0.2) }
+                break
+            }
             if theirs == 0 || theirs == mine || w.flight[j] > 0.0 { continue }
             if w.throw_back(i, theirs.to_u64() - 1) { break }
             let first: bool = w.soak[i] > 0.0
@@ -509,6 +520,8 @@ pub fn World.cut_loose(mut w: World, dt: f32) {
         }
     }
     for i: u64 in 0..DROPS {
+        // The Wound keeps count of how dry loose blood is.
+        if w.owner[i] == 0 && w.vessel == WOUND { continue }
         if tied[i] == 1 || w.owner[i] == 0 || w.owner[i] == GONE || w.flight[i] > 0.0 {
             w.cut[i] = 0.0
             continue
@@ -564,6 +577,7 @@ pub fn World.soak_up(mut w: World, dt: f32) {
             let h: Heart = w.hearts[o - 1]
             if h.active == 0 || length(w.x[i] - h.x, w.y[i] - h.y) > leash[o - 1] {
                 w.owner[i] = 0
+                w.cut[i] = 0.0
                 w.soak[i] = 0.0
             }
         } else if w.soak[i] < 0.0 {
@@ -574,6 +588,7 @@ pub fn World.soak_up(mut w: World, dt: f32) {
             w.soak[i] += dt
             if w.soak[i] >= SOAK_SECONDS {
                 w.owner[i] = w.touch[i]
+                w.cut[i] = 0.0
                 w.soak[i] = 0.0
             }
         }

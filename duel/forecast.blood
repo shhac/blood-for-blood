@@ -59,9 +59,17 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
     let slices: [f32; 50] = [0.0; 50]
     // The punch it would take to knock all of that loose.
     let holds: [f32; 50] = [0.0; 50]
+    // The punch it takes to crack any scabs in the way.
+    let crusts: [f32; 50] = [0.0; 50]
     let side: u8 = (p + 1).to_u8()
     for i: u64 in 0..DROPS {
         let o: u8 = w.owner[i]
+        if o == 0 && w.cut[i] >= DRIES {
+            let along: f32 = (w.x[i] - me.x) * ux + (w.y[i] - me.y) * uy
+            let across: f32 = ((w.x[i] - me.x) * uy - (w.y[i] - me.y) * ux).abs()
+            if along >= 0.0 && along < range && across < 3.0 + along * (0.07 - 0.035 * power) { crusts[(along / 6.0).to_u64()] += SCAB_GRIP }
+            continue
+        }
         if o == 0 || o == side || o == GONE || w.flight[i] > 0.0 { continue }
         let foe: Heart = w.hearts[o.to_u64() - 1]
         let (ax, ay) = w.unbend(w.x[i] - me.x, w.y[i] - me.y, speed)
@@ -98,6 +106,13 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
             struck = true
             depth = heart_at
             break
+        }
+        if crusts[s] > 0.0 {
+            spent += crusts[s]
+            if first - at * PUNCH_FADE - spent / cost < 1.0 {
+                depth = at
+                break
+            }
         }
         if slices[s] <= 0.0 { continue }
         let punch: f32 = first - at * PUNCH_FADE - spent / cost

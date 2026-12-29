@@ -115,7 +115,7 @@ pub struct World {
     owner: [u8; 2000]
     /// Distance to the vessel's wall, sampled every two units.
     wall: [f32; 66521]
-    /// Seconds a held drop has been cut off from its heart's pool.
+    /// Seconds a held drop has been cut off from its heart's pool, or a loose one has been drying in the Wound.
     cut: [f32; 2000]
     spots: [u8; 3621]
     trails: [f32; 14484]
@@ -153,6 +153,13 @@ pub struct World {
     /// How far round the Centrifuge's drum has turned, and which way each piece of its wall lies.
     turned: f32
     drum_way: [f32; 6]
+    /// Which way the Syringe's needle points along the world, how far its plunger is in, and how hard it's
+    /// moving: up to 1 pushing, down to -1 drawing back.
+    needle: f32
+    press: f32
+    stroke: f32
+    /// Drops of scab cracked open so far, in the Wound.
+    cracks: u32
     /// The arm of the Star that flushes next, how close that is, the one flushing now and how hard.
     arm: u32
     warn: f32
@@ -254,7 +261,7 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
         cell_cols: (wide / NEAR).to_u64() + 1, cell_rows: (high / NEAR).to_u64() + 1,
         trail_cols: (wide / TRAIL_PITCH).to_u64() + 1, trail_rows: (high / TRAIL_PITCH + 0.99).to_u64() + 1,
         view_x: 0.0, view_y: 0.0, view_w: 0.0, view_h: 0.0, vessel, tall, age: 0.0, swing: 0.0, beat: 0.0, beats: 0, squeeze: 0.0,
-        turned: 0.0, drum_way: [0.0; 6], arm: 1, warn: 0.0, flushing: 0, surge: 0.0, holes: [no_hole(); 2], hole_count: 0,
+        turned: 0.0, drum_way: [0.0; 6], needle: if tall == 1 { -1.0 } else { 1.0 }, press: PLUNGER_OUT, stroke: 0.0, cracks: 0, arm: 1, warn: 0.0, flushing: 0, surge: 0.0, holes: [no_hole(); 2], hole_count: 0,
         jars: [no_jar(); 2], jar_count: 0, broken: 0,
         gifts: [0; 28], crust: [0; 4], parry: [0.0; 4], crust_wait: [0.0; 4], spares: [0; 4], parries: 0, parried: 0, revivals: 0, revived: 0,
         gone: 0, pending: 0, choice: 0, poured: 0.0, idle: 0.0, lure: 0.0, lean: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0,
@@ -268,7 +275,7 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
     w.build()
     let rivals: u32 = 0
     for p: u64 in 1..SIDES { if lives_in(vessel, p) { rivals += 1 } }
-    let loose: u32 = if vessel == HEART || vessel == CENTRIFUGE { 360 } else if vessel == STAR { 340 } else { 200 }
+    let loose: u32 = if vessel == HEART || vessel == CENTRIFUGE { 360 } else if vessel == STAR { 340 } else if vessel == WOUND { 580 } else { 200 }
     let mine: u32 = std.num.min(std.num.max(carried, CARRY_MIN), CARRY_MAX)
     let each: u32 = if rivals > 0 { (w.filled - loose - mine) / rivals } else { 0 }
     let from: u64 = w.place_heart(0, 0, mine, 0)
@@ -281,7 +288,10 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
     if vessel == DISH {
         w.filled = mine
         w.set_out()
-    } else if vessel == BASIN { w.scatter_evenly(from) } else { w.scatter(from) }
+    } else if vessel == BASIN { w.scatter_evenly(from) } else {
+        if vessel == WOUND { from = w.old_scabs(from) }
+        w.scatter(from)
+    }
     // Whatever this vessel has no room for waits outside.
     for i: u64 in w.filled.to_u64()..DROPS {
         w.owner[i] = GONE
@@ -294,10 +304,10 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
 }
 
 pub fn vessel_size(vessel: u32, tall: u32) -> (f32, f32) {
-    if vessel == CENTRIFUGE || vessel == STAR { (450.0, 450.0) } else if vessel != HEART { (WIDTH, HEIGHT) } else if tall == 1 { (400.0, 560.0) } else { (560.0, 400.0) }
+    if vessel == CENTRIFUGE || vessel == STAR || vessel == WOUND { (450.0, 450.0) } else if vessel != HEART { (WIDTH, HEIGHT) } else if tall == 1 { (400.0, 560.0) } else { (560.0, 400.0) }
 }
 
-priv fn vessel_drops(vessel: u32) -> u32 { if vessel == HEART || vessel == CENTRIFUGE { 1800 } else if vessel == STAR { 1550 } else { 1200 } }
+priv fn vessel_drops(vessel: u32) -> u32 { if vessel == HEART || vessel == CENTRIFUGE { 1800 } else if vessel == STAR { 1550 } else if vessel == WOUND { 1700 } else { 1200 } }
 
 /// The big vessels are a long way round, so they get longer.
 pub fn round_seconds(vessel: u32) -> f32 { if roams(vessel) { 120.0 } else { ROUND_SECONDS } }
@@ -324,6 +334,8 @@ pub fn lives_in(vessel: u32, p: u64) -> bool {
         6 => p == 1 || p == 3
         7 => p >= 1
         8 => false
+        9 => p == 2
+        10 => p == 1 || p == 2
         _ => p == 1
     }
 }
@@ -344,6 +356,17 @@ priv fn World.start_place(w: World, nth: u64) -> (f32, f32) {
     if w.vessel == CENTRIFUGE {
         let turn: f32 = nth.to_f32() * 2.0943951 - 1.5707963
         return (turn.cos() * 140.0, turn.sin() * 140.0)
+    }
+    if w.vessel == SYRINGE {
+        // You start by the plunger, and your rival by the needle.
+        let along: f32 = if nth == 0 { -82.0 } else { 38.0 }
+        return if tall { (0.0, along) } else { (along, 0.0) }
+    }
+    if w.vessel == WOUND {
+        let side: f32 = if nth == 1 { -1.0 } else { 1.0 }
+        let far: f32 = if nth == 0 { -134.0 } else { 76.0 }
+        let off: f32 = if nth == 0 { 0.0 } else { side * 62.0 }
+        return if tall { (off, far) } else { (far, off) }
     }
     if w.vessel == DISH { return if tall { (0.0, 56.0) } else { (0.0, 41.0) } }
     if w.vessel == CRADLE {
@@ -380,14 +403,15 @@ priv fn World.scatter(mut w: World, first: u64) {
             w.y[i] = y
             if w.wall_at(x, y) > -4.0 { continue }
             if w.vessel == DRAIN && length(x - WIDTH * 0.5, y - HEIGHT * 0.5) < 62.0 { continue }
-            let free: bool = true
-            for p: u64 in 0..SIDES {
-                let h: Heart = w.hearts[p]
-                if h.active == 1 && length(x - h.x, y - h.y) < (h.held.to_f32() * DROP_AREA / 3.14159).sqrt() + 4.0 { free = false }
-            }
-            if free { break }
+            if !w.in_pool(x, y) { break }
         }
     }
+}
+
+/// True when a place is in someone's pool, or right up against it.
+pub fn World.in_pool(w: World, x: f32, y: f32) -> bool {
+    for p: u64 in 0..SIDES { if w.hearts[p].active == 1 && length(x - w.hearts[p].x, y - w.hearts[p].y) < w.reach(p) + 4.0 { return true } }
+    false
 }
 
 /// Puts a heart down with its drops packed around it in a sunflower spiral, and returns the next

@@ -31,6 +31,8 @@ pub fn World.work(mut w: World, dt: f32) {
         5 => { w.flush_arms(dt) }
         6 => { w.swing = (w.age * 6.28318 / ROCK_SECONDS).sin() }
         7 => { w.beat_valves(dt) }
+        9 => { w.pump(dt) }
+        10 => { w.tear(dt) }
         _ => {}
     }
 }
@@ -129,6 +131,7 @@ pub fn World.current(w: World, x: f32, y: f32) -> (f32, f32) {
             }
         }
         6 => (w.swing * 130.0, 0.0)
+        9 => w.suction(x, y)
         7 => {
             // Each beat drags everything in a chamber towards the valve that lets it out.
             let (u, v) = w.on_screen(x, y)
@@ -183,8 +186,9 @@ priv fn World.emptying(w: World, x: f32, y: f32) -> (f32, f32) {
     (ux * 190.0, uy * 190.0)
 }
 
-/// Takes away blood that has gone down the hole of the Drain.
+/// Takes away blood that has gone down the hole of the Drain, or out of the needle of the Syringe.
 pub fn World.swallow(mut w: World) {
+    if w.vessel == SYRINGE { w.jab() }
     if w.vessel != DRAIN { return }
     for i: u64 in 0..DROPS {
         if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }

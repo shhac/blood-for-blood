@@ -10,9 +10,9 @@ layout(location=0) in vec2 corner;
 layout(location=1) in float px; layout(location=2) in float py;
 layout(location=3) in float vx; layout(location=4) in float vy;
 layout(location=5) in float flight; layout(location=6) in float owner;
-layout(location=7) in float cut; // Seconds since it was cut off from its pool.
+layout(location=7) in float cut; // Seconds since it was cut off from its pool, or how long it has been drying.
 uniform float back, mist; uniform vec4 seen; // The part of the world being drawn: its corner, then its size.
-out vec2 uv; flat out vec4 kind; flat out vec3 other;
+out vec2 uv; flat out vec4 kind; flat out vec4 other;
 void main() {
   if (owner > 4.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
   vec2 v = vec2(vx, vy);
@@ -32,7 +32,9 @@ void main() {
     stretch = max(stretch, 1.05 + 0.75 * other1 * other1);
     size *= 0.86 + 0.26 * other2;
   }
+  bool scab = owner == 0.0 && cut >= 3.5; // The same as DRIES in ../duel/wound.blood.
   if (mist > 1.5) {
+    if (scab) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
     // Two more passes fling small spots out around it, mostly off the ends of the smear.
     if (owner != 0.0 || flying || (mist > 2.5 && other2 < 0.5)) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
     float pick = fract(shade * (mist > 2.5 ? 291.3 : 173.9)), far = fract(pick * 37.7), side = mist > 2.5 ? -1.0 : 1.0;
@@ -51,9 +53,9 @@ void main() {
   vec2 off = along * corner.x * size * stretch + vec2(-along.y, along.x) * corner.y * size / sqrt(stretch);
   vec2 p = vec2(px, py) - v * back - lag + off;
   uv = corner;
-  // Yours, black bile, loose and all of them together; then yellow bile, phlegm and the shade.
+  // Yours, black bile, loose and all of them together; then yellow bile, phlegm, the shade and how dry it is.
   kind = vec4(owner == 1.0, owner == 2.0, owner == 0.0, 1.0);
-  other = vec3(owner == 3.0, owner == 4.0, shade);
+  other = vec4(owner == 3.0, owner == 4.0, shade, scab ? 1.0 : owner == 0.0 ? 0.42 * smoothstep(0.6, 3.5, cut) : 0.0);
   // Blood that's been cut off pales until it's nobody's.
   if (cut > 0.3 && owner > 0.0) {
     float pale = mix(0.42, 0.62, smoothstep(0.3, 1.8, cut));
@@ -64,14 +66,14 @@ void main() {
 }`;
 const SPLAT_FS = `#version 300 es
 precision highp float;
-in vec2 uv; flat in vec4 kind; flat in vec3 other;
+in vec2 uv; flat in vec4 kind; flat in vec4 other;
 layout(location=0) out vec4 color; layout(location=1) out vec4 rest;
 uniform float gain;
 void main() {
   float k = max(1.0 - dot(uv, uv), 0.0);
   k = k * k * k * gain;
   color = kind * k;
-  rest = vec4(other * k, k);
+  rest = other * k;
 }`;
 
 const FULL_VS = `#version 300 es
@@ -162,8 +164,9 @@ uniform vec4 gates[4]; uniform float gap[4]; // two hinges, and how far open
 uniform vec2 down; uniform float squeeze, spin;
 uniform vec2 drum[3]; // The Centrifuge's: which way each piece of its wall lies.
 uniform vec3 holes[2]; uniform int holeCount; // x, y, size
+uniform vec2 plunger; // The Syringe's: how far in its plunger is, and which way the needle points.
 uniform float glory; // How far the gold has spread through the table, once the Heart is yours.
-uniform vec3 warned, flushed; // Arms of the Star: which way they lie, then how far along the warning or the flush is.
+uniform vec3 warned, flushed; // Arms of the Star, or tears in the Wound: which way they lie, then how far along the warning or the flush is.
 out vec4 color;
 const float EDGE = 0.62;
 const vec3 GOLD = vec3(0.83, 0.60, 0.25);
@@ -171,7 +174,7 @@ const vec3 GOLD = vec3(0.83, 0.60, 0.25);
 // Past the edge of the world the last row carries on, which is what fills a pipe.
 vec2 at(vec2 w) { return (clamp(w, vec2(0.0), world) - seen.xy) / seen.zw; }
 vec4 F(vec2 w) { return texture(field, at(w)) / gain; }
-vec3 R(vec2 w, float t) { return floating ? vec3(0.0, 0.0, 0.5 * t) : texture(rest, at(w)).rgb / gain; }
+vec4 R(vec2 w, float t) { return floating ? vec4(0.0, 0.0, 0.5 * t, 0.0) : texture(rest, at(w)) / gain; }
 float total(vec2 w) { return F(w).a; }
 float bulge(float t) { float u = clamp((t - EDGE) / 2.5, 0.0, 1.0); return sqrt(u * (2.0 - u)); }
 float blend(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
@@ -179,8 +182,10 @@ float line(vec2 p, vec2 a, vec2 b) {
   vec2 q = p - a, d = b - a;
   return length(q - d * clamp(dot(q, d) / (dot(d, d) + 0.0001), 0.0, 1.0));
 }
-// The same sum as World.wall_at in ../duel/vessel.blood.
-float wall(vec2 w) {
+// How far along the Syringe's barrel a place is.
+float along(vec2 w) { return plunger.y > 0.0 ? w.x : world.x - w.x; }
+// The same sum as World.wall_at in ../duel/vessel.blood, without the Syringe's plunger.
+float vesselWall(vec2 w) {
   vec2 g = (w + ${WALL.pad}.0) / ${WALL.pitch}.0, c = clamp(g, vec2(0.0), grid - 1.0);
   float d = texture(shape, (c + 0.5) / grid).r;
   d += length(g - c) * ${WALL.pitch}.0 * smoothstep(0.0, 12.0, d) + squeeze;
@@ -200,6 +205,11 @@ float wall(vec2 w) {
     d = max(d, 5.0 - off);
   }
   return d;
+}
+float face = 0.0; // Where the plunger's face is, or far away to leave it out.
+float wall(vec2 w) {
+  float d = vesselWall(w);
+  return vessel == 9 ? -blend(-d, along(w) - face, 14.0) : d;
 }
 vec2 wallSlope(vec2 w) {
   return 0.5 * vec2(wall(w + vec2(1.0, 0.0)) - wall(w - vec2(1.0, 0.0)), wall(w + vec2(0.0, 1.0)) - wall(w - vec2(0.0, 1.0)));
@@ -262,6 +272,17 @@ vec2 chevrons(vec2 w) {
   float lit = warn > 0.0 ? smoothstep(0.0, 14.0, along - mix(150.0, 76.0, warn)) * (0.75 + 0.25 * sin(time * mix(6.0, 22.0, warn))) : 0.0;
   return vec2(mark, max(lit, min(run * 2.0, 1.0)));
 }
+// Where the Wound is about to tear, and where it's tearing. Returns how hot the line is, then how open.
+vec2 tearing(vec2 w) {
+  vec2 q = w - world * 0.5;
+  float wander = (cloud(w * 0.09) - 0.5) * 11.0 + (cloud(w * 0.33) - 0.5) * 5.0;
+  float off = abs(warned.x * q.y - warned.y * q.x + wander), gone = abs(flushed.x * q.y - flushed.y * q.x + wander);
+  float beat = 0.72 + 0.28 * sin(time * mix(6.0, 24.0, warned.z));
+  float hot = warned.z > 0.0 ? (1.3 * exp(-off * mix(0.6, 0.25, warned.z)) + 0.55 * exp(-off * 0.055)) * smoothstep(0.0, 0.2, warned.z) * beat : 0.0;
+  float wide = 9.0 * sin(3.1416 * min(flushed.z, 1.0)) * (0.5 + cloud(w * 0.12 + 40.0));
+  hot += flushed.z > 0.0 ? 1.2 * flushed.z * exp(-max(gone - wide, 0.0) * 0.14) : 0.0;
+  return vec2(hot, flushed.z > 0.0 ? 1.0 - smoothstep(wide - 1.5, wide, gone) : 0.0);
+}
 // Patterns pressed into the china, which hint at what each vessel does.
 vec2 grooves(vec2 w) {
   vec2 q = w - world * 0.5;
@@ -281,6 +302,7 @@ vec2 grooves(vec2 w) {
   if (vessel == 6) return groove(q, vec2(0.0, 1.0), 26.0) + groove(q, vec2(0.0, 1.0), -26.0) + groove(q, vec2(1.0, 0.0), 0.0);
   if (vessel == 7) return vec2(0.0);
   if (vessel == 8) return ring(q, 46.0) + ring(q, 49.5);
+  if (vessel > 8) return vec2(0.0);
   return ring(q, 30.0) + ring(q, 33.5);
 }
 
@@ -303,6 +325,24 @@ vec3 porcelain(vec2 w, float d) {
     vec2 q = w - world * 0.5;
     base = mix(base, base * vec3(1.06, 0.86, 0.60), sign_.y * 0.75 * smoothstep(70.0, 110.0, dot(q, armWay(q))));
     base += vec3(0.16, 0.07, 0.0) * sign_.y * smoothstep(70.0, 110.0, dot(q, armWay(q)));
+  }
+  if (vessel == 9) {
+    // Cool glass, printed with a scale down one side of the barrel.
+    base = mix(base, base * vec3(0.86, 0.97, 1.0), 0.5 + 0.5 * curve);
+    float s = along(w) - 38.0, n = floor(s / 11.0 + 0.5), side = (w.y - 90.0) * plunger.y;
+    float big = mod(n, 5.0) == 0.0 ? 1.0 : 0.0, in_ = step(-0.5, n) * step(n, 17.5);
+    float tick = (1.0 - smoothstep(0.45 - px, 0.45 + px + 0.15, abs(s - n * 11.0))) * smoothstep(64.0 - 11.0 * big - px, 64.0 - 11.0 * big + px, side) * (1.0 - smoothstep(72.0 - px, 72.0 + px, side));
+    base = mix(base, vec3(0.13, 0.22, 0.27), tick * in_ * 0.62);
+  }
+  if (vessel == 10) {
+    // Raw flesh, redder and rougher towards the edge.
+    float grain = cloud(w * vec2(0.05, 0.16) + cloud(w * 0.04) * 4.0);
+    base = mix(base, base * vec3(0.97, 0.70, 0.62), 0.55 + 0.45 * curve);
+    base *= 1.0 - 0.13 * smoothstep(0.35, 0.75, grain);
+    base = mix(base, vec3(0.62, 0.17, 0.15), 0.45 * curve * curve);
+    vec2 t = tearing(w);
+    base = mix(base, vec3(0.98, 0.34, 0.16), min(t.x, 1.0) * 0.85);
+    base = mix(base, vec3(0.20, 0.0, 0.015), t.y);
   }
   vec4 glaze = texture(ware, w / world);
   float k = glaze.a * 6.0;
@@ -345,7 +385,7 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   vec2 swell = vec2(bulge(total(w + vec2(8.0, 0.0))) - bulge(total(w - vec2(8.0, 0.0))), bulge(total(w + vec2(0.0, 8.0))) - bulge(total(w - vec2(0.0, 8.0))));
   vec2 ruffle = vec2(right - left, down - up);
   float deep = bulge(t);
-  vec3 o = R(w, t);
+  vec4 o = R(w, t);
   vec3 share = pow(f.rgb / max(t, 0.001), vec3(5.0));
   vec2 extra = pow(o.rg / max(t, 0.001), vec2(5.0));
   float all = share.r + share.g + share.b + extra.x + extra.y + 1e-5;
@@ -388,11 +428,43 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   body += room(r) * fresnel;
   body += vec3(0.42, 0.36, 0.46) * smoothstep(0.02, 0.75, dot(r.xy, light)) * (0.06 + 0.26 * share.g);
   body += pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 160.0) * 0.35;
+  // Drying blood goes dull and dark, and a scab is a rough crust with cracks in it.
+  float dry = smoothstep(0.05, 0.72, o.a / max(t, 0.001));
+  if (dry > 0.0) {
+    vec2 g = w * 0.42 + cloud(w * 0.2) * 1.6;
+    float a = cloud(g), rough = cloud(w * 1.1 + 5.0), split = abs(cloud(w * 0.30 + 11.0 + cloud(w * 0.55)) - 0.5);
+    vec2 bump = vec2(cloud(g + vec2(0.35, 0.0)) - a, cloud(g + vec2(0.0, 0.35)) - a);
+    vec3 m = normalize(vec3(-lip * 1.5 - bump * 1.9, 1.0));
+    vec3 crust = mix(vec3(0.21, 0.040, 0.034), vec3(0.40, 0.095, 0.062), a * 0.7 + rough * 0.3);
+    crust = mix(vec3(0.50, 0.19, 0.13), crust, smoothstep(0.0, 0.55, deep));
+    crust *= 0.36 + 0.95 * max(dot(m, l), 0.0);
+    crust *= mix(0.42, 1.0, smoothstep(0.012, 0.055, split));
+    crust += pow(max(dot(m, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 22.0) * 0.07;
+    body = mix(body, crust, dry);
+  }
   return body;
+}
+
+// The plunger: a rubber stopper with two ribs on the end of a rod that runs out past the rim. Returns
+// its colour and how solid it is.
+vec4 stopper(vec2 w, float inside) {
+  float s = along(w) - plunger.x, y = w.y - 90.0;
+  // The rod is ribbed: a cross seen from the side.
+  float rod = (1.0 - smoothstep(9.5 - px, 9.5 + px, abs(y))) * step(s, -20.0);
+  float mid = 1.0 - smoothstep(2.0 - px, 2.0 + px, abs(y)), web = 1.0 - smoothstep(1.1, 1.5, abs(fract(s / 26.0) - 0.5) * 26.0);
+  vec3 stick = vec3(0.80, 0.83, 0.83) * (0.62 + 0.30 * mid + 0.22 * web - 0.02 * y * light.y);
+  stick *= 1.0 - 0.45 * smoothstep(-34.0, -22.0, s);
+  // Its head waits outside the barrel before the first push.
+  float cap = smoothstep(-26.0 - px, -26.0 + px, s) * max(step(inside, 0.0), (1.0 - smoothstep(-px, px, s)) * (1.0 - smoothstep(77.0 - px, 77.0 + px, abs(y))));
+  float rib = abs(fract((s + 25.0) / 9.0) - 0.5) * 2.0, near = (y - light.y * 46.0) * 0.07;
+  vec3 rubber = vec3(0.105, 0.085, 0.095) * (0.75 + 0.5 * rib) + vec3(0.30, 0.32, 0.36) * exp(-near * near) * (0.18 + 0.5 * rib * rib);
+  rubber *= 1.0 - 0.45 * smoothstep(-6.0, 0.0, inside) * smoothstep(60.0, 77.0, abs(y));
+  return vec4(mix(stick, rubber, cap), max(rod, cap));
 }
 
 void main() {
   vec2 w = origin + toWorld * gl_FragCoord.xy;
+  face = plunger.x;
   float d = wall(w);
   vec3 c;
   if (floating) {
@@ -406,7 +478,11 @@ void main() {
     color = vec4(mix(vec3(0.16, 0.05, 0.06) * shade, c, cover), mix(shade, 1.0, cover));
     return;
   }
-  if (d > 0.0) {
+  float barrel = 1.0;
+  vec4 plug = vec4(0.0);
+  if (vessel == 9 && d > 0.0) { barrel = vesselWall(w); plug = stopper(w, barrel); }
+  if (d > 0.0 && barrel > 0.0) {
+    if (vessel == 9) { face = -1e4; d = barrel; }
     // A thick glazed rim with a gilded line, then the dark stone table under it.
     float rim = 7.0;
     vec2 slope = wallSlope(w);
@@ -421,10 +497,13 @@ void main() {
     // The Centrifuge is celadon and the Star is cobalt.
     if (vessel == 4) glaze = vec3(0.17, 0.36, 0.29) * lit * 1.15;
     if (vessel == 5) glaze = vec3(0.055, 0.12, 0.36) * lit * 1.2;
+    // The Syringe is thick glass, and the Wound is skin.
+    if (vessel == 9) glaze = mix(vec3(0.42, 0.58, 0.62), vec3(0.80, 0.90, 0.92), pow(abs(t), 3.0)) * lit * 1.1;
+    if (vessel == 10) glaze = mix(vec3(0.66, 0.29, 0.23), vec3(0.45, 0.10, 0.09), smoothstep(5.0, 0.0, d)) * lit * 1.15 * (0.88 + 0.24 * cloud(w * 0.5));
     // The glaze picks up the colour of blood lying against it.
     vec4 near = F(w - slope * (d + 5.0));
     float sum = near.a;
-    vec3 nearer = R(w - slope * (d + 5.0), sum);
+    vec3 nearer = R(w - slope * (d + 5.0), sum).rgb;
     vec3 tint = (near.r * vec3(0.72, 0.05, 0.06) + near.g * vec3(0.10, 0.07, 0.16) + near.b * vec3(0.78, 0.42, 0.40) + nearer.r * vec3(0.80, 0.50, 0.08) + nearer.g * vec3(0.16, 0.42, 0.54)) / max(sum, 0.001);
     glaze = mix(glaze, tint * lit * 1.3, smoothstep(0.6, 2.2, sum) * 0.42 * (1.0 - smoothstep(0.0, 4.5, d)));
     float gilt = smoothstep(4.55 - px, 4.55 + px, d) * (1.0 - smoothstep(5.75 - px, 5.75 + px, d));
@@ -445,24 +524,41 @@ void main() {
     table += GOLD * (exp(-vein * 85.0) * (0.55 + 0.9 * beat) + exp(-vein * 16.0) * (0.05 + 0.16 * beat)) * spread;
     table *= 1.0 - 0.80 * exp(-max(wall(w + light * 7.0) - rim, 0.0) * 0.11);
     c = mix(glaze, table, smoothstep(rim - px, rim + px, d));
+    if (vessel == 9) {
+      // On an upright phone the clock and the hints lie over the ends, so they fade away under them.
+      float upright = abs(down.x);
+      c = mix(c, plug.rgb, plug.a * mix(1.0, smoothstep(-26.0, 4.0, along(w)), upright));
+      // The needle: a steel collar, then the needle itself running off the table.
+      float n = along(w) - 311.0, y = w.y - 90.0, half_ = n < 9.0 ? 7.0 : 2.6;
+      float steel = (1.0 - smoothstep(half_ - px, half_ + px, abs(y))) * smoothstep(-px, px, n);
+      float round_ = y / half_, bright = 0.30 + 0.62 * exp(-pow((round_ - light.y * 0.45) * 2.2, 2.0)) + 0.22 * exp(-pow((round_ + light.y * 0.7) * 4.0, 2.0));
+      c = mix(c, vec3(0.80, 0.85, 0.90) * bright * (abs(n - 4.5) < 0.6 ? 0.6 : 1.0), steel * mix(1.0, 0.25 + 0.75 * smoothstep(34.0, 12.0, n), upright));
+    }
   } else {
-    c = porcelain(w, d);
-    vec3 bare = c;
-    vec4 f = F(w);
-    vec2 lw = ragged(w, f);
-    if (lw != w) f = F(lw);
-    float t = f.a;
-    // Blood sits above the glaze: a soft shadow, with a little red light leaking through it.
-    vec4 over = F(w + light * 2.6);
-    float shade = smoothstep(0.35, 1.5, over.a);
-    vec3 leak = mix(vec3(0.60, 0.50, 0.50), vec3(0.78, 0.46, 0.44), over.r / max(over.a, 0.001));
-    c *= mix(vec3(1.0), leak, shade * 0.75);
-    float cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
-    // Blood thins to nothing where it runs over the edge of a hole.
-    for (int i = 0; i < holeCount; i++) if (holes[i].z > 0.0) cover *= smoothstep(holes[i].z * 0.45, holes[i].z * 0.95, length(w - holes[i].xy));
-    if (cover > 0.0) c = mix(c, liquid(lw, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
-    c = mix(mix(c, bare, veil), vec3(0.93, 0.90, 0.855) * (1.0 - 0.3 * smoothstep(-22.0, 0.0, d)), veil * 0.42);
-    c *= 1.0 - 0.32 * smoothstep(-5.0, 0.0, d);
+    c = porcelain(w, min(d, barrel));
+    if (barrel < 0.0) {
+      // Behind the plunger there's only the empty barrel.
+      c *= vec3(0.66, 0.72, 0.75) * (1.0 - 0.45 * smoothstep(-8.0, 0.0, barrel));
+      c *= 1.0 - 0.35 * exp(-max(abs(w.y - 90.0 + light.y * 4.0) - 9.5, 0.0) * 0.22);
+      c = mix(c, plug.rgb, plug.a);
+    } else {
+      vec3 bare = c;
+      vec4 f = F(w);
+      vec2 lw = ragged(w, f);
+      if (lw != w) f = F(lw);
+      float t = f.a;
+      // Blood sits above the glaze: a soft shadow, with a little red light leaking through it.
+      vec4 over = F(w + light * 2.6);
+      float shade = smoothstep(0.35, 1.5, over.a);
+      vec3 leak = mix(vec3(0.60, 0.50, 0.50), vec3(0.78, 0.46, 0.44), over.r / max(over.a, 0.001));
+      c *= mix(vec3(1.0), leak, shade * 0.75);
+      float cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
+      // Blood thins to nothing where it runs over the edge of a hole.
+      for (int i = 0; i < holeCount; i++) if (holes[i].z > 0.0) cover *= smoothstep(holes[i].z * 0.45, holes[i].z * 0.95, length(w - holes[i].xy));
+      if (cover > 0.0) c = mix(c, liquid(lw, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
+      c = mix(mix(c, bare, veil), vec3(0.93, 0.90, 0.855) * (1.0 - 0.3 * smoothstep(-22.0, 0.0, d)), veil * 0.42);
+      c *= 1.0 - 0.32 * smoothstep(-5.0, 0.0, d);
+    }
   }
   c = mix(c, vec3(1.0, 0.95, 0.92), flash * (d < 0.0 ? 0.35 : 0.06));
   c += (hash(gl_FragCoord.xy) - 0.5) / 160.0;
@@ -707,6 +803,7 @@ export function makeRenderer(canvas) {
     gl.uniform2fv(look.u['drum[0]'], works.drum);
     gl.uniform1i(look.u.holeCount, works.holes.length / 3);
     if (works.holes.length) gl.uniform3fv(look.u['holes[0]'], works.holes);
+    gl.uniform2fv(look.u.plunger, works.plunger);
     gl.uniform1f(look.u.glory, works.glory);
     gl.uniform3fv(look.u.warned, works.warned);
     gl.uniform3fv(look.u.flushed, works.flushed);

@@ -296,7 +296,8 @@ priv fn World.everyone(mut w: World, skill: f32) {
 }
 
 test "blood stays inside every vessel, whichever way up it is" {
-    for vessel: u32 in 0..8 {
+    for vessel: u32 in 0..11 {
+        if vessel == DISH { continue }
         for tall: u32 in 0..2 {
             let w = World.start(21 + vessel.to_u64(), vessel, 450, tall)
             assert w.leaks() == 0
@@ -309,7 +310,7 @@ test "blood stays inside every vessel, whichever way up it is" {
                 assert kept + w.gone.to_u64() == w.filled.to_u64()
                 for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { assert w.wall_at(w.hearts[p].x, w.hearts[p].y) < -3.0 } }
             }
-            assert w.gone == 0 || vessel == DRAIN
+            assert w.gone == 0 || vessel == DRAIN || vessel == SYRINGE
         }
     }
 }
@@ -349,7 +350,8 @@ test "a rival finds its way through the neck of the Hourglass" {
 }
 
 test "the vessel tips, you leave by the spout you swim to, and your blood follows" {
-    for vessel: u32 in 0..7 {
+    for vessel: u32 in 0..11 {
+        if vessel == HEART || vessel == DISH { continue }
         for tall: u32 in 0..2 {
             let w = World.start(8, vessel, 400, tall)
             w.tip(2)
@@ -368,7 +370,8 @@ test "the vessel tips, you leave by the spout you swim to, and your blood follow
 }
 
 test "nobody gets stuck while the vessel tips, even swimming the wrong way" {
-    for vessel: u32 in 0..7 {
+    for vessel: u32 in 0..11 {
+        if vessel == HEART || vessel == DISH { continue }
         for way: u64 in 0..5 {
             let w = World.start(12, vessel, 500, (way % 2).to_u32())
             w.tip(1 + (way % 2).to_u32())
@@ -384,7 +387,7 @@ test "nobody gets stuck while the vessel tips, even swimming the wrong way" {
 }
 
 test "you can take your time over a way out, and change your mind on the way" {
-    for vessel: u32 in 0..9 {
+    for vessel: u32 in 0..11 {
         if vessel == HEART { continue }
         for tall: u32 in 0..2 {
             let w = World.start(8, vessel, 620, tall)
@@ -415,7 +418,8 @@ test "you can take your time over a way out, and change your mind on the way" {
 }
 
 test "you pour into the next vessel with everything you carried" {
-    for vessel: u32 in 1..8 {
+    for vessel: u32 in 1..11 {
+        if vessel == DISH { continue }
         for tall: u32 in 0..2 {
             let w = World.start(9, vessel, 430, tall)
             w.pour_in()
@@ -601,6 +605,67 @@ test "being swept along isn't a run-up" {
         w.frame()
         assert w.hearts[0].rush < 0.01
     }
+}
+
+test "the plunger pushes in deeper each time, and never squashes anyone" {
+    for tall: u32 in 0..2 {
+        let w = World.start(9, SYRINGE, 500, tall)
+        w.play(520)
+        let once: f32 = w.press
+        assert once > 50.0 && w.stroke >= 0.0
+        w.play(260)
+        assert w.press < once - 20.0
+        w.play(610)
+        assert w.press > once + 10.0
+        for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { assert w.along_barrel(w.hearts[p].x) > w.press + 3.0 } }
+    }
+}
+
+test "blood pushed out of the needle comes back when the plunger draws" {
+    let w = World.start(9, SYRINGE, 300, 0)
+    for i: u64 in 1160..1200 {
+        w.x[i] = 292.0
+        w.y[i] = 88.0 + (i % 5).to_f32()
+    }
+    w.play(480)
+    let out: u32 = w.gone
+    assert out > 10
+    w.play(380)
+    assert w.gone < out / 2
+}
+
+test "loose blood left lying in the Wound sets, and a shot or a run-up cracks it" {
+    let w = World.start(9, WOUND, 400, 0)
+    for p: u64 in 1..SIDES { w.hearts[p].active = 0 }
+    for i: u64 in 0..DROPS { if w.owner[i] != 1 { w.lose(i) } }
+    let first: u64 = 1500
+    for k: u64 in 0..100 {
+        w.owner[first + k] = 0
+        w.x[first + k] = 200.0 + (k % 5).to_f32() * 3.5
+        w.y[first + k] = 190.0 + (k / 5).to_f32() * 3.5
+    }
+    w.hearts[3].active = 1
+    w.hearts[3].x = 380.0
+    w.hearts[3].y = 225.0
+    for k: u64 in 0..100 {
+        w.owner[first + 150 + k] = 4
+        w.x[first + 150 + k] = 380.0
+        w.y[first + 150 + k] = 200.0 + k.to_f32() * 0.5
+    }
+    w.play(420)
+    let set: u64 = 0
+    for k: u64 in 0..100 { if w.scab(first + k) { set += 1 } }
+    assert set > 60 && w.cracks == 0
+    assert w.scabs_between(w.hearts[0].x, w.hearts[0].y, 380.0, 225.0) > 6
+    let shot: World = w.clone()
+    shot.inputs[0] = Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y: 0.0, fire: 1 }
+    shot.play(55)
+    shot.inputs[0].fire = 0
+    shot.play(60)
+    assert shot.cracks > 10
+    w.inputs[0].move_x = 1.0
+    w.play(120)
+    assert w.cracks > 8 && w.hearts[0].x > 200.0
 }
 
 test "a second heart saves you once" {

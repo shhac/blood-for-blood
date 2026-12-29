@@ -13,6 +13,8 @@ pub const CRADLE: u32 = 6
 pub const HEART: u32 = 7
 /// Between duels: a quiet dish with two jars in it.
 pub const DISH: u32 = 8
+pub const SYRINGE: u32 = 9
+pub const WOUND: u32 = 10
 
 /// The grid reaches this far past the edge of the world, so rims and pipes have somewhere to go.
 pub const FIELD_PAD: f32 = 20.0
@@ -98,7 +100,7 @@ pub fn World.on_screen(w: World, x: f32, y: f32) -> (f32, f32) {
 /// Half the height of the world as it's seen on screen.
 pub fn World.half_height(w: World) -> f32 { if w.tall == 1 { w.wide * 0.5 } else { w.high * 0.5 } }
 
-priv fn round_box(x: f32, y: f32, half_x: f32, half_y: f32, corner: f32) -> f32 {
+pub fn round_box(x: f32, y: f32, half_x: f32, half_y: f32, corner: f32) -> f32 {
     let qx: f32 = x.abs() - half_x + corner
     let qy: f32 = y.abs() - half_y + corner
     let out: f32 = length(std.f32.max(qx, 0.0), std.f32.max(qy, 0.0))
@@ -128,7 +130,7 @@ pub fn blend(a: f32, b: f32, round: f32) -> f32 {
 }
 
 /// Two circles of different sizes and the straight sides that join them.
-priv fn teardrop(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32, ra: f32, rb: f32) -> f32 {
+pub fn teardrop(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32, ra: f32, rb: f32) -> f32 {
     let px: f32 = x - ax
     let py: f32 = y - ay
     let dx: f32 = bx - ax
@@ -285,6 +287,8 @@ priv fn World.shape(w: World, x: f32, y: f32) -> f32 {
         6 => round_box(cx, cy, 160.0, 74.0, 74.0)
         7 => w.heart_shape(x, y)
         8 => round_box(cx, cy, 122.0, 84.0, 72.0)
+        9 => w.barrel(x, y)
+        10 => w.gash(x, y)
         _ => round_box(cx, cy, 160.0, 90.0, CORNER)
     }
 }
@@ -299,10 +303,10 @@ priv fn peg(k: u64) -> (f32, f32) {
 }
 
 /// True when walls can come between two places, so rivals have to find a way round.
-pub fn World.winding(w: World) -> bool { w.vessel == HOURGLASS || w.vessel == SIEVE || roams(w.vessel) }
+pub fn World.winding(w: World) -> bool { w.vessel == HOURGLASS || w.vessel == SIEVE || (roams(w.vessel) && w.vessel != WOUND) }
 
 /// True for vessels too big for the screen, where the view follows you.
-pub fn roams(vessel: u32) -> bool { vessel == CENTRIFUGE || vessel == STAR || vessel == HEART }
+pub fn roams(vessel: u32) -> bool { vessel == CENTRIFUGE || vessel == STAR || vessel == HEART || vessel == WOUND }
 
 /// Samples the vessel into the grid and hangs its valves.
 pub fn World.build(mut w: World) {
@@ -367,6 +371,7 @@ pub fn World.wall_at(w: World, x: f32, y: f32) -> f32 {
         d = std.f32.max(d, LEAF - std.f32.min(one, two))
     }
     if w.vessel == CENTRIFUGE { d = std.f32.max(d, LEAF - w.drum(x, y)) }
+    if w.vessel == SYRINGE { d = 0.0 - blend(0.0 - d, w.along_barrel(x) - w.press, 14.0) }
     for k: u64 in 0..w.jar_count.to_u64() {
         let j: Jar = w.jars[k]
         if j.whole == 1 { d = std.f32.max(d, j.size - length(x - j.x, y - j.y)) }

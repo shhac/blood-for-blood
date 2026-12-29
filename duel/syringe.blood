@@ -1,0 +1,89 @@
+/// The Syringe: a long barrel with a plunger at one end and a needle at the other. The plunger pushes in
+/// and draws back, a little deeper each time, so the room keeps running out. Pushing squirts loose blood
+/// out of the needle, and drawing back sucks it in again.
+namespace duel
+
+/// Where the needle's opening is, measured along the barrel from the plunger's end.
+pub const NEEDLE: f32 = 306.0
+const PUSH_SECONDS: f32 = 8.5
+const REST_SECONDS: f32 = 1.0
+const DRAW_SECONDS: f32 = 4.0
+const STROKE_SECONDS: f32 = 14.5
+/// Where the plunger waits, off the table, while there's no duel on.
+pub const PLUNGER_OUT: f32 = -150.0
+/// How strongly it swallows blood a heart is still holding.
+const NEEDLE_HELD: f32 = 0.02
+
+/// How far along the barrel a place is, from the plunger's end. The plunger comes from the left on a wide
+/// screen and from the top on an upright one.
+pub fn World.along_barrel(w: World, x: f32) -> f32 { if w.needle > 0.0 { x } else { WIDTH - x } }
+
+pub fn World.barrel(w: World, x: f32, y: f32) -> f32 {
+    let s: f32 = w.along_barrel(x)
+    blend(round_box(s - 134.0, y - 90.0, 126.0, 80.0, 30.0), teardrop(s, y - 90.0, 204.0, 0.0, NEEDLE - 2.0, 0.0, 70.0, 8.0), 12.0)
+}
+
+/// Moves the plunger. `stroke` says how hard it's pushing, from 0 to 1, or drawing back, down to -1.
+pub fn World.pump(mut w: World, dt: f32) {
+    if w.phase != PLAYING { return }
+    let n: f32 = (w.age / STROKE_SECONDS).floor()
+    let t: f32 = w.age - n * STROKE_SECONDS
+    let from: f32 = if n < 0.5 { -14.0 } else { 6.0 + 17.0 * std.f32.min(n - 1.0, 4.0) }
+    let deep: f32 = 62.0 + 17.0 * std.f32.min(n, 4.0)
+    let back: f32 = 6.0 + 17.0 * std.f32.min(n, 4.0)
+    let before: f32 = w.stroke
+    if t < PUSH_SECONDS {
+        let u: f32 = t / PUSH_SECONDS
+        // It comes in from off the table to start with.
+        w.press = std.f32.min(from + (deep - from) * u * u * (3.0 - 2.0 * u), w.press + 240.0 * dt)
+        w.stroke = std.f32.max(4.0 * u * (1.0 - u), 0.01)
+    } else if t < PUSH_SECONDS + REST_SECONDS {
+        w.press = deep
+        w.stroke = 0.0
+    } else if t < PUSH_SECONDS + REST_SECONDS + DRAW_SECONDS {
+        let u: f32 = (t - PUSH_SECONDS - REST_SECONDS) / DRAW_SECONDS
+        w.press = deep + (back - deep) * u * u * (3.0 - 2.0 * u)
+        w.stroke = 0.0 - std.f32.max(4.0 * u * (1.0 - u), 0.01)
+        w.squirt()
+    } else {
+        w.press = back
+        w.stroke = 0.0
+    }
+    if (w.stroke > 0.0 && before <= 0.0) || (w.stroke < 0.0 && before >= 0.0) { w.beats += 1 }
+}
+
+/// Sprays blood that went out of the needle back into the barrel.
+priv fn World.squirt(mut w: World) {
+    if w.gone == 0 || w.random(0.0, 1.0) > 0.75 * (0.0 - w.stroke) { return }
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != GONE { continue }
+        let turn: f32 = w.random(-0.42, 0.42)
+        let speed: f32 = w.random(150.0, 330.0)
+        w.owner[i] = 0
+        w.x[i] = if w.needle > 0.0 { NEEDLE - 4.0 } else { WIDTH - NEEDLE + 4.0 }
+        w.y[i] = 90.0 + w.random(-2.0, 2.0)
+        w.spray(i, 0.0 - w.needle * turn.cos() * speed, turn.sin() * speed)
+        w.gone -= 1
+        return
+    }
+}
+
+/// What the plunger does to something floating in the barrel.
+pub fn World.suction(w: World, x: f32, y: f32) -> (f32, f32) {
+    if w.stroke <= 0.0 { return (w.needle * w.stroke * 62.0, 0.0) }
+    let dx: f32 = NEEDLE - w.along_barrel(x)
+    let dy: f32 = 90.0 - y
+    let r: f32 = length(dx, dy) + 0.001
+    // Hardest where the barrel narrows.
+    let near: f32 = std.f32.max(1.0 - r / 105.0, 0.0) * 210.0
+    (w.needle * (42.0 + dx / r * near) * w.stroke, dy / r * near * w.stroke)
+}
+
+/// Takes away blood pushed out through the needle.
+pub fn World.jab(mut w: World) {
+    if w.stroke < 0.05 { return }
+    for i: u64 in 0..DROPS {
+        if w.flight[i] > 0.0 || w.owner[i] == GONE || w.along_barrel(w.x[i]) < NEEDLE - 5.0 { continue }
+        if w.owner[i] == 0 || w.random(0.0, 1.0) < NEEDLE_HELD { w.lose(i) }
+    }
+}

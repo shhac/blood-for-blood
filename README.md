@@ -32,19 +32,22 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 | 2 | Drain | Yellow bile | Loose blood runs away down a hole |
 | 2 | Hourglass | Phlegm | Blood runs from bulb to bulb, and the glass keeps turning |
 | 2 | Sieve | Black bile | Pegs break up shots |
+| 2 | Syringe | Yellow bile | A plunger pushes in and draws back, a little deeper each time. Pushing squirts loose blood out of the needle, and drawing back sucks it in again |
 | 3 | Centrifuge | Black and yellow bile | A ring that carries you round, with a turning drum in the middle. Ride the rim for speed, or cut through the drum's doorways. Shots bend |
 | 3 | Star | Yellow bile and phlegm | Blood gathers in five deep arms. An arm lights up, then flushes everything in it out into the middle |
 | 3 | Cradle | Black bile and phlegm | It rocks, and the blood sloshes |
+| 3 | Wound | Black and yellow bile | Loose blood left lying dries into scabs, which block hearts, blood and shots until something cracks them. Every so often the whole wound tears open along a line |
 | 4 | Heart | All three | Four chambers, each as big as the screen. Every beat opens the valves and sweeps everyone round. The side passages never shut |
 
-- **The Centrifuge, the Star and the Heart are bigger than the screen,** so the view follows you, and those duels last two minutes. A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.
-- **The Centrifuge and the Star drain through two holes in the floor.** One leads to the jars. The other is a spring, which fills you up to 760 and takes you straight to the Heart without a jar.
+- **In the Wound you build your own cover.** Bleed on a spot and leave it, and it sets in a few seconds. A shot, a run-up or a tear turns it back into blood you can drink, and leaning on it wears through.
+- **The Centrifuge, the Star, the Wound and the Heart are bigger than the screen,** so the view follows you, and those duels last two minutes. A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.
+- **The Centrifuge, the Star and the Wound drain through two holes in the floor.** One leads to the jars. The other is a spring, which fills you up to 760 and takes you straight to the Heart without a jar.
 - **You carry your blood** from duel to duel, between 300 and 620 drops of it.
 - **What you don't bring, your rivals get.**
 - **Lose, and you get one more try.** Each win gives you a new one.
 - **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Leech, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. Vessels are numbered from 0, in the order above, and the dish is 8. `&gifts=0010200` hands out power-ups, with one digit for each in the order below.
+To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=0010200` hands out power-ups, with one digit for each in the order below.
 
 ## Power-ups
 
@@ -90,6 +93,8 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `duel/world.blood` | Match state, and who starts where |
 | `duel/vessel.blood` | The shapes of the vessels, their pipes and valves |
 | `duel/currents.blood` | What each vessel does to the blood in it |
+| `duel/syringe.blood` | The Syringe's barrel, plunger and needle |
+| `duel/wound.blood` | Scabs: how blood sets, what cracks it, and the tears |
 | `duel/pour.blood` | Tipping or draining one vessel into the next |
 | `duel/dish.blood` | The room with the jars |
 | `duel/gifts.blood` | The power-ups |

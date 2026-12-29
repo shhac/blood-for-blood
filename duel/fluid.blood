@@ -78,6 +78,7 @@ priv fn World.pull(mut w: World, dt: f32) {
             continue
         }
         let o: u64 = w.owner[i].to_u64()
+        if o == 0 && w.cut[i] >= DRIES { continue }
         let (push_x, push_y) = w.current(w.x[i], w.y[i])
         // Your own blood stays with you while the vessel tips, until you've picked a spout.
         // The Centrifuge would otherwise drag every pool off its heart, which gets swept along anyway.
@@ -125,7 +126,7 @@ priv fn World.relax(mut w: World) {
     let apart: [f32; 64] = [0.0; 64]
     for i: u64 in 0..DROPS {
         w.touch[i] = 0
-        if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }
+        if w.flight[i] > 0.0 || w.owner[i] == GONE || w.scab(i) { continue }
         let xi: f32 = w.x[i]
         let yi: f32 = w.y[i]
         let mine: u8 = w.owner[i]
@@ -173,10 +174,15 @@ priv fn World.relax(mut w: World) {
             // Two drops in the same spot have no direction to part in, so pick one by index.
             let ux: f32 = if d > 0.001 { off_x[k] / d } else if i < j { 1.0 } else { -1.0 }
             let uy: f32 = if d > 0.001 { off_y[k] / d } else { 0.0 }
-            w.x[j] += ux * push
-            w.y[j] += uy * push
-            move_x -= ux * push
-            move_y -= uy * push
+            // A scab won't budge, so all of the push comes back.
+            let set: bool = theirs == 0 && w.cut[j] >= DRIES
+            if !set {
+                w.x[j] += ux * push
+                w.y[j] += uy * push
+            }
+            let back: f32 = if set { push * 2.0 } else { push }
+            move_x -= ux * back
+            move_y -= uy * back
             if mine == 0 && theirs > 0 {
                 w.touch[i] = if w.touch[i] == 0 || w.touch[i] == theirs { theirs } else { 255 }
             }
@@ -192,7 +198,7 @@ pub fn World.flow(mut w: World, dt: f32) {
     for i: u64 in 0..DROPS {
         w.old_x[i] = w.x[i]
         w.old_y[i] = w.y[i]
-        if w.owner[i] == GONE { continue }
+        if w.owner[i] == GONE || w.scab(i) { continue }
         let (x, y) = w.inside(w.x[i] + w.vx[i] * dt, w.y[i] + w.vy[i] * dt, DROP_MARGIN)
         w.x[i] = x
         w.y[i] = y
@@ -200,7 +206,7 @@ pub fn World.flow(mut w: World, dt: f32) {
     w.fill_grid()
     w.relax()
     for i: u64 in 0..DROPS {
-        if w.owner[i] == GONE { continue }
+        if w.owner[i] == GONE || w.scab(i) { continue }
         let (x, y) = w.inside(w.x[i], w.y[i], DROP_MARGIN)
         w.x[i] = x
         w.y[i] = y

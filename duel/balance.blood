@@ -296,6 +296,7 @@ priv fn duel.World.casually(mut w: duel.World, mut person: Person, f: u64) -> du
         let fx: f32 = w.hearts[person.foe].x
         let fy: f32 = w.hearts[person.foe].y
         if duel.roams(w.vessel) && (!w.in_view(fx, fy) || !w.clear(me.x, me.y, fx, fy, 1.0)) { person.hold = 0 }
+        if w.vessel == duel.WOUND && w.scabs_between(me.x, me.y, fx, fy) > 8 { person.hold = 0 }
     }
     let input = duel.no_input()
     let g: f32 = duel.length(person.goal_x - me.x, person.goal_y - me.y)
@@ -311,6 +312,7 @@ priv fn duel.World.casually(mut w: duel.World, mut person: Person, f: u64) -> du
         input.move_x += hx / h * fear
         input.move_y += hy / h * fear
     }
+    if w.vessel == duel.SYRINGE { input.move_x -= w.needle * std.f32.clamp((w.along_barrel(me.x) - 232.0) / 30.0, 0.0, 1.2) * std.f32.clamp(w.stroke * 2.0, 0.0, 1.0) }
     input.aim_x = ox - oy * person.wobble
     input.aim_y = oy + ox * person.wobble
     input.fire = if f % 100 < person.hold { 1 } else { 0 }

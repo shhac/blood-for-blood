@@ -3,12 +3,12 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
-import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, SIDES, STAR, VESSELS, newRun, nextUp, portrait, twoJars } from './run.js';
+import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, SIDES, STAR, SYRINGE, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41 };
 const CARRY_MAX = 620, BRIM = 760;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
@@ -285,7 +285,7 @@ function reset(isDemo, pour) {
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
   steady = each((p) => p === 0 ? run.carried : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = 0;
@@ -529,6 +529,12 @@ function feel() {
       const near = nearArm(match(MATCH.flushing));
       trauma = Math.max(trauma, 0.2 + 0.6 * near);
       if (loud) sound.flush(0.35 + 0.65 * near);
+    } else if (run.vessel === WOUND) {
+      const near = nearTear(match(MATCH.flushing));
+      trauma = Math.max(trauma, 0.25 + 0.55 * near);
+      if (loud) { sound.tear(0.35 + 0.65 * near); if (near > 0.6) buzz(60); }
+    } else if (run.vessel === SYRINGE) {
+      if (loud) sound.plunge(match(MATCH.stroke) > 0);
     } else {
       pulse = 1;
       sinceBeat = 0;
@@ -537,8 +543,11 @@ function feel() {
     }
   }
   const warned = match(MATCH.warn) > 0;
-  if (warned && !seen.warned && loud) { const near = nearArm(match(MATCH.arm)); sound.warn(0.3 + 0.7 * near); if (near > 0.6) buzz(40); }
+  if (warned && !seen.warned && loud) { const near = (run.vessel === WOUND ? nearTear : nearArm)(match(MATCH.arm)); sound.warn(0.3 + 0.7 * near); if (near > 0.6) buzz(40); }
   seen.warned = warned;
+  const cracked = match(MATCH.cracks) - seen.cracks;
+  if (cracked > 0 && loud) sound.crack(Math.min(1, cracked / 8));
+  seen.cracks += cracked;
   if (match(MATCH.parries) > seen.parries) {
     const p = match(MATCH.parried);
     splashes.push({ x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0, thrown: true });
@@ -575,6 +584,11 @@ function nearArm(k) {
   const [wx, wy] = armWay(k), dx = heart(0, HEART.x) - land.wide / 2, dy = heart(0, HEART.y) - land.high / 2;
   const along = dx * wx + dy * wy, across = Math.abs(dx * wy - dy * wx);
   return Math.max(0, Math.min(1, 1.3 - Math.max(0, 60 - along) / 120 - Math.max(0, across - 40) / 120));
+}
+/// How close you are to a line the Wound tears along, from 0 to 1.
+function nearTear(k) {
+  const [wx, wy] = armWay(k), off = Math.abs(wx * (heart(0, HEART.y) - land.high / 2) - wy * (heart(0, HEART.x) - land.wide / 2));
+  return Math.max(0, Math.min(1, 1.25 - off / 90));
 }
 /// Which way arm `k` of the Star lies in the vessel. The first points up the screen.
 function armWay(k) {
@@ -941,10 +955,11 @@ function spotlight() {
 /// The parts of the vessel that move, for the renderer.
 function works() {
   const list = (n, count, get) => Array.from({ length: n }, (_, i) => Array.from({ length: count }, (_, f) => get(world, i, f)));
-  const gates = list(match(MATCH.gates), 5, blood.duel_gate), turned = match(MATCH.turned), drains = list(match(MATCH.holes), 3, blood.duel_hole).flat();
+  const gates = list(match(MATCH.gates), 5, blood.duel_gate), turned = match(MATCH.turned), drains = list(match(MATCH.holes), 3, blood.duel_hole).flat(), needle = match(MATCH.needle);
   return {
     drum: [0, 1, 2].flatMap((k) => [Math.cos(turned + k * 2.0943951), Math.sin(turned + k * 2.0943951)]),
-    holes: run.vessel === DRAIN ? [WIDTH / 2, HEIGHT / 2, 7.4] : drains,
+    holes: run.vessel === DRAIN ? [WIDTH / 2, HEIGHT / 2, 7.4] : run.vessel === SYRINGE && !(view.turned && match(MATCH.phase) === TIPPING) ? [WIDTH / 2 + needle * 144, HEIGHT / 2, 5] : drains,
+    plunger: [match(MATCH.press), needle],
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
     glory, vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),

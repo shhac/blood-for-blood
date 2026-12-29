@@ -1,6 +1,6 @@
 // A run through the vessels: what they're called, who waits in them, and which come next.
 // Numbers match the constants in ../duel/vessel.blood and ../duel/gifts.blood.
-export const BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_VESSEL = 7, DISH = 8;
+export const BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_VESSEL = 7, DISH = 8, SYRINGE = 9, WOUND = 10;
 // `skill` runs from 0 to 100. See tools/balance.ps1 for how a casual player fares in each.
 export const VESSELS = [
   { name: 'Basin', skill: 45, rule: '' },
@@ -12,9 +12,11 @@ export const VESSELS = [
   { name: 'Cradle', skill: 78, rule: 'It rocks. Let the blood come to you' },
   { name: 'Heart', skill: 36, rule: 'Valves open on the beat. Side passages stay open' },
   { name: 'The dish', skill: 0, rule: 'Smash or shoot a jar to keep what’s inside' },
+  { name: 'Syringe', skill: 65, rule: 'The plunger closes in. Mind the needle' },
+  { name: 'Wound', skill: 60, rule: 'Spilled blood sets hard. Shoot through it' },
 ];
 /// The ones where the view follows you. They drain through holes in the floor instead of tipping.
-export const BIG = [CENTRIFUGE, STAR, HEART_VESSEL];
+export const BIG = [CENTRIFUGE, STAR, HEART_VESSEL, WOUND];
 // What the jars hold: what one does, then what having two does. Rivals only ever bring the ones with `theirs`.
 export const GIFTS = [
   { name: 'Ram’s horn', art: 'relic-ram', does: ['Faster run-ups. Smashes steal 15%, not 10%', 'Even faster run-ups. Smashes steal 20%, not 15%'] },
@@ -33,20 +35,20 @@ export const SIDES = [
   { name: 'Yellow bile', art: 'heart-yellow', light: '#ffd98a', ring: '#ffb52e', edge: [236, 142, 0], halo: 'rgb(60 28 0 / .6)', vial: 'linear-gradient(#ffd66b, #c07a08 50%, #7a4600)' },
   { name: 'Phlegm', art: 'heart-phlegm', light: '#b4e8f6', ring: '#4cc4ea', edge: [18, 132, 190], halo: 'rgb(0 28 48 / .6)', vial: 'linear-gradient(#a9dcea, #2a7a9c 50%, #0e4a66)' },
 ];
-const TIERS = [[], [1, 2, 3], [4, 5, 6]];
+const TIERS = [[], [DRAIN, 2, 3, SYRINGE], [CENTRIFUGE, STAR, CRADLE, WOUND]];
 
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
 /// `&gifts=0010200` hands out power-ups, one digit each.
 export function newRun(query) {
-  const vessel = Math.min(DISH, Math.max(0, Number(query?.get('vessel')) || BASIN));
+  const vessel = Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = vessel === HEART_VESSEL ? 3 : Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
   return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, path: vessel === DISH ? [0] : [...[0, 1, 4].slice(0, stage), vessel], exits: [], jars: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
 }
-/// The vessels on offer after this one: two of three, then the Heart.
+/// The vessels on offer after this one: two of four, then the Heart.
 export function nextUp(run) {
   if (run.stage >= 2) return [HEART_VESSEL];
   const pool = [...TIERS[run.stage + 1]];
-  pool.splice(Math.floor(Math.random() * pool.length), 1);
+  while (pool.length > 2) pool.splice(Math.floor(Math.random() * pool.length), 1);
   return Math.random() < 0.5 ? pool : pool.reverse();
 }
 

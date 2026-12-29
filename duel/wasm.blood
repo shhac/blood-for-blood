@@ -165,7 +165,8 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
 /// took, seconds since, and whether drops are still pouring in. Last, smashes so far, who landed the
 /// latest and what it took, and how many drops there are in all. After those: how far the drum has
 /// turned, the Star's next arm and its warning, the arm being flushed and how hard, holes open, the jar
-/// that broke, shots thrown back and by whom, and hearts brought back and whose.
+/// that broke, shots thrown back and by whom, and hearts brought back and whose. Last,
+/// the Syringe's plunger, how hard it's moving and which way its needle points, and scabs cracked so far.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -206,7 +207,11 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         34 => w.parries.to_f32()
         35 => w.parried.to_f32()
         36 => w.revivals.to_f32()
-        _ => w.revived.to_f32()
+        37 => w.revived.to_f32()
+        38 => w.press
+        39 => w.stroke
+        40 => w.needle
+        _ => w.cracks.to_f32()
     }
 }
 

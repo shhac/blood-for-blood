@@ -34,6 +34,7 @@ pub fn World.tip(mut w: World, spouts: u32) {
         w.hearts[p].jet_left = 0
     }
     for i: u64 in 0..DROPS { w.flight[i] = 0.0 }
+    w.melt()
     if roams(w.vessel) {
         w.open_holes()
         return
@@ -60,10 +61,12 @@ priv fn World.open_holes(mut w: World) {
             let (wx, wy) = arm_way((arm + (if side > 0.0 { 1 } else { ARMS - 1 })) % ARMS)
             (wx * ARM, wy * ARM)
         } else {
-            // A quarter of the way round the ring, one each way.
-            (0.0 - v / r * side * 150.0, u / r * side * 150.0)
+            // A quarter of the way round, one each way.
+            let out: f32 = if w.vessel == WOUND { 96.0 } else { 150.0 }
+            (0.0 - v / r * side * out, u / r * side * out)
         }
-        let (x, y) = w.framed(hu, hv)
+        let (fx, fy) = w.framed(hu, hv)
+        let (x, y) = w.inside(fx, fy, HOLE_WIDE + 14.0)
         w.holes[k] = Hole { x, y, size: 0.0 }
         w.hearts[k + 1].x = x
         w.hearts[k + 1].y = y
@@ -134,6 +137,7 @@ pub fn World.tip_step(mut w: World, dt: f32) {
         return
     }
     w.age += dt
+    w.press = std.f32.max(w.press - dt * 260.0, PLUNGER_OUT)
     let wide: f32 = SHUT + (PIPE_WIDTH - SHUT) * std.f32.clamp(w.age / TIP_OPEN, 0.0, 1.0)
     w.pipes[0].width = wide
     w.pipes[1].width = wide

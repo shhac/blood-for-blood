@@ -75,7 +75,7 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     b.seen_vx += (foe.vx - b.seen_vx) * keep_up
     b.seen_vy += (foe.vy - b.seen_vy) * keep_up
     // Pegs only matter when they cover the foe's whole pool. Anywhere else, a wall is a wall.
-    let open: bool = !w.winding() || (if w.vessel == SIEVE { w.sight(me.x, me.y, ux, uy, d, 1.0) > d - 40.0 } else { w.clear(me.x, me.y, foe.x, foe.y, 2.0) })
+    let open: bool = if w.vessel == WOUND { d < 34.0 || w.scabs_between(me.x, me.y, foe.x, foe.y) < 6 } else { !w.winding() || (if w.vessel == SIEVE { w.sight(me.x, me.y, ux, uy, d, 1.0) > d - 40.0 } else { w.clear(me.x, me.y, foe.x, foe.y, 2.0) }) }
 
     // Weak shots only feed a clot, so it takes full ones from close up. Only in the big vessels,
     // where there's room to hide, and only against someone sitting on a lead.
@@ -158,6 +158,12 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         my += hy / h * fear
     }
 
+    if w.vessel == SYRINGE {
+        // The same goes for the needle, while the plunger's pushing.
+        let close: f32 = std.f32.clamp((w.along_barrel(me.x) - 226.0) / 30.0, 0.0, 1.4) * std.f32.clamp(w.stroke * 2.0, 0.0, 1.0)
+        mx -= w.needle * close
+    }
+
     // Sidesteps a jet it can see being charged at it.
     if foe.charge > 0.95 - 0.5 * b.skill && d < 170.0 && open {
         let aim: Input = w.inputs[q]
@@ -238,13 +244,15 @@ pub fn World.loose_goal(w: World, p: u64, q: u64) -> (f32, f32, f32) {
         let mine: f32 = near_me * near_me
         let theirs: f32 = near_foe * near_foe
         let safe: f32 = if theirs < mine { 0.35 } else { 1.0 }
-        let near: f32 = safe * 900.0 / (mine + 900.0)
+        // A scab has to be cracked first, so it's worth less of a trip and hardly counts as food.
+        let hard: bool = w.vessel == WOUND && w.cut[i] >= DRIES
+        let near: f32 = (if hard { 0.3 } else { 1.0 }) * safe * 900.0 / (mine + 900.0)
         // Squaring picks one good cluster instead of the empty middle between two.
         let weight: f32 = near * near
         sx += w.x[i] * weight
         sy += w.y[i] * weight
         sum += weight
-        worth += safe
+        worth += if hard { safe * 0.06 } else { safe }
     }
     if sum < 0.0001 { return (me.x, me.y, 0.0) }
     let gx: f32 = sx / sum

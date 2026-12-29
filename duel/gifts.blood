@@ -137,6 +137,7 @@ pub fn World.revive(mut w: World, p: u64) {
         }
         if found == DROPS { break }
         w.owner[found] = (p + 1).to_u8()
+        w.cut[found] = 0.0
         w.soak[found] = 0.0
     }
     for q: u64 in 0..SIDES {
