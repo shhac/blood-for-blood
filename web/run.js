@@ -57,7 +57,22 @@ export const TIERS = [[BASIN], SMALL, WIDE, WIDE, [HEART_VESSEL]], LAST = TIERS.
 export function newRun(query) {
   const vessel = query?.has('body') ? SKIN : Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
-  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[BASIN, DRAIN, CENTRIFUGE, STAR].slice(0, stage), vessel], exits: [], jars: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
+  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[BASIN, DRAIN, CENTRIFUGE, STAR].slice(0, stage), vessel], exits: [], jars: [], did: { hearts: 0, smashes: 0, seconds: 0 }, trial: !!query?.has('vessel'), gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
+}
+/// Minutes and seconds.
+export const span = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/// Adds a finished run to your record, and says what's worth saying about it. `best` is true when it beat something.
+export function keep(run, won) {
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem('bfb-record')); } catch { /* private window, or not ours */ }
+  const had = { runs: 0, wins: 0, far: 0, fast: 0, ...old }, time = Math.round(run.did.seconds), reached = VESSELS[run.vessel].name;
+  const now = { runs: had.runs + 1, wins: had.wins + (won ? 1 : 0), far: Math.max(had.far, run.stage), fast: won ? Math.min(had.fast || Infinity, time) : had.fast };
+  if (!run.trial) try { localStorage.setItem('bfb-record', JSON.stringify(now)); } catch { /* private window */ }
+  const wins = `${now.wins} ${now.wins === 1 ? 'win' : 'wins'} in ${now.runs} ${now.runs === 1 ? 'run' : 'runs'}`;
+  if (won) return !had.wins ? { best: true, text: `Your first win. The time to beat is ${span(time)}` } : time < had.fast ? { best: true, text: `Your fastest win, by ${span(had.fast - time)}. ${wins}` } : { best: false, text: `Your fastest win is ${span(had.fast)}. ${wins}` };
+  if (had.wins) return { best: false, text: `Your fastest win is ${span(had.fast)}. ${wins}` };
+  if (run.stage > had.far) return { best: true, text: `The ${reached} is the furthest you’ve been` };
+  return { best: false, text: run.stage === had.far ? `You’ve been this far before, but no further. That was run ${now.runs}` : `You’ve been as far as duel ${had.far + 1} of ${TIERS.length}. That was run ${now.runs}` };
 }
 /// The vessels on offer after this one: two you haven't been to, then the Heart.
 export function nextUp(run) {

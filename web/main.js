@@ -6,7 +6,7 @@ import { makePractice } from './practice.js';
 import { makeSite } from './site.js';
 import { fontReady, writeTitle } from './title.js';
 import { INSIDE, ease, proboscis, taproot, weave } from './veins.js';
-import { SKIN, BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { keep, span, SKIN, BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
@@ -395,6 +395,30 @@ function arrive() {
 function pause() { if (live()) { before = screen; show('paused'); sound.charging(0); sound.pour(0); $('resume').focus(); } }
 function resume() { dropInput(); clock = performance.now(); show(before); $('resume').blur(); }
 const left = () => { const s = Math.ceil(match(MATCH.time)); return s === 1 ? '1 second' : `${s} seconds`; };
+/// Small maps of the vessels you fought in, in order, with how each went. What you never reached stays a drop.
+function drawTrail(won) {
+  const mark = (path) => `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`, drop = $('route').querySelector('svg').outerHTML, end = $('route').lastElementChild.querySelector('svg').outerHTML;
+  $('trail').replaceChildren(...TIERS.map((_, n) => {
+    const li = document.createElement('li'), v = run.path[n];
+    if (n > run.stage || v === undefined) { li.className = 'ahead'; li.innerHTML = n === LAST ? end : drop; li.title = 'Never reached'; return li; }
+    blood.duel_start(spare, 1, v, 500, 50, view.turned ? 1 : 0, 0, 0);
+    views();
+    const { land: size } = survey(spare), fell = n === run.stage && !won;
+    li.innerHTML = mark(fell ? 'M6 6l12 12M18 6L6 18' : 'M5 13l5 5L19 7');
+    li.prepend(portrait((x, y) => blood.duel_wall(spare, x, y), size, [], view.turned, 1.6 * dpr));
+    li.className = fell ? 'fell' : 'won';
+    li.title = `${VESSELS[v].name}: ${fell ? 'lost' : 'won'}`;
+    return li;
+  }));
+}
+/// The end of a run: where it took you, what you did, and how that compares.
+function recap(won) {
+  const { hearts, smashes, seconds } = run.did, some = (n, one, many) => `${n} ${n === 1 ? one : many}`, { best, text } = keep(run, won);
+  drawTrail(won);
+  $('did').textContent = [some(hearts, 'heart hit', 'heart hits'), some(smashes, 'smash', 'smashes'), `${span(seconds)} of fighting`].join(' · ');
+  $('record').textContent = text;
+  $('record').classList.toggle('best', best);
+}
 function finish() {
   const you = yours(), top = strongest(), them = heart(top, HEART.held), winner = match(MATCH.winner);
   if (run.vessel === SKIN) {
@@ -404,7 +428,7 @@ function finish() {
     $('tally').textContent = healed ? `The cut closed with ${left()} to spare. You have ${you} drops left and burst ${match(MATCH.burst)} germs.` : `You closed ${site.shut()} of 12 stitches.`;
     $('again').textContent = healed ? 'Go again' : 'Try again';
     $('again').onclick = () => begin();
-    $('over').hidden = true;
+    $('over').hidden = $('recap').hidden = true;
     show('result');
     $('again').focus({ preventScroll: true });
     return;
@@ -414,7 +438,7 @@ function finish() {
   $('trophy').src = `art/${SIDES[0].art}${last || tied ? '' : '-cracked'}.webp`;
   $('verdict').textContent = last ? 'The Heart is yours' : tied ? 'Dead even' : out ? 'Bled dry' : 'You lose';
   $('tally').textContent = last
-    ? `${run.path.map((v) => VESSELS[v].name).join(', ')}. You finished with ${you} drops.`
+    ? `You beat everyone in it and came out with ${you} drops.`
     : tied ? (them ? you === them ? `You and ${SIDES[top].name} both held ${you} drops.` : `Your rivals tied for first with ${them} drops. You held ${you}.` : 'Nobody had any blood left.')
     : `${SIDES[winner - 1].name} won the ${VESSELS[run.vessel].name} with ${them} drops.${out ? '' : ` You held ${you}.`} ${run.stage === 0 ? '' : run.retry ? 'You have one more try, with the blood you came in with.' : 'That was your last try.'}`;
   const more = !last && (tied || run.retry) && run.stage > 0;
@@ -425,7 +449,10 @@ function finish() {
   const basics = !last && !more && run.stage === 0;
   $('over').hidden = !more && !basics;
   $('over').textContent = basics ? 'Practice round' : 'Start a new run';
-  $('over').onclick = () => begin(basics);
+  // Giving up on a run ends it too.
+  $('over').onclick = () => { if (more) keep(run, false); begin(basics); };
+  $('recap').hidden = more || (!last && run.stage === 0);
+  if (!$('recap').hidden) recap(last); else if (basics) keep(run, false);
   show('result');
   $('again').focus({ preventScroll: true });
 }
@@ -613,7 +640,7 @@ function feel() {
     const now = heart(p, HEART.struck), new_ = now > seen.struck[p], mine = p === 0 || p === TWIN;
     if (new_ && loud && clock > (seen.rung[p] ?? 0) && (mine || landed > seen.landed)) {
       seen.rung[p] = clock + 300;
-      if (mine) { sound.wound(); buzz(45); } else { sound.strike(ear(heart(p, HEART.x))); buzz(25); }
+      if (mine) { sound.wound(); buzz(45); } else { sound.strike(ear(heart(p, HEART.x))); buzz(25); run.did.hearts++; }
     }
     seen.struck[p] = now;
   }
@@ -627,6 +654,7 @@ function feel() {
     flash = 1;
     splashes.push({ x, y, age: 0 });
     const smashed = match(MATCH.smashes) > seen.smashes;
+    if (smashed && !demo && match(MATCH.smasher) === 0) run.did.smashes++;
     if (loud && !smashed) { sound.clash(ear(x)); buzz(70); }
     if (smashed) {
       const p = match(MATCH.smasher), torn = match(MATCH.torn);
@@ -1813,6 +1841,7 @@ function step() {
   if (screen === 'pour') { between(); return; }
   if (screen === 'room') { rest(); return; }
   ruleAge += STEP;
+  if (screen === 'play' && !demo && match(MATCH.phase) === PLAYING) run.did.seconds += STEP;
   blood.duel_frame(world);
   feel();
   if (conquered >= 0) conquer();
