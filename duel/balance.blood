@@ -320,6 +320,16 @@ priv fn duel.World.casually(mut w: duel.World, mut person: Person, f: u64) -> du
     input.aim_x = ox - oy * person.wobble
     input.aim_y = oy + ox * person.wobble
     input.fire = if f % 100 < person.hold { 1 } else { 0 }
+    if w.toothed(0) && w.gift(0, duel.PROBOSCIS) <= 0.0 {
+        // They swim at someone until their teeth are in, and wind up a snap on the way.
+        let touching: f32 = w.reach(0) + w.reach(person.foe)
+        if f % 300 < 200 && w.jaws[0].full < 3 {
+            let (cx, cy) = w.route(0, w.hearts[person.foe].x, w.hearts[person.foe].y)
+            input.move_x = cx
+            input.move_y = cy
+        }
+        input.fire = if d > touching + 60.0 || f % 80 > 45 { 0 } else { 1 }
+    }
     if w.gift(0, duel.PROBOSCIS) > 0.0 {
         // They go for someone they can reach, and hang on once they've got them.
         if w.tubes[0].state != duel.IDLE || (me.charge <= 0.0 && d > w.lunges_far(0, 0.7)) { input.fire = 0 }
@@ -508,13 +518,18 @@ priv fn campaign(seed: u64, kind: u32) -> str {
     let dice = duel.World.basin(seed * 7919 + 13)
     let second: [u32; 4] = [1, 2, 3, 9]
     let third: [u32; 4] = [4, 5, 6, 10]
-    let gifts: [u32; 12] = [0; 12]
+    let gifts: [u32; 14] = [0; 14]
+    let been: u32 = 0
     let carried: u32 = 500
     let thick: bool = false
     let line = "run"
-    for stage: u32 in 0..4 {
+    for stage: u32 in 0..5 {
         let pick: u64 = std.num.min(dice.random(0.0, 4.0).to_u64(), 3)
-        let v: u32 = if stage == 0 { 0 } else if stage == 1 { second[pick] } else if stage == 2 { third[pick] } else { 7 }
+        let v: u32 = if stage == 0 { 0 } else if stage == 1 { second[pick] } else if stage == 2 { third[pick] } else if stage == 3 {
+            // Somewhere it hasn't been.
+            if third[pick] == been { third[(pick + 1 + (dice.random(0.0, 2.99)).to_u64()) % 4] } else { third[pick] }
+        } else { 7 }
+        been = v
         let brought: u32 = carried
         let tries: u32 = 0
         let won: bool = false
@@ -539,11 +554,11 @@ priv fn campaign(seed: u64, kind: u32) -> str {
             }
         }
         line.push(" $v:$brought:$tries:${if won { 1u32 } else { 0u32 }}")
-        if !won || stage == 3 { break }
-        let skip: bool = stage == 2 && v != 6 && dice.random(0.0, 1.0) < 0.5
+        if !won || stage == 4 { break }
+        let skip: bool = stage == 3 && v != 6 && dice.random(0.0, 1.0) < 0.5
         if skip { thick = true } else {
-            let k: u64 = std.num.min(dice.random(0.0, 12.0).to_u64(), 11)
-            while gifts[k] >= 2 { k = (k + 1) % 12 }
+            let k: u64 = std.num.min(dice.random(0.0, 14.0).to_u64(), 13)
+            while gifts[k] >= 2 { k = (k + 1) % 14 }
             gifts[k] += 1
         }
     }

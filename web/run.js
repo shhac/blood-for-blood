@@ -31,8 +31,10 @@ export const GIFTS = [
   { name: 'Twin', art: 'relic-twin', does: ['Split into two hearts that share a score. The other fights for you', 'Your other heart fights much better'] },
   { name: 'Proboscis', art: 'relic-proboscis', does: ['Lunge instead of shooting. Stay stuck in to drink, and drag them about', 'Drink faster, with a grip twice as hard to shake'] },
   { name: 'Bloodhound', art: 'relic-bloodhound', does: ['Your shots bend towards a heart near their path', 'Your shots bend twice as hard towards a heart'] },
+  { name: 'Acid', art: 'relic-acid', does: ['Leave a trail of acid that burns rivals’ blood loose', 'Your acid burns harder and lasts longer'] },
+  { name: 'Teeth', art: 'relic-teeth', does: ['Bite instead of shooting. Your fangs grow where you aim, and eat whoever they touch', 'A wider jaw, with bites a third as big again'] },
 ];
-export const GIFT_MOST = 2, RAM = 0, BACKDRAFT = 4, LEECH = 8, PROBOSCIS = 10, HOUND = 11;
+export const GIFT_MOST = 2, RAM = 0, BACKDRAFT = 4, LEECH = 8, PROBOSCIS = 10, HOUND = 11, ACID = 12, TEETH = 13;
 /// Your second heart's place in the duel, after you and the three rivals. Only the Twin jar gives you one.
 export const TWIN = 4;
 // What you get if you leave the jars alone. `worth` is the same as THICK_WORTH in ../duel/gifts.blood.
@@ -45,19 +47,20 @@ export const SIDES = [
   { name: 'Phlegm', art: 'heart-phlegm', light: '#b4e8f6', ring: '#4cc4ea', edge: [18, 132, 190], halo: 'rgb(0 28 48 / .6)', vial: 'linear-gradient(#a9dcea, #2a7a9c 50%, #0e4a66)' },
   { name: 'Your twin', art: 'heart-you', light: '#ffb9b4', ring: '#ff4552', edge: [255, 69, 82], halo: 'rgb(40 0 6 / .75)' },
 ];
-const TIERS = [[], [DRAIN, 2, 3, SYRINGE], [CENTRIFUGE, STAR, CRADLE, WOUND]];
+const SMALL = [DRAIN, 2, 3, SYRINGE], WIDE = [CENTRIFUGE, STAR, CRADLE, WOUND];
+/// Where each duel can happen: the Basin, one rival, two rivals twice over, then the Heart.
+export const TIERS = [[BASIN], SMALL, WIDE, WIDE, [HEART_VESSEL]], LAST = TIERS.length - 1;
 
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
-/// `&gifts=001020000000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
+/// `&gifts=00102000000000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
 export function newRun(query) {
   const vessel = Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
-  const stage = vessel === HEART_VESSEL ? 3 : Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
-  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[0, 1, 4].slice(0, stage), vessel], exits: [], jars: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
+  const stage = Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
+  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[BASIN, DRAIN, CENTRIFUGE, STAR].slice(0, stage), vessel], exits: [], jars: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
 }
-/// The vessels on offer after this one: two of four, then the Heart.
+/// The vessels on offer after this one: two you haven't been to, then the Heart.
 export function nextUp(run) {
-  if (run.stage >= 2) return [HEART_VESSEL];
-  const pool = [...TIERS[run.stage + 1]];
+  const pool = TIERS[Math.min(run.stage + 1, LAST)].filter((v) => !run.path.includes(v));
   while (pool.length > 2) pool.splice(Math.floor(Math.random() * pool.length), 1);
   return Math.random() < 0.5 ? pool : pool.reverse();
 }

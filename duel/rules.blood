@@ -73,7 +73,7 @@ pub fn World.first_punch(w: World, p: u64, power: f32) -> f32 {
 pub fn grip(clot: f32) -> f32 { 1.0 + CLOT_GRIP * clot }
 
 /// The share of a wound that still bleeds.
-priv fn bleeds(clot: f32) -> f32 { 1.0 - CLOT_STAUNCH * clot }
+pub fn bleeds(clot: f32) -> f32 { 1.0 - CLOT_STAUNCH * clot }
 
 pub fn jet_drops(power: f32) -> u32 { (9.0 + 27.0 * power).to_u32() }
 
@@ -99,13 +99,15 @@ pub fn World.frame(mut w: World) {
     w.substep(SUBSTEP)
     let aim: Input = w.inputs[0]
     let power: f32 = w.hearts[0].charge
-    w.aim = if power > 0.0 && w.gifts[PROBOSCIS] > 0 { w.foresee(0, aim.aim_x, aim.aim_y, power) } else if power > 0.0 { w.forecast(0, aim.aim_x, aim.aim_y, power) } else { no_forecast() }
+    w.aim = if power > 0.0 && w.gifts[PROBOSCIS] > 0 { w.foresee(0, aim.aim_x, aim.aim_y, power) } else if power > 0.0 && w.toothed(0) { w.foresee_bite(0, power) } else if power > 0.0 { w.forecast(0, aim.aim_x, aim.aim_y, power) } else { no_forecast() }
     w.smell_ahead()
+    w.step_teeth(SUBSTEP * 2.0)
     w.ticks += 1
     if w.ticks % CUT_EVERY == 0 {
         w.cut_loose(SUBSTEP * 2.0 * CUT_EVERY.to_f32())
         if w.vessel == WOUND { w.dry_out(SUBSTEP * 2.0 * CUT_EVERY.to_f32()) }
         for p: u64 in 0..SIDES { w.drink(p, SUBSTEP * 2.0 * CUT_EVERY.to_f32()) }
+        w.step_acid(SUBSTEP * 2.0 * CUT_EVERY.to_f32())
     }
     w.time_left = std.f32.max(w.time_left - SUBSTEP * 2.0, 0.0)
     w.judge()
@@ -172,6 +174,13 @@ pub fn World.trigger(mut w: World, p: u64, dt: f32) {
             w.marks[p] = w.scented(p, input.aim_x / d, input.aim_y / d, w.lunges_far(p, h.charge) + HEART_RADIUS)
             w.lunge(p, input.aim_x / d, input.aim_y / d, h.charge)
             h.reload = 0.3
+        } else if w.toothed(p) {
+            let hard: f32 = h.charge
+            h.charge = 0.0
+            h.reload = 0.45
+            w.hearts[p] = h
+            w.snap_at(p, hard)
+            return
         } else if d > 0.001 && h.held > 30 {
             h.jet_x = input.aim_x / d
             h.jet_y = input.aim_y / d
@@ -278,7 +287,7 @@ pub fn World.steer(mut w: World, p: u64, dt: f32) {
     }
     let wish: f32 = length(input.move_x, input.move_y)
     let scale: f32 = if wish > 1.0 { 1.0 / wish } else { 1.0 }
-    let slowed: f32 = (if h.charge > 0.0 { 0.75 } else { 1.0 }) * (if w.tethered(p) { TETHERED } else { 1.0 })
+    let slowed: f32 = (if h.charge > 0.0 && !w.toothed(p) { 0.75 } else { 1.0 }) * (if w.tethered(p) { TETHERED } else { 1.0 })
     let cut: f32 = 1.0 - RUSH_CUTS * h.rush
     thick *= cut
     shove_x *= cut
@@ -388,6 +397,7 @@ priv fn World.smash(mut w: World, p: u64, q: u64) {
     w.smashes += 1
     w.smasher = p.to_u32()
     w.torn = took
+    w.bite_as_you_smash(p, q)
 }
 
 /// Bursts the `count` drops nearest a heart outwards as loose blood.
@@ -506,6 +516,7 @@ priv fn World.splinter(mut w: World, i: u64, theirs: u8) {
     let p: u64 = w.owner[i].to_u64() - 1
     let more: u64 = w.splinters(p, w.hearts[p].jet_power)
     if more == 0 { return }
+    w.dribble(p, w.x[i], w.y[i], 11.0)
     let near: [u32; 64] = [0; 64]
     let v: f32 = length(w.vx[i], w.vy[i]) + 0.001
     // Out to the sides of the jet, since it's going to take what's straight ahead itself.
@@ -528,7 +539,7 @@ priv fn World.splinter(mut w: World, i: u64, theirs: u8) {
     }
 }
 
-priv fn World.chip(mut w: World, p: u64) {
+pub fn World.chip(mut w: World, p: u64) {
     w.hearts[p].clot = std.f32.max(w.hearts[p].clot - CHIP, 0.0)
     w.hearts[p].sore = SORE_SECONDS
 }
@@ -586,9 +597,10 @@ pub fn World.cut_loose(mut w: World, dt: f32) {
     }
 }
 
-priv fn World.rattle(mut w: World, p: u64) {
+pub fn World.rattle(mut w: World, p: u64) {
     w.hearts[p].rush = std.f32.max(w.hearts[p].rush - STUMBLE, 0.0)
-    if w.hearts[p].charge <= 0.0 { return }
+    // A jaw stays open whatever hits it.
+    if w.hearts[p].charge <= 0.0 || (w.toothed(p) && w.gifts[p * GIFTS + PROBOSCIS] == 0) { return }
     w.hearts[p].charge -= RATTLE
     if w.hearts[p].charge <= 0.0 {
         w.hearts[p].charge = 0.0

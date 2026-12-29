@@ -1,0 +1,109 @@
+/// Acid: you leave a trail of it wherever you swim, and it eats at any rival's blood that lies in it.
+namespace duel
+
+/// How many puddles there can be, how far apart you leave them, and how wide each one is.
+pub const PUDDLES: u64 = 48
+const EVERY: f32 = 11.0
+const WIDE: f32 = 15.0
+/// Seconds a puddle lasts, and how many more a second jar gives it.
+const LASTS: f32 = 5.0
+const LASTS_MORE: f32 = 2.5
+/// The share of the blood lying in it that burns away each second, the most drops a rival can lose in
+/// one, and how much more a second jar burns.
+const BURNS: f32 = 0.35
+const BURNS_MOST: f32 = 13.0
+const BURNS_MORE: f32 = 0.4
+/// You and your twin each leave a trail, and each burns this much of what one would.
+const TWO_TRAILS: f32 = 0.7
+/// How much wider a run-up with Ram's horn leaves it.
+const SPLASHES: f32 = 0.35
+/// The share of the scabs in it that it eats through each second.
+const DISSOLVES: f32 = 1.2
+
+@repr(C)
+@derive(Copy)
+pub struct Puddle {
+    x: f32
+    y: f32
+    size: f32
+    /// Seconds until it's gone, and whose it is.
+    left: f32
+    from: u32
+}
+
+pub fn no_puddle() -> Puddle { Puddle { x: 0.0, y: 0.0, size: 0.0, left: 0.0, from: 0 } }
+
+/// Leaves a puddle, or freshens up one that's already there.
+pub fn World.dribble(mut w: World, p: u64, x: f32, y: f32, size: f32) {
+    if w.gifts[p * GIFTS + ACID] == 0 { return }
+    let lasts: f32 = LASTS + LASTS_MORE * (w.gift(p, ACID) - 1.0)
+    for k: u64 in 0..PUDDLES {
+        if w.puddles[k].left <= 0.0 || w.puddles[k].from != p.to_u32() || length(w.puddles[k].x - x, w.puddles[k].y - y) > EVERY * 0.7 { continue }
+        w.puddles[k].left = lasts
+        w.puddles[k].size = std.f32.max(w.puddles[k].size, size)
+        return
+    }
+    w.puddles[w.next_puddle.to_u64()] = Puddle { x, y, size, left: lasts, from: p.to_u32() }
+    w.next_puddle = (w.next_puddle + 1) % PUDDLES.to_u32()
+}
+
+/// Whose acid is at a place, plus one, or 0.
+pub fn World.acid_at(w: World, x: f32, y: f32) -> u32 {
+    for k: u64 in 0..PUDDLES { if w.puddles[k].left > 0.0 && length(w.puddles[k].x - x, w.puddles[k].y - y) < w.puddles[k].size { return w.puddles[k].from + 1 } }
+    0
+}
+
+pub fn World.step_acid(mut w: World, dt: f32) {
+    let wet: bool = false
+    for k: u64 in 0..PUDDLES {
+        if w.puddles[k].left <= 0.0 { continue }
+        w.puddles[k].left -= dt
+        wet = true
+    }
+    for p: u64 in 0..SIDES {
+        if w.gifts[p * GIFTS + ACID] == 0 || w.hearts[p].active == 0 { continue }
+        let h: Heart = w.hearts[p]
+        if length(h.x - w.trail_x[p], h.y - w.trail_y[p]) < EVERY { continue }
+        w.trail_x[p] = h.x
+        w.trail_y[p] = h.y
+        w.dribble(p, h.x, h.y, WIDE * (1.0 + SPLASHES * h.rush * std.f32.min(w.gift(p, RAM), 1.0)))
+    }
+    if !wet { return }
+    let lying: [u32; 5] = [0; 5]
+    let whose: [u32; 5] = [0; 5]
+    // One drop of each side's that's lying in it, picked fairly as they're counted.
+    let pick: [u32; 5] = [0; 5]
+    for i: u64 in 0..DROPS {
+        let o: u64 = w.owner[i].to_u64()
+        if o == 1 || o > SIDES || w.flight[i] > 0.0 { continue }
+        if o == 0 {
+            if w.vessel != WOUND || !w.scab(i) || w.random(0.0, 1.0) > DISSOLVES * dt || w.acid_at(w.x[i], w.y[i]) == 0 { continue }
+            w.crack(i, w.random(-30.0, 30.0), w.random(-30.0, 30.0))
+            continue
+        }
+        let from: u32 = w.acid_at(w.x[i], w.y[i])
+        if from == 0 || kin(from.to_u64() - 1, o - 1) { continue }
+        lying[o - 1] += 1
+        whose[o - 1] = from
+        if w.random(0.0, 1.0) * lying[o - 1].to_f32() < 1.0 { pick[o - 1] = i.to_u32() }
+    }
+    for q: u64 in 0..SIDES {
+        w.stung[q] = lying[q]
+        if lying[q] == 0 { continue }
+        let p: u64 = whose[q].to_u64() - 1
+        let hard: f32 = (1.0 + BURNS_MORE * (w.gift(p, ACID) - 1.0)) * (if w.twinned() { TWO_TRAILS } else { 1.0 }) * bleeds(w.hearts[q].clot)
+        w.burning[q] += std.f32.min(lying[q].to_f32() * BURNS, BURNS_MOST) * hard * dt
+        // This runs ten times a second, so there's rarely more than one to burn.
+        while w.burning[q] >= 1.0 {
+            w.burning[q] -= 1.0
+            if w.holds(q) { continue }
+            let i: u64 = pick[q].to_u64()
+            let .Some(j) = (if w.owner[i].to_u64() == q + 1 { Option.Some(i) } else { w.nearest_held(q, w.x[i], w.y[i]) }) else { break }
+            let turn: f32 = w.random(0.0, 6.2832)
+            w.spray(j, turn.cos() * 45.0, turn.sin() * 45.0)
+            w.pay_tithe(j, p)
+            w.hearts[p].dealt += 1
+            w.burnt += 1
+        }
+    }
+}

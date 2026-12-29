@@ -24,7 +24,7 @@ Then open <http://localhost:8137>.
 
 ## The run
 
-You start in the Basin. After each win you pour into the dish, a quiet room with two jars in it. Break one and keep the power-up inside. Then the dish tips over two spouts, and you swim down to the vessel you want. Take your time: a spout only takes you once you've leaned into it for a moment, and you can turn back until then. The last pour always leads to the Heart.
+You start in the Basin. After each win you pour into the dish, a quiet room with two jars in it. Break one and keep the power-up inside. Then the dish tips over two spouts, and you swim down to the vessel you want. Take your time: a spout only takes you once you've leaned into it for a moment, and you can turn back until then. You won't be offered the same vessel twice, and the last pour always leads to the Heart.
 
 | Duel | Vessel | Rivals | What it does |
 |---|---|---|---|
@@ -33,21 +33,21 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 | 2 | Hourglass | Phlegm | Blood runs from bulb to bulb, and the glass keeps turning |
 | 2 | Sieve | Black bile | Pegs break up shots |
 | 2 | Syringe | Yellow bile | A plunger pushes in and draws back, a little deeper each time. Pushing squirts loose blood out of the needle, and drawing back sucks it in again |
-| 3 | Centrifuge | Black and yellow bile | A ring that carries you round, with a turning drum in the middle. Ride the rim for speed, or cut through the drum's doorways. Shots bend |
-| 3 | Star | Yellow bile and phlegm | Blood gathers in five deep arms. An arm lights up, then flushes everything in it out into the middle |
-| 3 | Cradle | Black bile and phlegm | It rocks, and the blood sloshes |
-| 3 | Wound | Black and yellow bile | Loose blood left lying dries into scabs, which block hearts, blood and shots until something cracks them. Every so often the whole wound tears open along a line |
-| 4 | Heart | All three | Four chambers, each as big as the screen. Every beat opens the valves and sweeps everyone round. The side passages never shut |
+| 3, 4 | Centrifuge | Black and yellow bile | A ring that carries you round, with a turning drum in the middle. Ride the rim for speed, or cut through the drum's doorways. Shots bend |
+| 3, 4 | Star | Yellow bile and phlegm | Blood gathers in five deep arms. An arm lights up, then flushes everything in it out into the middle |
+| 3, 4 | Cradle | Black bile and phlegm | It rocks, and the blood sloshes |
+| 3, 4 | Wound | Black and yellow bile | Loose blood left lying dries into scabs, which block hearts, blood and shots until something cracks them. Every so often the whole wound tears open along a line |
+| 5 | Heart | All three | Four chambers, each as big as the screen. Every beat opens the valves and sweeps everyone round. The side passages never shut |
 
 - **In the Wound you build your own cover.** Bleed on a spot and leave it, and it sets in a few seconds. A shot, a run-up or a tear turns it back into blood you can drink, and leaning on it wears through.
 - **The Centrifuge, the Star, the Wound and the Heart are bigger than the screen,** so the view follows you, and those duels last two minutes. A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.
-- **The Centrifuge, the Star and the Wound drain through two holes in the floor.** One leads to the jars. The other skips the jar and thickens your blood for the Heart: every drop counts for 15% more without taking up more room, and is harder to knock loose.
+- **The Centrifuge, the Star and the Wound drain through a hole in the floor.** Just before the Heart there are two. One leads to the jars. The other skips the jar and thickens your blood for the Heart: every drop counts for 15% more without taking up more room, and is harder to knock loose.
 - **You carry your blood** from duel to duel, between 300 and 620 drops of it.
 - **What you don't bring, your rivals get.**
 - **Lose, and you get one more try.** Each win gives you a new one.
 - **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Tithe, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=001020000000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
+To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=00102000000000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
 
 ## Power-ups
 
@@ -67,6 +67,8 @@ You can hold each of these twice, and you keep them until the run ends.
 | Twin | You split into two hearts that share a score. The other follows and defends you, shots at it feed it, and if yours drains you carry on as the other | It fights much better |
 | Proboscis | You lunge instead of shooting. Stay stuck in to drink, and the two of you move as a pair | You drink faster, with a grip twice as hard to shake |
 | Bloodhound | Your shots bend towards a rival's heart that's close to their line | They bend twice as hard |
+| Acid | You leave a trail of acid. Any rival's blood that lies in it burns loose | It burns harder and lasts longer |
+| Teeth | You bite instead of shooting. Fangs grow on the side you aim and chew on whoever they touch, and letting go of a charge snaps you forwards for a much bigger bite, thrown by a squirt of your own blood out of the back | A wider jaw, and bites a third as big again |
 
 A proboscis breaks when a shot reaches your heart, when they pull on it for long enough or when a wall gets between you. A shot to your body usually only jolts it: a full one breaks it about one time in four. The other power-ups change what it does:
 
@@ -82,6 +84,20 @@ A proboscis breaks when a shot reaches your heart, when they pull on it for long
 - **Bloodhound** bends your lunge as well, and lets the tube go round corners. Get stuck in, then hide and keep drinking.
 
 A Bloodhound with a Twin also bends shots towards your other heart when you aim at it, so feeding it is easier.
+
+Teeth change with the others too:
+
+- **Proboscis** goes on lunging, and bites a chunk out of whoever it sticks in. Your teeth chew on anyone who touches you meanwhile.
+- **Ram's horn** bites as well if you smash into someone teeth first.
+- **Backdraft** throws you further when you snap, and bites harder.
+- **Splinter** breaks a fang off in them after a snap, and that keeps bleeding.
+- **Leech** chews a quarter faster.
+- **Bloodhound** turns your teeth towards the nearest heart to your aim.
+- **Tithe** pays out on the blood that flies loose as you bite.
+- **Acid** dribbles out of every bite.
+- **Twin** gets teeth too.
+
+And so does Acid. **Ram's horn** leaves a wider trail on a run-up, **Splinter** splashes acid where full shots land, **Tithe** pays out on what it burns, and **Twin** leaves a trail of its own. It also eats through the Wound's scabs, but clotted blood holds out against it.
 
 ## Rules
 
@@ -117,7 +133,7 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `duel/wound.blood` | Scabs: how blood sets, what cracks it, and the tears |
 | `duel/pour.blood` | Tipping or draining one vessel into the next |
 | `duel/dish.blood` | The room with the jars |
-| `duel/gifts.blood` | The power-ups |
+| `duel/gifts.blood` | The power-ups. The bigger ones have files of their own: `twin`, `leech`, `proboscis`, `hound`, `acid` and `teeth` |
 | `duel/paths.blood` | Finding a way round walls |
 | `duel/fluid.blood` | The liquid |
 | `duel/rules.blood` | Jets, soaking up, clashes, winning |

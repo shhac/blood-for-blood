@@ -1,0 +1,310 @@
+/// Teeth: fangs grow out of the edge of your pool on the side you aim. They chew on any rival they touch,
+/// and letting go of a charge snaps them forwards for a much bigger bite. They take the place of your
+/// shot: a snap costs blood too, squirted out of your back to throw you, and you have to get close.
+namespace duel
+
+/// Fangs in a jaw, and how far apart they are, in radians. A second jar makes the jaw wider.
+pub const FANGS: u64 = 7
+const APART: f32 = 0.21
+const WIDER: f32 = 1.25
+/// How fast a jaw turns to where you're aiming, in radians a second.
+const SWINGS: f32 = 7.0
+/// How near a fang has to be to someone's blood.
+const TOUCHES: f32 = 6.5
+/// Seconds between chews, and how many drops one takes with a full mouth.
+const CHEWS_EVERY: f32 = 0.6
+const CHEW: f32 = 2.0
+/// Drops a snap takes with no charge, and how many more with a full one.
+const SNAP: f32 = 8.0
+const SNAP_MORE: f32 = 26.0
+/// Drops a snap squirts out of your back to throw you, and how many more at full charge.
+const DRIVES: f32 = 14.0
+const DRIVES_MORE: f32 = 30.0
+/// How long a snap has to find someone, and how fast it throws you at them.
+const SNAP_SECONDS: f32 = 0.45
+const DASH: f32 = 90.0
+const DASH_MORE: f32 = 110.0
+/// How much of that your blood does too.
+const FOLLOWS: f32 = 0.7
+/// How much more a second jar, a rival's heart between your teeth and a leech add.
+const MORE_TEETH: f32 = 0.35
+const TO_THE_HEART: f32 = 1.4
+const LEECH_CHEWS: f32 = 0.25
+/// What a proboscis bites off as it takes hold.
+const TIP_BITES: f32 = 12.0
+/// How long a bitten rival backs off for.
+const BITTEN_SECONDS: f32 = 0.9
+/// How far apart the steps are that a jaw is measured out in.
+const STEP: f32 = 4.0
+/// How far a fang can sit in front of or behind the ones beside it.
+const UNEVEN: f32 = 3.5
+
+@repr(C)
+@derive(Copy)
+pub struct Jaw {
+    /// Which way it faces.
+    way_x: f32
+    way_y: f32
+    /// Seconds left of a snap, and how hard it is.
+    snap: f32
+    power: f32
+    /// Seconds until it can chew again, and how lately it bit, from 1 to 0.
+    wait: f32
+    bit: f32
+    /// How many fangs are in somebody.
+    full: u32
+}
+
+pub fn no_jaw() -> Jaw { Jaw { way_x: 1.0, way_y: 0.0, snap: 0.0, power: 0.0, wait: 0.0, bit: 0.0, full: 0 } }
+
+pub fn World.toothed(w: World, p: u64) -> bool { w.gifts[p * GIFTS + TEETH] > 0 }
+
+/// Which way fang `k` of a jaw points.
+pub fn World.fang_way(w: World, p: u64, k: u64) -> (f32, f32) {
+    let j: Jaw = w.jaws[p]
+    let off: f32 = (k.to_f32() - 3.0) * APART * (if w.gifts[p * GIFTS + TEETH] > 1 { WIDER } else { 1.0 })
+    (j.way_x * off.cos() - j.way_y * off.sin(), j.way_x * off.sin() + j.way_y * off.cos())
+}
+
+/// Lets go of a charge: the jaw snaps, and takes you with it.
+pub fn World.snap_at(mut w: World, p: u64, power: f32) {
+    w.jaws[p].snap = SNAP_SECONDS
+    w.jaws[p].power = power
+    w.snapped += 1
+    let speed: f32 = (DASH + DASH_MORE * power) * agility(w.hearts[p].held) * w.recoil(p)
+    let vx: f32 = w.jaws[p].way_x * speed
+    let vy: f32 = w.jaws[p].way_y * speed
+    w.hearts[p].vx += vx
+    w.hearts[p].vy += vy
+    for i: u64 in 0..DROPS {
+        if w.owner[i].to_u64() != p + 1 || w.flight[i] > 0.0 { continue }
+        w.vx[i] += vx * FOLLOWS
+        w.vy[i] += vy * FOLLOWS
+    }
+    if w.phase == PLAYING { w.drive(p, power) }
+}
+
+/// Drops a snap costs.
+priv fn drives(power: f32) -> f32 { DRIVES + DRIVES_MORE * power }
+
+/// What throws you forwards: blood from behind your heart, squirted the other way.
+priv fn World.drive(mut w: World, p: u64, power: f32) {
+    let ux: f32 = 0.0 - w.jaws[p].way_x
+    let uy: f32 = 0.0 - w.jaws[p].way_y
+    let far: f32 = w.reach(p) * 0.8
+    for _n: u32 in 0..drives(power).to_u32() {
+        if w.hearts[p].held < 60 { return }
+        let .Some(i) = w.nearest_held(p, w.hearts[p].x + ux * far, w.hearts[p].y + uy * far) else { return }
+        let turn: f32 = w.random(-0.3, 0.3)
+        let speed: f32 = w.random(110.0, 210.0)
+        w.spray(i, (ux * turn.cos() - uy * turn.sin()) * speed, (ux * turn.sin() + uy * turn.cos()) * speed)
+    }
+}
+
+/// How many drops a snap takes.
+priv fn World.mouthful(w: World, p: u64, power: f32) -> f32 { (SNAP + SNAP_MORE * power) * (1.0 + w.backblast(p) * 0.15) * (1.0 + MORE_TEETH * (w.gift(p, TEETH) - 1.0)) }
+
+pub fn World.step_teeth(mut w: World, dt: f32) {
+    for p: u64 in 0..SIDES {
+        w.bitten[p] = std.f32.max(w.bitten[p] - dt, 0.0)
+        if !w.toothed(p) || w.hearts[p].active == 0 { continue }
+        w.face(p, dt)
+        w.grow_fangs(p)
+        w.jaws[p].wait = std.f32.max(w.jaws[p].wait - dt, 0.0)
+        w.jaws[p].snap = std.f32.max(w.jaws[p].snap - dt, 0.0)
+        w.jaws[p].bit = std.f32.max(w.jaws[p].bit - dt * 3.0, 0.0)
+        w.jaws[p].full = 0
+        if w.phase == RESTING { w.bite_jar(p) } else if w.phase == PLAYING { w.gnaw(p) }
+    }
+}
+
+/// Turns a jaw towards where its heart is aiming, or with a bloodhound towards the nearest heart to that.
+priv fn World.face(mut w: World, p: u64, dt: f32) {
+    let j: Jaw = w.jaws[p]
+    let to_x: f32 = w.inputs[p].aim_x
+    let to_y: f32 = w.inputs[p].aim_y
+    let a: f32 = length(to_x, to_y)
+    if a < 0.001 { return }
+    let mark: u32 = w.scented(p, to_x / a, to_y / a, w.reach(p) + 90.0)
+    if mark > 0 && !kin(p, mark.to_u64() - 1) {
+        to_x = w.hearts[mark.to_u64() - 1].x - w.hearts[p].x
+        to_y = w.hearts[mark.to_u64() - 1].y - w.hearts[p].y
+    }
+    let off: f32 = std.f32.clamp((j.way_x * to_y - j.way_y * to_x).atan2(j.way_x * to_x + j.way_y * to_y), 0.0 - SWINGS * dt, SWINGS * dt)
+    w.jaws[p].way_x = j.way_x * off.cos() - j.way_y * off.sin()
+    w.jaws[p].way_y = j.way_x * off.sin() + j.way_y * off.cos()
+}
+
+/// Finds the edge of a pool in front of each fang: the first gap on the way out from the heart.
+priv fn World.grow_fangs(mut w: World, p: u64) {
+    let h: Heart = w.hearts[p]
+    let ways: [f32; 14] = [0.0; 14]
+    for k: u64 in 0..FANGS {
+        let (x, y) = w.fang_way(p, k)
+        ways[k * 2] = x
+        ways[k * 2 + 1] = y
+    }
+    // Which steps along each fang's way have blood on them.
+    let wet: [u8; 336] = [0; 336]
+    for i: u64 in 0..DROPS {
+        if w.owner[i].to_u64() != p + 1 || w.flight[i] > 0.0 { continue }
+        let dx: f32 = w.x[i] - h.x
+        let dy: f32 = w.y[i] - h.y
+        if dx * w.jaws[p].way_x + dy * w.jaws[p].way_y < 0.0 { continue }
+        for k: u64 in 0..FANGS {
+            let along: f32 = dx * ways[k * 2] + dy * ways[k * 2 + 1]
+            if along < 0.0 || (dx * ways[k * 2 + 1] - dy * ways[k * 2]).abs() > 4.0 { continue }
+            wet[k * 48 + std.num.min((along / STEP).to_u64(), 47)] = 1
+        }
+    }
+    let edge: [f32; 7] = [0.0; 7]
+    for k: u64 in 0..FANGS {
+        let far: f32 = HEART_RADIUS + 3.0
+        let dry: u32 = 0
+        for s: u64 in 0..48 {
+            if wet[k * 48 + s] == 1 {
+                dry = 0
+                far = std.f32.max(far, (s.to_f32() + 0.7) * STEP)
+            } else {
+                dry += 1
+                if dry > 2 { break }
+            }
+        }
+        edge[k] = far
+    }
+    // A gum doesn't follow every little tongue and notch, so each fang stays near the ones beside it.
+    for _pass: u64 in 0..2 {
+        let was: [f32; 7] = edge
+        for k: u64 in 0..FANGS {
+            let one: f32 = was[if k == 0 { 1 } else { k - 1 }]
+            let two: f32 = was[if k == FANGS - 1 { k - 1 } else { k + 1 }]
+            edge[k] = std.f32.clamp(was[k], (one + two) * 0.5 - UNEVEN, (one + two) * 0.5 + UNEVEN)
+        }
+    }
+    for k: u64 in 0..FANGS {
+        // Nor does it go through a wall.
+        let far: f32 = w.sight(h.x, h.y, ways[k * 2], ways[k * 2 + 1], edge[k], 1.0)
+        let was: f32 = w.rims[p * FANGS + k]
+        w.rims[p * FANGS + k] = std.f32.min(was + (edge[k] - was) * 0.35, std.f32.max(far, HEART_RADIUS))
+    }
+}
+
+/// Chews on whoever the fangs are in, or bites them harder if it's snapping.
+priv fn World.gnaw(mut w: World, p: u64) {
+    let h: Heart = w.hearts[p]
+    let near: [u32; 64] = [0; 64]
+    let in_whom: [u32; 5] = [0; 5]
+    let cx: f32 = 0.0
+    let cy: f32 = 0.0
+    let full: u32 = 0
+    let snaps: bool = w.jaws[p].snap > 0.0
+    for k: u64 in 0..FANGS {
+        let (ux, uy) = w.fang_way(p, k)
+        let far: f32 = w.rims[p * FANGS + k] + 2.0
+        let n: u64 = w.neighbours(h.x + ux * far, h.y + uy * far, TOUCHES, mut near)
+        for m: u64 in 0..n {
+            let i: u64 = near[m].to_u64()
+            if snaps && w.vessel == WOUND && w.scab(i) { w.crack(i, ux * 70.0, uy * 70.0) }
+            let o: u64 = w.owner[i].to_u64()
+            if o == 0 || o > SIDES || kin(p, o - 1) || w.flight[i] > 0.0 { continue }
+            in_whom[o - 1] += 1
+            cx += h.x + ux * far
+            cy += h.y + uy * far
+            full += 1
+            break
+        }
+    }
+    w.jaws[p].full = full
+    if full == 0 || (!snaps && w.jaws[p].wait > 0.0) { return }
+    let q: u64 = 0
+    for o: u64 in 0..SIDES { if in_whom[o] > in_whom[q] { q = o } }
+    let mouth: f32 = 0.4 + 0.6 * std.f32.min(full.to_f32() / 4.0, 1.0)
+    let much: f32 = if snaps { w.mouthful(p, w.jaws[p].power) } else { CHEW * (1.0 + MORE_TEETH * (w.gift(p, TEETH) - 1.0)) }
+    w.chomp(p, q, cx / full.to_f32(), cy / full.to_f32(), much * mouth, snaps)
+}
+
+/// Bites blood out of a rival. Half of it is yours at once, and the rest flies loose.
+pub fn World.chomp(mut w: World, p: u64, q: u64, x: f32, y: f32, much: f32, hard: bool) {
+    let foe: Heart = w.hearts[q]
+    let deep: bool = length(foe.x - x, foe.y - y) < HEART_RADIUS + 7.0
+    let most: u32 = (much * (if deep { TO_THE_HEART } else { 1.0 }) * bleeds(foe.clot) + 0.5).to_u32()
+    let took: u32 = 0
+    for n: u32 in 0..most {
+        if w.holds(q) { continue }
+        let .Some(i) = w.nearest_held(q, x, y) else { break }
+        took += 1
+        if n % 2 == 1 {
+            let turn: f32 = w.random(-1.1, 1.1)
+            let speed: f32 = 0.0 - w.random(90.0, 190.0)
+            let ux: f32 = w.jaws[p].way_x
+            let uy: f32 = w.jaws[p].way_y
+            w.spray(i, (ux * turn.cos() - uy * turn.sin()) * speed, (ux * turn.sin() + uy * turn.cos()) * speed)
+            w.pay_tithe(i, p)
+            continue
+        }
+        w.owner[i] = (p + 1).to_u8()
+        w.soak[i] = 0.0
+        w.cut[i] = 0.0
+    }
+    w.chip(q)
+    if hard { w.rattle(q) }
+    if hard && w.gift(p, SPLINTER) > 0.0 { w.leave_tip(p, q, x - foe.x, y - foe.y) }
+    w.dribble(p, x, y, 11.0)
+    w.jaws[p].wait = CHEWS_EVERY / (1.0 + LEECH_CHEWS * w.gift(p, LEECH))
+    w.jaws[p].bit = 1.0
+    if hard { w.jaws[p].snap = 0.0 }
+    w.bitten[q] = BITTEN_SECONDS
+    w.hearts[p].dealt += took
+    w.bites += 1
+    w.biter = p.to_u32()
+    w.bite_size = took
+    w.bite_x = x
+    w.bite_y = y
+}
+
+/// What a lunge bites off as it takes hold, for someone with both.
+pub fn World.bite_down(mut w: World, p: u64, q: u64) { if w.toothed(p) { w.chomp(p, q, w.tubes[p].x, w.tubes[p].y, TIP_BITES * (1.0 + MORE_TEETH * (w.gift(p, TEETH) - 1.0)), true) } }
+
+/// Smashing into someone teeth first bites them as well.
+pub fn World.bite_as_you_smash(mut w: World, p: u64, q: u64) {
+    if !w.toothed(p) { return }
+    let dx: f32 = w.hearts[q].x - w.hearts[p].x
+    let dy: f32 = w.hearts[q].y - w.hearts[p].y
+    if (dx * w.jaws[p].way_x + dy * w.jaws[p].way_y) < 0.7 * length(dx, dy) { return }
+    w.chomp(p, q, w.hearts[q].x, w.hearts[q].y, w.mouthful(p, 0.5), true)
+}
+
+/// A snap at a jar cracks it.
+priv fn World.bite_jar(mut w: World, p: u64) {
+    if w.jaws[p].snap <= 0.0 || p != 0 { return }
+    for k: u64 in 0..FANGS {
+        let (ux, uy) = w.fang_way(p, k)
+        let x: f32 = w.hearts[p].x + ux * (w.rims[p * FANGS + k] + 2.0)
+        let y: f32 = w.hearts[p].y + uy * (w.rims[p * FANGS + k] + 2.0)
+        for n: u64 in 0..w.jar_count.to_u64() {
+            if w.jars[n].whole == 0 || length(x - w.jars[n].x, y - w.jars[n].y) > w.jars[n].size + 7.0 { continue }
+            w.jars[n].hurt += 0.45 + 0.6 * w.jaws[p].power
+            w.jaws[p].snap = 0.0
+            w.jaws[p].bit = 1.0
+            return
+        }
+    }
+}
+
+/// What a snap would do if you let go now.
+pub fn World.foresee_bite(w: World, p: u64, power: f32) -> Forecast {
+    let h: Heart = w.hearts[p]
+    let (ux, uy) = w.fang_way(p, 3)
+    let rim: f32 = w.rims[p * FANGS + 3]
+    let reach: f32 = (DASH + DASH_MORE * power) * agility(h.held) * w.recoil(p) * 0.26 + TOUCHES
+    let far: f32 = 0.0
+    while far < reach {
+        let x: f32 = h.x + ux * (rim + far)
+        let y: f32 = h.y + uy * (rim + far)
+        for q: u64 in 0..SIDES { if !kin(p, q) && w.hearts[q].active == 1 && length(w.hearts[q].x - x, w.hearts[q].y - y) < HEART_RADIUS + 6.0 { return Forecast { quality: HEART_SHOT, depth: rim + far, knock: w.mouthful(p, power), cost: drives(power) } } }
+        if w.blood_at(p, x, y) is .Some(_) { return Forecast { quality: PAYS, depth: rim + far, knock: w.mouthful(p, power), cost: drives(power) } }
+        if w.wall_at(x, y) > -1.0 { break }
+        far += 3.0
+    }
+    Forecast { quality: MISS, depth: rim + far, knock: 0.0, cost: drives(power) }
+}

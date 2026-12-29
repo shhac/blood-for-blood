@@ -1087,6 +1087,108 @@ test "only a bloodhound's proboscis goes round a corner, and it goes on drinking
     }
 }
 
+test "acid stays where you swam, and burns a rival that follows but not you" {
+    let burnt: [u32; 3] = [0; 3]
+    for n: u32 in 0..3 {
+        let w = tied(0)
+        w.give(0, ACID, n)
+        // A puddle under each of you.
+        w.dribble(0, w.hearts[1].x, w.hearts[1].y, 15.0)
+        w.dribble(0, w.hearts[0].x, w.hearts[0].y, 15.0)
+        let mine: u32 = w.hearts[0].held
+        w.play(120)
+        burnt[n.to_u64()] = w.burnt
+        assert w.hearts[0].held + 4 > mine
+    }
+    assert burnt[0] == 0 && burnt[1] > 8 && burnt[2] > burnt[1] + 2
+    let w = tied(0)
+    w.give(0, ACID, 1)
+    w.swim(0, 0.0, 1.0)
+    w.play(30)
+    let wet: u32 = 0
+    for k: u64 in 0..PUDDLES { if w.puddles[k].left > 0.0 { wet += 1 } }
+    assert wet >= 2
+    w.swim(0, 0.0, 0.0)
+    w.play(420)
+    for k: u64 in 0..PUDDLES { assert w.puddles[k].left <= 5.0 }
+}
+
+/// A heart with teeth, blood to blood with a rival that keeps still, facing it or away from it.
+priv fn chewing(n: u32, way: f32) -> World {
+    let w = tied(0)
+    w.give(0, TEETH, n)
+    for i: u64 in 0..DROPS { if w.owner[i] == 2 { w.x[i] -= 25.0 } }
+    w.hearts[1].x -= 25.0
+    w.jaws[0].way_x = way
+    w.inputs[0].aim_x = way
+    w.inputs[0].aim_y = 0.0
+    w.play(150)
+    w
+}
+
+test "teeth eat whoever they touch, on the side they face" {
+    let one = chewing(1, 1.0)
+    let away = chewing(1, -1.0)
+    let two = chewing(2, 1.0)
+    assert one.bites >= 3 && one.hearts[0].dealt > 5 && one.jets == 0
+    assert away.bites == 0
+    assert two.hearts[0].dealt > one.hearts[0].dealt
+}
+
+test "letting go of a charge snaps you forwards for a bigger bite, as the aim line said" {
+    let w = tied(1)
+    w.gifts[PROBOSCIS] = 0
+    w.give(0, TEETH, 1)
+    w.inputs[0].aim_x = 1.0
+    w.inputs[0].aim_y = 0.0
+    w.inputs[0].fire = 1
+    w.play(56)
+    assert w.aim.quality >= PAYS
+    let from: f32 = w.hearts[0].x
+    let bites: u32 = w.bites
+    w.inputs[0].fire = 0
+    w.play(20)
+    assert w.snapped == 1 && w.hearts[0].x > from + 8.0 && w.bites > bites && w.jets == 0
+    // At nobody, it costs what the aim line said and wins nothing back.
+    let miss = tied(1)
+    miss.gifts[PROBOSCIS] = 0
+    miss.give(0, TEETH, 1)
+    miss.jaws[0].way_x = -1.0
+    miss.inputs[0].aim_x = -1.0
+    miss.inputs[0].aim_y = 0.0
+    miss.inputs[0].fire = 1
+    miss.play(56)
+    let had: f32 = miss.hearts[0].held.to_f32()
+    let cost: f32 = miss.aim.cost
+    miss.inputs[0].fire = 0
+    miss.play(6)
+    assert miss.bites == 0 && cost > 20.0 && (had - miss.hearts[0].held.to_f32() - cost).abs() < 6.0
+}
+
+test "teeth can bite a jar open, and a lunge with teeth takes a bite" {
+    let w = tied(1)
+    w.give(0, TEETH, 1)
+    w.stab()
+    w.play(20)
+    assert w.latches == 1 && w.bites >= 1 && w.bite_size > 4
+    let d = World.start(4, DISH, 500, 0)
+    d.phase = RESTING
+    d.give(0, TEETH, 1)
+    for _n: u64 in 0..3 {
+        if d.broken > 0 { break }
+        let j: Jar = d.jars[0]
+        for _f: u64 in 0..50 {
+            d.inputs[0].aim_x = j.x - d.hearts[0].x
+            d.inputs[0].aim_y = j.y - d.hearts[0].y
+            d.inputs[0].fire = 1
+            d.frame()
+        }
+        d.inputs[0].fire = 0
+        d.play(40)
+    }
+    assert d.broken == 1
+}
+
 test "a lunge can break a jar" {
     let w = World.start(4, DISH, 500, 0)
     w.phase = RESTING
@@ -1104,4 +1206,9 @@ test "a lunge can break a jar" {
     assert w.phase == RESTING
     assert w.jars[1].hurt > 0.0
     assert w.broken == 2
+}
+
+test "two worlds fit on a browser's stack, with room to spare" {
+    // The wasm build has a megabyte of it. World.wipe needs two for a moment.
+    assert std.mem.size_of<World>() * 2 < 1000000
 }

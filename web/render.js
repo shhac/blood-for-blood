@@ -164,6 +164,7 @@ uniform vec4 gates[4]; uniform float gap[4]; // two hinges, and how far open
 uniform vec2 down; uniform float squeeze, spin;
 uniform vec2 drum[3]; // The Centrifuge's: which way each piece of its wall lies.
 uniform vec3 holes[2]; uniform int holeCount; // x, y, size
+uniform vec3 acid[48]; uniform int acidCount; // Puddles: x, y and how wide.
 uniform vec2 plunger; // The Syringe's: how far in its plunger is, and which way the needle points.
 uniform float thick; // 1 once your blood has thickened.
 uniform vec2 callus; // How far the edge of your blood has hardened, then your twin's, which is -1 if you have none.
@@ -227,6 +228,27 @@ vec2 ragged(vec2 w, vec4 f) {
   if (floating || f.a < 0.02 || loose < 0.05) return w;
   vec2 wide = vec2(cloud(w * 0.13), cloud(w * 0.13 + 19.0)) - 0.5;
   return w + wide * 6.5 * smoothstep(0.05, 0.6, loose);
+}
+
+// How deep the acid is here. Puddles run together, and their edges creep.
+float corrosive(vec2 w) {
+  if (acidCount == 0) return 0.0;
+  vec2 p = w + (vec2(cloud(w * 0.11 + time * 0.10), cloud(w * 0.11 + 31.0 - time * 0.08)) - 0.5) * 9.0;
+  float sum = 0.0;
+  for (int i = 0; i < acidCount; i++) {
+    vec2 q = p - acid[i].xy;
+    float k = max(1.0 - dot(q, q) / (acid[i].z * acid[i].z * 1.7), 0.0);
+    sum += k * k * k;
+  }
+  return sum;
+}
+// Bubbles that swell and burst, one to a cell. Returns the ring of light round each, and its inside.
+vec2 bubbles(vec2 w, float size, float speed) {
+  vec2 g = w / size, cell = floor(g);
+  float born = hash(cell), t = fract(time * speed * (0.6 + 0.8 * born) + born * 7.0);
+  vec2 q = fract(g) - 0.5 - (vec2(hash(cell + 3.0), hash(cell + 9.0)) - 0.5) * 0.45;
+  float r = 0.30 * sqrt(t) * step(t, 0.9) * step(0.35, hash(cell + floor(time * speed))), d = length(q);
+  return vec2(smoothstep(r - 0.11, r - 0.02, d) * (1.0 - smoothstep(r, r + 0.05, d)), 1.0 - smoothstep(r - 0.06, r, d)) * step(0.02, r);
 }
 
 // A ring that spreads through a side's own blood each time its heart beats.
@@ -562,6 +584,21 @@ void main() {
       c *= 1.0 - 0.35 * exp(-max(abs(w.y - 90.0 + light.y * 4.0) - 9.5, 0.0) * 0.22);
       c = mix(c, plug.rgb, plug.a);
     } else {
+      float sour = corrosive(w);
+      if (sour > 0.02) {
+        // A film of bright green with a dark, eaten edge, thickest where puddles overlap.
+        float e = 1.2, wet = smoothstep(0.16, 0.24, sour), rim = wet * (1.0 - smoothstep(0.24, 0.52, sour));
+        vec2 slope = vec2(corrosive(w + vec2(e, 0.0)) - sour, corrosive(w + vec2(0.0, e)) - sour) / e;
+        vec3 n = normalize(vec3(-slope * 7.0, 1.0)), l = normalize(vec3(light, 0.85));
+        vec3 green = mix(vec3(0.74, 0.93, 0.13), vec3(0.36, 0.66, 0.03), smoothstep(0.2, 1.3, sour));
+        green *= 0.66 + 0.5 * max(dot(n, l), 0.0) + 0.12 * (cloud(w * 0.16 + time * 0.12) - 0.5);
+        green = mix(green, vec3(0.20, 0.29, 0.02), rim * 0.55);
+        vec2 b = bubbles(w, 7.0, 0.55) + bubbles(w + 40.0, 3.6, 0.9);
+        green += vec3(0.42, 0.42, 0.22) * b.x - vec3(0.05, 0.03, 0.02) * b.y;
+        green += pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 60.0) * 0.55;
+        c *= 1.0 - 0.30 * smoothstep(0.04, 0.17, sour);
+        c = mix(c, green, wet * 0.93);
+      }
       vec3 bare = c;
       vec4 f = F(w);
       vec2 lw = ragged(w, f);
@@ -573,6 +610,14 @@ void main() {
       vec3 leak = mix(vec3(0.60, 0.50, 0.50), vec3(0.78, 0.46, 0.44), over.r / max(over.a, 0.001));
       c *= mix(vec3(1.0), leak, shade * 0.75);
       float cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
+      // Where it lies under a rival's pool it froths up through it. Your own blood keeps it down.
+      if (sour > 0.12 && cover > 0.0) {
+        float theirs = 1.0 - smoothstep(0.35, 0.65, f.r / max(t, 0.001));
+        vec2 b = bubbles(w, 6.0, 1.1) + bubbles(w + 17.0, 3.2, 1.7);
+        float froth = theirs * smoothstep(0.12, 0.4, sour);
+        cover *= 1.0 - froth * (0.24 + 0.5 * b.y);
+        c += vec3(0.50, 0.62, 0.10) * b.x * froth;
+      }
       // Blood thins to nothing where it runs over the edge of a hole.
       for (int i = 0; i < holeCount; i++) if (holes[i].z > 0.0) cover *= smoothstep(holes[i].z * 0.45, holes[i].z * 0.95, length(w - holes[i].xy));
       if (cover > 0.0) c = mix(c, liquid(lw, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
@@ -826,6 +871,8 @@ export function makeRenderer(canvas) {
     gl.uniform2fv(look.u['drum[0]'], works.drum);
     gl.uniform1i(look.u.holeCount, works.holes.length / 3);
     if (works.holes.length) gl.uniform3fv(look.u['holes[0]'], works.holes);
+    gl.uniform1i(look.u.acidCount, works.acid.length / 3);
+    if (works.acid.length) gl.uniform3fv(look.u['acid[0]'], works.acid);
     gl.uniform2fv(look.u.plunger, works.plunger);
     gl.uniform1f(look.u.glory, works.glory);
     gl.uniform3fv(look.u.warned, works.warned);

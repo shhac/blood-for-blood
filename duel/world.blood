@@ -172,7 +172,7 @@ pub struct World {
     jar_count: u32
     broken: u32
     /// How many of each power-up each heart has, one heart after another.
-    gifts: [u32; 60]
+    gifts: [u32; 70]
     /// Whether a clot has a crust that throws shots back, how long it's still doing that, and how long
     /// until the next one. Then the second hearts each side has left.
     crust: [u32; 5]
@@ -213,6 +213,26 @@ pub struct World {
     kinks: [u32; 5]
     kink_x: [f32; 30]
     kink_y: [f32; 30]
+    /// Acid on the floor, where each side last left some, how many of its drops are lying in somebody
+    /// else's, parts of drops still to burn, and drops burnt so far.
+    puddles: [Puddle; 48]
+    next_puddle: u32
+    trail_x: [f32; 5]
+    trail_y: [f32; 5]
+    stung: [u32; 5]
+    burning: [f32; 5]
+    burnt: u32
+    /// Each side's teeth, how far out each fang sits, and how long each side minds having been bitten.
+    jaws: [Jaw; 5]
+    rims: [f32; 35]
+    bitten: [f32; 5]
+    /// Snaps so far and bites so far, then whose the last bite was, what it took and where.
+    snapped: u32
+    bites: u32
+    biter: u32
+    bite_size: u32
+    bite_x: f32
+    bite_y: f32
     sucked: u32
     /// 1 once this lunge has hit a jar.
     pricks: u32
@@ -288,8 +308,23 @@ pub fn World.basin(seed: u64) -> World { World.start(seed, BASIN, START_HELD.to_
 /// Sets up a duel in any vessel. You start with `carried` drops, and the rivals share what's left:
 /// whatever you don't bring, they get.
 pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
+    let w = World.empty(seed, vessel, tall)
+    w.set_up(carried)
+    w
+}
+
+/// The same, over the top of a world that's already there. A browser only gives us a megabyte of stack
+/// and a world takes up nearly half of that, so the spare one has to be gone before the real work starts.
+pub fn World.restart(mut w: World, seed: u64, vessel: u32, carried: u32, tall: u32) {
+    w.wipe(seed, vessel, tall)
+    w.set_up(carried)
+}
+
+priv fn World.wipe(mut w: World, seed: u64, vessel: u32, tall: u32) { w = World.empty(seed, vessel, tall) }
+
+priv fn World.empty(seed: u64, vessel: u32, tall: u32) -> World {
     let (wide, high) = vessel_size(vessel, tall)
-    let w = World {
+    World {
         x: [0.0; 2000], y: [0.0; 2000], vx: [0.0; 2000], vy: [0.0; 2000], flight: [0.0; 2000],
         owner: [0; 2000], wall: [0.0; 66521], cut: [0.0; 2000], spots: [0; 3621], trails: [0.0; 18105], pipes: [no_pipe(); 3], gates: [no_gate(); 4],
         pipe_count: 0, gate_count: 0, wide, high, filled: vessel_drops(vessel),
@@ -299,7 +334,7 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
         view_x: 0.0, view_y: 0.0, view_w: 0.0, view_h: 0.0, vessel, tall, age: 0.0, swing: 0.0, beat: 0.0, beats: 0, squeeze: 0.0,
         turned: 0.0, drum_way: [0.0; 6], needle: if tall == 1 { -1.0 } else { 1.0 }, press: PLUNGER_OUT, stroke: 0.0, cracks: 0, arm: 1, warn: 0.0, flushing: 0, surge: 0.0, holes: [no_hole(); 2], hole_count: 0,
         jars: [no_jar(); 2], jar_count: 0, broken: 0,
-        gifts: [0; 60], crust: [0; 5], parry: [0.0; 5], crust_wait: [0.0; 5], spares: [0; 5], thick: [0; 5], callus: [0; 5], braced: [0; 5], felt: [0; 5], unhurt: [9.0; 5], veins: [no_vein(); 12], thirsts: [0.0; 5], drunk: 0, parted: 0, carried_on: 0, shared: 0, tubes: [no_tube(); 5], barbs: [no_barb(); 5], lunges: 0, latches: 0, snaps: 0, snapper: 0, marks: [0; 5], nose: 0, curve: [0.0; 52], kinks: [0; 5], kink_x: [0.0; 30], kink_y: [0.0; 30], sucked: 0, pricks: 0, parries: 0, parried: 0, revivals: 0, revived: 0,
+        gifts: [0; 70], crust: [0; 5], parry: [0.0; 5], crust_wait: [0.0; 5], spares: [0; 5], thick: [0; 5], callus: [0; 5], braced: [0; 5], felt: [0; 5], unhurt: [9.0; 5], veins: [no_vein(); 12], thirsts: [0.0; 5], drunk: 0, parted: 0, carried_on: 0, shared: 0, tubes: [no_tube(); 5], barbs: [no_barb(); 5], lunges: 0, latches: 0, snaps: 0, snapper: 0, marks: [0; 5], nose: 0, curve: [0.0; 52], kinks: [0; 5], kink_x: [0.0; 30], kink_y: [0.0; 30], puddles: [no_puddle(); 48], next_puddle: 0, trail_x: [0.0; 5], trail_y: [0.0; 5], stung: [0; 5], burning: [0.0; 5], burnt: 0, jaws: [no_jaw(); 5], rims: [40.0; 35], bitten: [0.0; 5], snapped: 0, bites: 0, biter: 0, bite_size: 0, bite_x: 0.0, bite_y: 0.0, sucked: 0, pricks: 0, parries: 0, parried: 0, revivals: 0, revived: 0,
         gone: 0, pending: 0, choice: 0, poured: 0.0, idle: 0.0, lure: 0.0, lean: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0,
         touch: [0; 2000], punch: [0.0; 2000], soak: [0.0; 2000],
         old_x: [0.0; 2000], old_y: [0.0; 2000], cell_start: [0; 6433], cell_drop: [0; 2000],
@@ -308,6 +343,10 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
         jets: 0, hits: 0, heart_hits: 0, absorbed: 0, clashes: 0, smashes: 0, smasher: 0, torn: 0, clash_x: 0.0, clash_y: 0.0,
         aim: no_forecast(),
     }
+}
+
+priv fn World.set_up(mut w: World, carried: u32) {
+    let vessel: u32 = w.vessel
     w.build()
     let rivals: u32 = 0
     for p: u64 in 1..RIVALS { if lives_in(vessel, p) { rivals += 1 } }
@@ -336,7 +375,6 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
     }
     w.count_held()
     w.chart()
-    w
 }
 
 pub fn vessel_size(vessel: u32, tall: u32) -> (f32, f32) {

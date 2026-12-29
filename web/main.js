@@ -3,12 +3,12 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
-import { BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, THICK, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17, callus: 18 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45, lunges: 46, latches: 47, snaps: 48, snapper: 49, sucked: 50, nose: 51 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45, lunges: 46, latches: 47, snaps: 48, snapper: 49, sucked: 50, nose: 51, burnt: 52, snapped: 53, bites: 54, biter: 55, bitten: 56, biteX: 57, biteY: 58 };
 const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
@@ -61,6 +61,7 @@ const yours = () => heart(0, HEART.held) + heart(TWIN, HEART.held);
 const twinned = () => heart(TWIN, HEART.active) > 0;
 /// The proboscis a side has out: 0 what it's doing (1 going out, 2 in someone, 3 coming home), 1 and 2 its
 /// tip, 3 how close it is to breaking, 4 whether it's in a heart, 5 whose.
+const jaw = (p, field) => blood.duel_jaw(world, p, field);
 const tube = (p, field) => blood.duel_tube(world, p, field);
 const living = () => rivals.filter((p) => heart(p, HEART.active));
 const strongest = () => !rivals.length ? 1 : rivals.reduce((a, b) => heart(b, HEART.held) > heart(a, HEART.held) ? b : a);
@@ -292,7 +293,7 @@ function reset(isDemo, pour) {
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = 0;
@@ -327,7 +328,7 @@ function tip() {
   if (run.vessel === DISH) run.exits = nextUp(run).map((to) => ({ to }));
   else {
     run.exits = [{ to: DISH }];
-    if (BIG.includes(run.vessel)) run.exits.splice(Math.random() < 0.5 ? 0 : 1, 0, { to: HEART_VESSEL, thick: true });
+    if (BIG.includes(run.vessel) && run.stage === LAST - 1) run.exits.splice(Math.random() < 0.5 ? 0 : 1, 0, { to: HEART_VESSEL, thick: true });
   }
   blood.duel_tip(world, run.exits.length, view.turned ? 1 : 0);
   // The Drain owes you some of what it swallowed, and it's yours however fast you leave.
@@ -431,7 +432,9 @@ function rules() {
   if (camera.roams && (told.edge ??= run.vessel) === run.vessel) list.push(['A glow at the edge shows where a rival is', 5]);
   if (rivals.length > 1 && (told.many ??= run.vessel) === run.vessel) list.push(['Beat each rival’s score, not their total', 5]);
   if (twinned() && (told.twin ??= run.vessel) === run.vessel) list.unshift(['Your twin fights beside you. Aim at it to share your blood', 6]);
-  if (run.gifts[HOUND] && (told.hound ??= run.vessel) === run.vessel) list.unshift([run.gifts[PROBOSCIS] ? 'Your tube bends round corners. Get stuck in, then hide' : 'Aim near a heart and your shot bends towards it', 6]);
+  if (run.gifts[ACID] && (told.acid ??= run.vessel) === run.vessel) list.unshift(['Your trail burns them. Swim across their path', 6]);
+  if (run.gifts[TEETH] && (told.teeth ??= run.vessel) === run.vessel) list.unshift([run.gifts[PROBOSCIS] ? 'Your teeth bite whoever you touch or lunge at' : 'Aim your teeth and swim into them. Hold and let go to snap', 7]);
+  if (run.gifts[HOUND] && (told.hound ??= run.vessel) === run.vessel) list.unshift([run.gifts[PROBOSCIS] ? 'Your tube bends round corners. Get stuck in, then hide' : run.gifts[TEETH] ? 'Your teeth turn towards the nearest heart by themselves' : 'Aim near a heart and your shot bends towards it', 6]);
   if (run.gifts[PROBOSCIS] && (told.tube ??= run.vessel) === run.vessel) list.unshift(['Release to lunge. Swim to drag them, and press again to let go', 7]);
   let at = ruleAge;
   for (const [text, long] of list) { if (at < long) return text; at -= long; }
@@ -588,6 +591,7 @@ function feel() {
   // The leech: small wet sips, one for every couple of drops.
   if (match(MATCH.drunk) >= seen.drunk + 2) { seen.drunk = match(MATCH.drunk); if (loud) sound.leech(); }
   drinking(loud);
+  biting(loud);
   // Your blood hardens after a shot hurts you, and cracks as it takes the next.
   const hard = heart(0, HEART.callus);
   if (hard > seen.callus && loud) sound.harden();
@@ -626,6 +630,19 @@ function feel() {
       seen.since[p] = 0;
     }
   }
+}
+/// Jaws snapping and closing on someone, and acid at work.
+function biting(loud) {
+  if (match(MATCH.snapped) > seen.snapped) { seen.snapped = match(MATCH.snapped); seen.fired = true; if (loud) { sound.swipe(); buzz(15); } }
+  if (match(MATCH.bites) > seen.bites) {
+    seen.bites = match(MATCH.bites);
+    const much = match(MATCH.bitten), x = match(MATCH.biteX), y = match(MATCH.biteY), p = match(MATCH.biter), hard = much >= 12;
+    splashes.push({ x, y, age: 0, bitten: true, hard, way: Math.atan2(blood.duel_jaw(world, p, 1), blood.duel_jaw(world, p, 0)) });
+    trauma = Math.max(trauma, hard ? 0.55 : 0.16);
+    if (hard) freeze = Math.max(freeze, 0.07);
+    if (loud) { sound.chomp(hard, ear(x)); if (p === 0) buzz(hard ? 60 : 18); }
+  }
+  if (match(MATCH.burnt) > seen.burnt) { seen.burnt = match(MATCH.burnt); if (loud && clock > (seen.hissed ?? 0)) { seen.hissed = clock + 170; sound.sizzle(); } }
 }
 /// The proboscis going out, taking hold, drinking and breaking.
 function drinking(loud) {
@@ -788,12 +805,16 @@ function drawAim(p, x, y, ax, ay, charge) {
   const color = shot ? shot.color : SIDES[p].light;
   // Your line stops where the forecast says the jet will. The rival's just shows where it's aiming.
   const reach = p === 0 ? match(MATCH.depth) : (215 + 175 * charge) * (0.5 + 0.4 * charge) * 0.72;
+  const bites = !demo && (p === 0 || p === TWIN) && run.gifts[TEETH] > 0 && !run.gifts[PROBOSCIS];
   const lunges = !demo && (p === 0 || p === TWIN) && run.gifts[PROBOSCIS] > 0, bends = run.vessel === CENTRIFUGE && !lunges;
-  let end = 14, at = [x + ax * end * u, y + ay * end * u], way = [ax, ay];
-  for (let d = 14; d < Math.max(reach, 20); d += good ? 6 : 7) {
+  // Teeth point the way they've turned to, and their line starts at their tips.
+  const from = bites ? jaw(p, 13) + 12 : 14, [fx, fy] = bites ? [jaw(p, 0), jaw(p, 1)] : [wx, wy];
+  if (bites) [ax, ay] = turnOut(fx, fy);
+  let end = from, at = [x + ax * end * u, y + ay * end * u], way = [ax, ay];
+  for (let d = from; d < Math.max(reach, bites ? 0 : 20); d += good ? 6 : 7) {
     // In the Centrifuge the whole line curves with the spin, as the shot will. With a bloodhound it bends to its mark.
-    const k = Math.min((0.7 * d) / (215 + 175 * charge), 0.9), a = p === 0 ? blood.duel_swerve(world, d) : bends ? BEND * match(MATCH.swing) * (k + k * k / 2 + k ** 3 / 3) / 1.4 : 0;
-    const [bx, by] = lean(wx, wy, a), [px, py] = toScreen(hx + bx * d, hy + by * d);
+    const k = Math.min((0.7 * d) / (215 + 175 * charge), 0.9), a = bites ? 0 : p === 0 ? blood.duel_swerve(world, d) : bends ? BEND * match(MATCH.swing) * (k + k * k / 2 + k ** 3 / 3) / 1.4 : 0;
+    const [bx, by] = lean(fx, fy, a), [px, py] = toScreen(hx + bx * d, hy + by * d);
     if (!inVessel(hx + bx * d, hy + by * d)) break;
     end = d;
     at = [px, py];
@@ -873,6 +894,58 @@ function drawVeins() {
     const t = 1 - ((now * 1.5 + n * 0.37) % 1), at = t * 8, i = Math.min(7, Math.floor(at)), f = at - i;
     pen.fillStyle = '#ff6a72';
     pen.beginPath(); pen.arc(stem[i][0] + (stem[i + 1][0] - stem[i][0]) * f, stem[i][1] + (stem[i + 1][1] - stem[i][1]) * f, u * (1.5 - t * 0.7) * on, 0, 7); pen.fill();
+  }
+}
+/// The teeth: a gum along the edge of your blood on the side you're aiming, with a fang at each step.
+/// They draw back as you charge, jump out as they snap, and close together as they bite.
+const FANG_APART = 0.21; // The same as APART in ../duel/teeth.blood, and WIDER below.
+function drawTeeth(p, back) {
+  const n = demo ? 0 : run.gifts[TEETH], phase = match(MATCH.phase);
+  if (!n || !heart(p, HEART.active) || (phase !== PLAYING && phase !== RESTING)) return;
+  const u = view.scale, hx = heart(p, HEART.x) - heart(p, HEART.vx) * back, hy = heart(p, HEART.y) - heart(p, HEART.vy) * back;
+  const charge = heart(p, HEART.charge), snap = jaw(p, 2) / 0.45, bit = jaw(p, 3), full = jaw(p, 4), apart = FANG_APART * (n > 1 ? 1.25 : 1);
+  const chew = full && !calm.matches ? Math.sin(performance.now() / 55) * 0.05 : 0, out = -4.5 * charge + 7 * snap * snap + 4 * bit;
+  const root = [];
+  for (let k = -1; k <= 7; k++) {
+    const i = Math.max(0, Math.min(6, k)), end = k < 0 || k > 6, [wx, wy] = lean(jaw(p, 0), jaw(p, 1), (k - 3) * apart * (end ? 0.93 : 1)), r = jaw(p, 10 + i) - (end ? 7 : 2.5) + out * 0.5;
+    // Fangs shrink back into the gum where a wall is in their way.
+    const room = Math.min(1, Math.max(0, -blood.duel_wall(world, hx + wx * (r + 9), hy + wy * (r + 9)) / 6 + 0.35));
+    root.push({ at: toScreen(hx + wx * r, hy + wy * r), way: turnOut(wx, wy), k, room });
+  }
+  // Up against a wall, there's no room for a mouth at all.
+  if (root.every(({ room }) => room < 0.15)) return;
+  // The gum, dark underneath and wet on top.
+  pen.lineCap = pen.lineJoin = 'round';
+  for (const [wide, color, lift] of [[8.6, 'rgb(30 4 8 / .35)', 2.2], [7.8, '#2a0309', 0], [5.8, p ? '#c9565c' : '#a3121f', 0], [1.5, 'rgb(255 190 180 / .75)', -1.3]]) {
+    pen.strokeStyle = color;
+    pen.lineWidth = u * wide;
+    pen.beginPath();
+    bend(root.map(({ at: [x, y] }) => [x, y + u * lift]));
+    pen.stroke();
+  }
+  for (const { at: [x, y], way: [wx, wy], k, room } of root) {
+    if (k < 0 || k > 6 || room < 0.15) continue;
+    // The middle ones are longest, and they lean together as they close.
+    const mid = Math.abs(k - 3), long = u * (13.5 - mid * 1.5 + (k % 2 ? 1.6 : 0) + (n > 1 ? 1.6 : 0) + out * 0.6) * room, wide = u * (3.5 - mid * 0.18), shut = (k - 3) * (0.20 * bit - 0.10 * charge) + chew * (k % 2 ? 1 : -1);
+    const [tx, ty] = lean(wx, wy, -shut), sx = -wy, sy = wx, hook = Math.sign(k - 3 || 1) * -0.18;
+    const bx = x + wx * u * 1.2, by = y + wy * u * 1.2, ex = bx + tx * long + sx * long * hook * 0.5, ey = by + ty * long + sy * long * hook * 0.5;
+    pen.beginPath();
+    pen.moveTo(bx + sx * wide, by + sy * wide);
+    pen.quadraticCurveTo(bx + tx * long * 0.55 + sx * wide * 0.75, by + ty * long * 0.55 + sy * wide * 0.75, ex, ey);
+    pen.quadraticCurveTo(bx + tx * long * 0.55 - sx * wide * 0.75, by + ty * long * 0.55 - sy * wide * 0.75, bx - sx * wide, by - sy * wide);
+    pen.closePath();
+    const gold = k === (n > 1 ? 2 : 4) || (n > 1 && k === 4), paint = pen.createLinearGradient(bx, by, ex, ey);
+    for (const [at, c] of gold ? [[0, '#8a5a12'], [0.45, '#f2c25a'], [1, '#fff0b8']] : [[0, '#b98a62'], [0.35, '#efe0c6'], [1, '#fffaf0']]) paint.addColorStop(at, c);
+    pen.strokeStyle = '#26040a';
+    pen.lineWidth = u * 1.5;
+    pen.stroke();
+    pen.fillStyle = paint;
+    pen.fill();
+    // Fresh blood runs down from the tip after a bite.
+    if (bit > 0.05) {
+      pen.fillStyle = `rgb(190 10 26 / ${bit})`;
+      pen.beginPath(); pen.moveTo(ex, ey); pen.lineTo(bx + tx * long * 0.5 + sx * wide * 0.5, by + ty * long * 0.5 + sy * wide * 0.5); pen.lineTo(bx + tx * long * 0.5 - sx * wide * 0.5, by + ty * long * 0.5 - sy * wide * 0.5); pen.fill();
+    }
   }
 }
 /// The proboscis, from your heart to its tip: a ringed tube that swells with each gulp on its way back,
@@ -1264,6 +1337,16 @@ function spotlight() {
   pen.textBaseline = 'alphabetic';
   pen.globalAlpha = 1;
 }
+/// Your acid, for the renderer. Each puddle shrinks away as it runs out.
+function puddles() {
+  if (demo || !run.gifts[ACID]) return [];
+  const out = [];
+  for (let k = 0; k < 48; k++) {
+    const left = blood.duel_puddle(world, k, 3);
+    if (left > 0) out.push(blood.duel_puddle(world, k, 0), blood.duel_puddle(world, k, 1), blood.duel_puddle(world, k, 2) * Math.min(1, 0.25 + left * 0.6));
+  }
+  return out;
+}
 /// The parts of the vessel that move, for the renderer.
 function works() {
   const list = (n, count, get) => Array.from({ length: n }, (_, i) => Array.from({ length: count }, (_, f) => get(world, i, f)));
@@ -1274,6 +1357,7 @@ function works() {
     plunger: [match(MATCH.press), needle],
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
     glory, thick: run.thick && !demo ? 1 : 0, callus: [shell, twinned() ? twinShell : -1], vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
+    acid: puddles(),
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -1342,6 +1426,17 @@ function drawMarks(back, dt) {
         const a = i * 0.698 + 0.3, r = u * (16 + (20 + (i % 3) * 7) * t), k = u * (2.6 + (i % 3)) * (1 - t);
         pen.beginPath(); pen.moveTo(x + Math.cos(a) * (r + k), y + Math.sin(a) * (r + k)); pen.lineTo(x + Math.cos(a + 0.13) * r, y + Math.sin(a + 0.13) * r); pen.lineTo(x + Math.cos(a - 0.10) * (r - k * 0.5), y + Math.sin(a - 0.10) * (r - k * 0.5)); pen.fill();
       }
+    } else if (s.bitten) {
+      // Two rows of tooth marks close on the wound, and blood jumps out of it.
+      const shut = 1 - (1 - Math.min(1, t * 3)) ** 2, far = u * (s.hard ? 17 : 11), [wx, wy] = turnOut(Math.cos(s.way), Math.sin(s.way)), a = Math.atan2(wy, wx);
+      pen.fillStyle = s.hard ? '#ffe9c4' : '#fff6ee';
+      for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
+        const along = i * far * 0.34, off = side * far * (1.05 - 0.75 * shut) * (1 - i * i * 0.07), long = -side * far * 0.52 * (1 - t);
+        const at = (l, o) => [x + Math.cos(a) * l - Math.sin(a) * o, y + Math.sin(a) * l + Math.cos(a) * o];
+        pen.beginPath(); pen.moveTo(...at(along - far * 0.14, off)); pen.lineTo(...at(along, off + long)); pen.lineTo(...at(along + far * 0.14, off)); pen.fill();
+      }
+      pen.fillStyle = '#ff5a63';
+      for (let i = 0; i < (s.hard ? 11 : 5); i++) { const b = i * 0.9 + 0.4, r = u * (4 + (s.hard ? 26 : 15) * (1 - (1 - t) ** 2) * (0.7 + (i % 3) * 0.25)); pen.beginPath(); pen.arc(x + Math.cos(b) * r, y + Math.sin(b) * r, u * (2.2 - (i % 3) * 0.5) * (1 - t), 0, 7); pen.fill(); }
     } else if (s.stuck) {
       // Blood jumps out round the wound.
       pen.fillStyle = '#ff5a63';
@@ -1385,6 +1480,7 @@ function drawMarks(back, dt) {
   drawJars(dt);
   drawVeins();
   drawTubes(back, dt);
+  for (const p of [0, TWIN]) drawTeeth(p, back);
   for (const p of rivals) drawHeart(p, back);
   drawHeart(TWIN, back);
   drawHeart(0, back);
@@ -1482,10 +1578,10 @@ function buildScores() {
     if (SIDES[k]) i.style.background = SIDES[k].vial;
     return i;
   }));
-  $('route').replaceChildren(...[0, 1, 2, 3].map((n) => {
+  $('route').replaceChildren(...TIERS.map((_, n) => {
     const li = document.createElement('li');
     li.className = n < run.stage ? 'done' : n === run.stage ? 'here' : '';
-    li.innerHTML = n === 3 ? '<svg viewBox="0 0 24 24"><path d="M12 21C4 14 3 10.500 3 8a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1c0 2.500-1 6-9 13z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></svg>';
+    li.innerHTML = n === LAST ? '<svg viewBox="0 0 24 24"><path d="M12 21C4 14 3 10.500 3 8a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1c0 2.500-1 6-9 13z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></svg>';
     li.title = run.path[n] === undefined ? 'Still to come' : VESSELS[run.path[n]].name;
     return li;
   }));
@@ -1606,7 +1702,7 @@ function hud() {
     else if (left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
     else hint = LESSONS[lesson]?.text() ?? rules();
   } else if (screen === 'pour' && !pan) {
-    if (phase === TIPPING && match(MATCH.choice) === 0) hint = clock < givenUntil ? 'The hole gives back half the blood it took' : clock < cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? 'Swim to the hole you want' : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
+    if (phase === TIPPING && match(MATCH.choice) === 0) hint = clock < givenUntil ? 'The hole gives back half the blood it took' : clock < cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? (run.exits.length > 1 ? 'Swim to the hole you want' : 'Swim to the hole. The jars are down there') : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
     else if (phase === ARRIVING) hint = VESSELS[run.vessel].rule;
   }
   if (screen === 'room') hint = prize ? GIFTS[prize.kind].does[run.gifts[prize.kind] - 1] : VESSELS[DISH].rule;

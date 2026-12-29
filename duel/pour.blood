@@ -30,6 +30,7 @@ pub fn World.tip(mut w: World, spouts: u32) {
     w.jets = 0
     w.reunite()
     w.drop_tubes()
+    w.puddles = [no_puddle(); 48]
     for p: u64 in 1..SIDES { w.hearts[p].active = 0 }
     for p: u64 in 0..SIDES {
         w.hearts[p].charge = 0.0
@@ -39,7 +40,7 @@ pub fn World.tip(mut w: World, spouts: u32) {
     w.melt()
     w.pending = w.owed()
     if roams(w.vessel) {
-        w.open_holes()
+        w.open_holes(spouts)
         return
     }
     // The spouts sit either side of the middle, starting somewhere everyone can reach.
@@ -52,8 +53,8 @@ pub fn World.tip(mut w: World, spouts: u32) {
     w.pipe_count = std.num.min(spouts, 2)
 }
 
-/// A big vessel doesn't tip: two holes open a long way apart, both about as far from you.
-priv fn World.open_holes(mut w: World) {
+/// A big vessel doesn't tip: one or two holes open a long way apart, both about as far from you.
+priv fn World.open_holes(mut w: World, ways: u32) {
     let (u, v) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
     let flip: f32 = if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 }
     let (arm, _along, _across) = nearest_arm(u, v)
@@ -74,7 +75,13 @@ priv fn World.open_holes(mut w: World) {
         w.hearts[k + 1].x = x
         w.hearts[k + 1].y = y
     }
-    w.hole_count = 2
+    // With only one way out, both of them are in the same place.
+    w.hole_count = std.num.min(ways, 2)
+    if ways < 2 {
+        w.holes[1] = w.holes[0]
+        w.hearts[2].x = w.holes[0].x
+        w.hearts[2].y = w.holes[0].y
+    }
     w.pipe_count = 0
     w.warn = 0.0
     w.surge = 0.0

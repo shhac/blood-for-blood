@@ -26,6 +26,7 @@ pub fn World.rest_step(mut w: World, dt: f32) {
     let was_y: f32 = w.hearts[0].vy
     w.steer(0, dt)
     w.step_tubes(dt)
+    w.step_teeth(dt)
     w.flow(dt)
     w.land_jets(dt)
     w.soak_up(dt)

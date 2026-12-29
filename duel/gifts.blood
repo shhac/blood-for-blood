@@ -17,7 +17,11 @@ pub const KINDRED: u64 = 9
 pub const PROBOSCIS: u64 = 10
 /// Shots that home: see hound.blood.
 pub const HOUND: u64 = 11
-pub const GIFTS: u64 = 12
+/// A trail that burns: see acid.blood.
+pub const ACID: u64 = 12
+/// Biting instead of shooting: see teeth.blood.
+pub const TEETH: u64 = 13
+pub const GIFTS: u64 = 14
 pub const GIFT_MOST: u32 = 2
 
 /// Ram's horn: how much sooner a run-up is ready, and how much more a smash tears away.

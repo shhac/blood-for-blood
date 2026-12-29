@@ -253,6 +253,17 @@ export function makeSound() {
     gulp() { if (ready()) sip(190 + Math.random() * 70, 420 + Math.random() * 120, 0.15, 0.20, 12); },
     creak(k) { if (ready()) thump(ctx.currentTime, 210 + k * 170, 250 + k * 190, 0.05, 0.05 + k * 0.09, 'triangle'); },
     snap() { if (ready()) { const at = ctx.currentTime; thump(at, 1500, 180, 0.07, 0.55, 'triangle'); thump(at + 0.01, 140, 50, 0.16, 0.5); wet(2600, 500, 0.24, 0.4, 1.2); } },
+    // Teeth: jaws swung open through the air, then the clack and tear of a bite. Acid: a short hiss.
+    swipe() { if (ready()) { wet(900, 2600, 0.10, 0.22, 1.4); thump(ctx.currentTime, 150, 80, 0.08, 0.35); } },
+    chomp(hard, pan) {
+      if (!ready()) return;
+      const at = ctx.currentTime, k = hard ? 1 : 0.5;
+      for (const [after, f] of [[0, 1500], [0.012, 980], [0.024, 1260]]) thump(at + after, f, f * 0.55, 0.035, 0.22 * k, 'triangle');
+      thump(at, 160, 52, 0.13, 0.75 * k);
+      wet(1700, 260, hard ? 0.26 : 0.13, 0.5 * k, 1.5, pan);
+      if (hard) sip(200, 480, 0.2, 0.26, 13);
+    },
+    sizzle() { if (ready()) wet(4200 + Math.random() * 1800, 2600, 0.16, 0.07, 0.8); },
     // One heart tears into two, and they beat one after the other.
     split() { if (ready()) { const at = ctx.currentTime; wet(260, 1500, 0.34, 0.15, 1.6); for (const [after, pitch] of [[0.10, 92], [0.27, 118], [0.62, 92], [0.79, 118]]) thump(at + after, pitch, pitch * 0.55, 0.13, 0.6); } },
     // A sip through a vein, quiet because it goes on and on.

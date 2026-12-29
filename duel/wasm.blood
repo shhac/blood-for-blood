@@ -15,7 +15,7 @@ const DEMO_SKILL: f32 = 0.8
 /// the CPU plays every side.
 @export("duel_start")
 pub fn duel_start(mut w: duel.World, seed: u32, vessel: u32, carried: u32, skill: u32, tall: u32, pour: u32, demo: u32) {
-    w = duel.World.start(seed.to_u64(), vessel, carried, tall)
+    w.restart(seed.to_u64(), vessel, carried, tall)
     for p: u64 in 1..duel.RIVALS {
         if w.hearts[p].active == 1 { w.add_rival(p, if demo == 1 { DEMO_SKILL } else { std.num.min(skill, 100).to_f32() / 100.0 }) }
     }
@@ -150,6 +150,36 @@ pub fn duel_kink(w: duel.World, side: u32, k: u32, axis: u32) -> f32 {
     if axis == 0 { w.kink_x[at] } else { w.kink_y[at] }
 }
 
+/// A side's teeth: which way they face, how much of a snap is left, how lately they bit, how many fangs
+/// are in somebody and how many jars it has. From 10 on, how far out each fang sits.
+@export("duel_jaw")
+pub fn duel_jaw(w: duel.World, side: u32, field: u32) -> f32 {
+    let p: u64 = side.to_u64()
+    let j = w.jaws[p]
+    match field {
+        0 => j.way_x
+        1 => j.way_y
+        2 => j.snap
+        3 => j.bit
+        4 => j.full.to_f32()
+        5 => w.gift(p, duel.TEETH)
+        6 => w.stung[p].to_f32()
+        _ => if field >= 10 { w.rims[p * duel.FANGS + field.to_u64() - 10] } else { 0.0 }
+    }
+}
+
+/// A puddle of acid: x, y, how wide it is, and seconds left.
+@export("duel_puddle")
+pub fn duel_puddle(w: duel.World, k: u32, field: u32) -> f32 {
+    let a = w.puddles[k.to_u64()]
+    match field {
+        0 => a.x
+        1 => a.y
+        2 => a.size
+        _ => a.left
+    }
+}
+
 /// How far off its first line the shot you're winding up will be after going `far`, in radians.
 @export("duel_swerve")
 pub fn duel_swerve(w: duel.World, far: f32) -> f32 { duel.swerve(w.curve, far) }
@@ -281,7 +311,14 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         48 => w.snaps.to_f32()
         49 => w.snapper.to_f32()
         50 => w.sucked.to_f32()
-        _ => w.nose.to_f32()
+        51 => w.nose.to_f32()
+        52 => w.burnt.to_f32()
+        53 => w.snapped.to_f32()
+        54 => w.bites.to_f32()
+        55 => w.biter.to_f32()
+        56 => w.bite_size.to_f32()
+        57 => w.bite_x
+        _ => w.bite_y
     }
 }
 
@@ -295,7 +332,7 @@ pub fn root(flag: u32) -> f32 {
     duel_view(mut w, 0.0, 0.0, 0.0, 0.0)
     duel_give(mut w, 0, 0, 0)
     duel_thicken(mut w, 1)
-    odd *= duel_hole(w, 0, 2) + duel_vein(w, 0, 3) + duel_jar(w, 0, 2) + duel_kink(w, 0, 0, 1) + duel_swerve(w, 9.0)
+    odd *= duel_hole(w, 0, 2) + duel_vein(w, 0, 3) + duel_jar(w, 0, 2) + duel_kink(w, 0, 0, 1) + duel_swerve(w, 9.0) + duel_jaw(w, 0, 5) + duel_puddle(w, 0, 3)
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)
     duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)

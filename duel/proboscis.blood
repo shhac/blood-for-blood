@@ -156,9 +156,11 @@ priv fn World.snap(mut w: World, p: u64) {
     w.hearts[p].vy -= dy / d * 55.0
     w.hearts[q].vx += dx / d * 55.0
     w.hearts[q].vy += dy / d * 55.0
-    let n: f32 = w.gift(p, SPLINTER)
-    if n > 0.0 { w.barbs[q] = Barb { left: BARB_SECONDS * n, from: p.to_u32(), off_x: t.off_x, off_y: t.off_y, due: 0.0 } }
+    if w.gift(p, SPLINTER) > 0.0 { w.leave_tip(p, q, t.off_x, t.off_y) }
 }
+
+/// Leaves a sharp piece of heart `p` in heart `q`, this far from the middle of it.
+pub fn World.leave_tip(mut w: World, p: u64, q: u64, off_x: f32, off_y: f32) { w.barbs[q] = Barb { left: BARB_SECONDS * w.gift(p, SPLINTER), from: p.to_u32(), off_x, off_y, due: 0.0 } }
 
 /// A drop of a shot has hurt the body of whoever is drinking. It may break their grip, unless a callus is
 /// taking it, but more often it only jolts the tube.
@@ -177,7 +179,7 @@ pub fn World.wrench(mut w: World, p: u64) {
 }
 
 /// Whose blood is at a place, if it's anyone heart `p` could drink from.
-priv fn World.blood_at(w: World, p: u64, x: f32, y: f32) -> Option<u64> {
+pub fn World.blood_at(w: World, p: u64, x: f32, y: f32) -> Option<u64> {
     let near: [u32; 64] = [0; 64]
     let mine: u8 = (p + 1).to_u8()
     let n: u64 = w.neighbours(x, y, 5.0, mut near)
@@ -208,6 +210,7 @@ pub fn World.latch(mut w: World, p: u64, q: u64, deep: u32) {
         w.hearts[q].reload = 0.6
         w.hearts[q].spoiled += 1
     }
+    w.bite_down(p, q)
 }
 
 pub fn World.step_tubes(mut w: World, dt: f32) {
