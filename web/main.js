@@ -265,7 +265,7 @@ function finish() {
   $('tally').textContent = last
     ? `${run.path.map((v) => VESSELS[v].name).join(', ')}: all won. You finished holding ${you}.`
     : tied ? `You both held ${you}. Fight it again.`
-    : `${SIDES[winner - 1].name} held ${them}${out ? '' : ` to your ${you}`} in the ${VESSELS[run.vessel].name}. ${run.retry ? 'You get one more try with the blood you brought.' : 'That was your second try, so the run is over.'}`;
+    : `${SIDES[winner - 1].name} held ${them}${out ? '' : ` to your ${you}`} in the ${VESSELS[run.vessel].name}. ${run.stage === 0 ? '' : run.retry ? 'You get one more try with the blood you brought.' : 'That was your second try, so the run is over.'}`;
   const more = !last && (tied || run.retry) && run.stage > 0;
   run.again = more && !tied;
   $('again').textContent = more ? 'Fight again' : last ? 'Play again' : 'Try again';

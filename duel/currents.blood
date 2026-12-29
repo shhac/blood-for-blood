@@ -115,8 +115,11 @@ pub fn World.current(w: World, x: f32, y: f32) -> (f32, f32) {
 priv fn World.tipping(w: World, x: f32, y: f32) -> (f32, f32) {
     let (right, below) = w.on_screen(x, y)
     let side: u64 = if right < 0.0 { 0 } else { 1 }
-    let (spout, _from) = w.on_screen(w.pipes[side].x, w.pipes[side].y)
-    let low: f32 = std.f32.clamp(below / w.half_height() + 0.35, 0.0, 1.0)
+    let (mouth, _from) = w.on_screen(w.pipes[side].x, w.pipes[side].y)
+    // From the upper bulb of an upright Hourglass, the only way down is the neck.
+    let boxed: bool = w.vessel == HOURGLASS && w.tall == 1 && below < 8.0
+    let spout: f32 = if boxed { 0.0 } else { mouth }
+    let low: f32 = if boxed { 1.6 } else { std.f32.clamp(below / w.half_height() + 0.35, 0.0, 1.0) }
     let across: f32 = std.f32.clamp((spout - right) / 14.0, -1.0, 1.0) * low
     let (fx, fy) = w.framed(across * PULL_DOWN * 1.1, PULL_DOWN)
     (fx - WIDTH * 0.5, fy - HEIGHT * 0.5)

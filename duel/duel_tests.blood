@@ -272,6 +272,22 @@ test "the vessel tips, you leave by the spout you swim to, and your blood follow
     }
 }
 
+test "nobody gets stuck while the vessel tips, even swimming the wrong way" {
+    for vessel: u32 in 0..7 {
+        for way: u64 in 0..5 {
+            let w = World.start(12, vessel, 500, (way % 2).to_u32())
+            w.tip(1 + (way % 2).to_u32())
+            for _n: u64 in 0..600 {
+                if w.choice != 0 { break }
+                w.inputs[0].move_x = if way == 0 { -1.0 } else if way == 1 { 1.0 } else { 0.0 }
+                w.inputs[0].move_y = if way == 2 { -1.0 } else if way == 3 { 1.0 } else { 0.0 }
+                w.play(1)
+            }
+            assert w.choice != 0
+        }
+    }
+}
+
 test "you pour into the next vessel with everything you carried" {
     for vessel: u32 in 1..8 {
         for tall: u32 in 0..2 {

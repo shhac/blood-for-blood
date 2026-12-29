@@ -21,7 +21,7 @@ pub fn World.tip(mut w: World, spouts: u32) {
     for i: u64 in 0..DROPS { w.flight[i] = 0.0 }
     // The spouts sit either side of the middle, starting somewhere everyone can reach.
     let apart: f32 = if spouts < 2 { 0.0 } else if w.tall == 1 { 42.0 } else { 62.0 }
-    let from: f32 = if w.vessel == HOURGLASS && w.tall == 1 { 78.0 } else { 16.0 }
+    let from: f32 = if w.vessel == HOURGLASS && w.tall == 1 { 78.0 } else if spouts < 2 { 0.0 } else { 16.0 }
     let (lx, ly) = w.framed(0.0 - apart, from)
     let (rx, ry) = w.framed(apart, from)
     w.pipes[0] = Pipe { x: lx, y: ly, way: 1.0, width: SHUT }
@@ -34,9 +34,18 @@ pub fn World.tip_step(mut w: World, dt: f32) {
     let wide: f32 = SHUT + (PIPE_WIDTH - SHUT) * std.f32.clamp(w.age / TIP_OPEN, 0.0, 1.0)
     w.pipes[0].width = wide
     w.pipes[1].width = wide
+    w.turn += 1
+    if w.choice == 0 && w.winding() && w.turn % 6 == 0 { w.survey(0) }
     let h: Heart = w.hearts[0]
     let (right, below) = w.on_screen(h.x, h.y)
     if w.choice == 0 {
+        // Anyone who dawdles or gets wedged is eased down the nearer spout.
+        let ease: f32 = std.f32.clamp((w.age - 3.5) / 2.5, 0.0, 1.0)
+        if ease > 0.0 {
+            let (go_x, go_y) = w.to_spout(if right < 0.0 || w.pipe_count < 2 { 0 } else { 1 })
+            w.inputs[0].move_x += (go_x * 1.4 - w.inputs[0].move_x) * ease
+            w.inputs[0].move_y += (go_y * 1.4 - w.inputs[0].move_y) * ease
+        }
         w.steer(0, dt)
         if below > w.half_height() - 4.0 { w.choice = if right < 0.0 || w.pipe_count < 2 { 1 } else { 2 } }
     } else {
@@ -61,7 +70,8 @@ pub fn World.to_spout(w: World, side: u64) -> (f32, f32) {
     let p: Pipe = w.pipes[side]
     let (right, below) = w.on_screen(h.x, h.y)
     let (spout, from) = w.on_screen(p.x, p.y)
-    if below > from - 8.0 && (right - spout).abs() < 30.0 {
+    let (over_x, over_y) = w.framed(spout, below)
+    if below > from - 8.0 && (right - spout).abs() < (if from < 1.0 { 9.0 } else { 30.0 }) && w.clear(h.x, h.y, over_x, over_y, 4.0) {
         let (x, y) = w.framed((spout - right) * 0.1, 1.0)
         return (x - WIDTH * 0.5, y - HEIGHT * 0.5)
     }
