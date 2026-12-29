@@ -9,6 +9,8 @@ const STIFF_NEAR: f32 = 0.42
 const DROP_MARGIN: f32 = 1.6
 /// The same for every heart: if it grew with size, leaders would vacuum up the basin.
 const SOAK_PULL_RANGE: f32 = 64.0
+/// How much of the push on held blood in the Heart is the push on its heart, not the one where it lies.
+const TOGETHER: f32 = 0.8
 
 pub fn World.cell_of(w: World, x: f32, y: f32) -> u64 {
     let c: u64 = std.f32.clamp(x / NEAR, 0.0, w.cell_cols.to_f32() - 1.0).to_u64()
@@ -68,6 +70,18 @@ priv fn World.pull(mut w: World, dt: f32) {
     let room: [f32; 4] = [0.0; 4]
     if winding { for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { room[p] = 0.0 - w.wall_at(w.hearts[p].x, w.hearts[p].y) } } }
     let keeping: bool = w.phase == TIPPING && w.choice == 0
+    // In the Heart a pool mostly goes where its heart does. If every drop felt only its own spot, a wide
+    // pool would be dragged to several valves at once and lose a quarter of itself on every beat.
+    let along_x: [f32; 4] = [0.0; 4]
+    let along_y: [f32; 4] = [0.0; 4]
+    let together: bool = w.vessel == HEART && w.phase == PLAYING
+    if together {
+        for p: u64 in 0..SIDES {
+            let (ax, ay) = w.current(w.hearts[p].x, w.hearts[p].y)
+            along_x[p] = ax
+            along_y[p] = ay
+        }
+    }
     for i: u64 in 0..DROPS {
         if w.owner[i] == GONE { continue }
         if w.flight[i] > 0.0 {
@@ -83,8 +97,13 @@ priv fn World.pull(mut w: World, dt: f32) {
         // Your own blood stays with you while the vessel tips, until you've picked a spout.
         // The Centrifuge would otherwise drag every pool off its heart, which gets swept along anyway.
         let give: f32 = if keeping && o == 1 { 0.2 } else if w.vessel == CENTRIFUGE && o > 0 { 0.25 } else { 1.0 }
-        w.vx[i] += push_x * dt * give
-        w.vy[i] += push_y * dt * give
+        if together && o > 0 {
+            w.vx[i] += (push_x + (along_x[o - 1] - push_x) * TOGETHER) * dt
+            w.vy[i] += (push_y + (along_y[o - 1] - push_y) * TOGETHER) * dt
+        } else {
+            w.vx[i] += push_x * dt * give
+            w.vy[i] += push_y * dt * give
+        }
         if o > 0 && w.hearts[o - 1].active == 1 {
             let h: Heart = w.hearts[o - 1]
             let dx: f32 = h.x - w.x[i]

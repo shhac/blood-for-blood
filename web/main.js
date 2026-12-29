@@ -3,13 +3,13 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
-import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, SIDES, STAR, SYRINGE, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, SIDES, STAR, SYRINGE, THICK, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17 };
 const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41 };
-const CARRY_MAX = 620, BRIM = 760;
+const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
 // What the forecast says about your shot, from ../duel/forecast.blood.
@@ -273,6 +273,7 @@ function reset(isDemo, pour) {
   demo = isDemo;
   blood.duel_start(world, newSeed(), run.vessel, run.carried, VESSELS[run.vessel].skill, view.turned ? 1 : 0, pour ? 1 : 0, isDemo ? 1 : 0);
   if (!isDemo) run.gifts.forEach((n, k) => { if (n) blood.duel_give(world, 0, k, n); });
+  if (!isDemo && run.thick) blood.duel_thicken(world, 0);
   views();
   const { land: size, field } = survey(world);
   land = size;
@@ -286,7 +287,7 @@ function reset(isDemo, pour) {
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
   seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
-  steady = each((p) => p === 0 ? run.carried : heart(p, HEART.held));
+  steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = 0;
   prize = null;
@@ -322,7 +323,7 @@ function tip() {
   if (run.vessel === DISH) run.exits = nextUp(run).map((to) => ({ to }));
   else {
     run.exits = [{ to: DISH }];
-    if (BIG.includes(run.vessel)) run.exits.splice(Math.random() < 0.5 ? 0 : 1, 0, { to: HEART_VESSEL, spring: true });
+    if (BIG.includes(run.vessel)) run.exits.splice(Math.random() < 0.5 ? 0 : 1, 0, { to: HEART_VESSEL, thick: true });
   }
   blood.duel_tip(world, run.exits.length, view.turned ? 1 : 0);
   seen.gone = match(MATCH.gone);
@@ -347,9 +348,9 @@ function leave() {
 }
 /// Swaps in the next vessel while only the pipe is in view, lined up so the blood never breaks.
 function arrive() {
-  const { to, spring } = run.exits[Math.min(match(MATCH.choice), run.exits.length) - 1];
+  const { to, thick } = run.exits[Math.min(match(MATCH.choice), run.exits.length) - 1];
   run.vessel = to;
-  if (spring) run.carried = BRIM;
+  if (thick) run.thick = true;
   if (to === DISH) run.jars = twoJars(run);
   else { run.stage++; run.path.push(to); }
   reset(false, true);
@@ -961,7 +962,7 @@ function works() {
     holes: run.vessel === DRAIN ? [WIDTH / 2, HEIGHT / 2, 7.4] : run.vessel === SYRINGE && !(view.turned && match(MATCH.phase) === TIPPING) ? [WIDTH / 2 + needle * 144, HEIGHT / 2, 5] : drains,
     plunger: [match(MATCH.press), needle],
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
-    glory, vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
+    glory, thick: run.thick && !demo ? 1 : 0, vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -1107,9 +1108,9 @@ function drawMarks(back, dt) {
   }
 }
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
-function relic(k, n, text) {
+function relic(src, n, text) {
   const li = document.createElement('li'), img = new Image();
-  img.src = `art/${GIFTS[k].art}.webp`;
+  img.src = src;
   img.alt = li.title = text;
   if (n > 1) li.className = 'twice';
   li.append(img);
@@ -1119,14 +1120,15 @@ function relic(k, n, text) {
 function showGifts() {
   $('gifts').replaceChildren(...run.gifts.flatMap((n, k) => {
     if (!n) return [];
-    const li = relic(k, n, `${GIFTS[k].name}${n > 1 ? ' ×2' : ''}: ${GIFTS[k].does[n - 1]}`);
+    const li = relic(`art/${GIFTS[k].art}.webp`, n, `${GIFTS[k].name}${n > 1 ? ' ×2' : ''}: ${GIFTS[k].does[n - 1]}`);
     if (prize?.kind === k) li.classList.add('new');
     return [li];
   }));
+  if (run.thick && !demo) $('gifts').append(relic('art/thick.svg', 1, `Thick blood: ${THICK.does}`));
   $('theirs').replaceChildren(...rivals.flatMap((p) => GIFTS.flatMap((_, k) => {
     const n = demo ? 0 : blood.duel_gift(world, p, k);
     if (!n) return [];
-    const li = relic(k, n, `${SIDES[p].name} has ${GIFTS[k].name}: ${GIFTS[k].theirs}`);
+    const li = relic(`art/${GIFTS[k].art}.webp`, n, `${SIDES[p].name} has ${GIFTS[k].name}: ${GIFTS[k].theirs}`);
     li.style.setProperty('--ring', SIDES[p].ring);
     return [li];
   })));
@@ -1164,11 +1166,11 @@ function buildScores() {
 /// A sign over each spout: what the next vessel looks like, and who's waiting in it.
 function offerSpouts() {
   const u = view.scale / dpr, apart = view.turned ? 42 : 62, two = run.exits.length > 1, floor = match(MATCH.holes) > 0;
-  $('spouts').replaceChildren(...run.exits.map(({ to: v, spring }, n) => {
-    if (spring || v === DISH) {
-      const [art, name, rule] = spring ? ['spring', 'The spring', `Straight to the Heart with ${BRIM} drops, but no jar`] : ['jar', 'The jars', 'Break one. Its power lasts the whole run'];
+  $('spouts').replaceChildren(...run.exits.map(({ to: v, thick }, n) => {
+    if (thick || v === DISH) {
+      const [art, name, rule] = thick ? ['thick', 'Thick blood', `No jar. ${THICK.does}`] : ['jar', 'The jars', 'Break one. Its power lasts the whole run'];
       const picture = new Image(), el = card(n, name, rule);
-      picture.src = spring ? 'art/spring.svg' : `art/${art}.webp`;
+      picture.src = thick ? 'art/thick.svg' : `art/${art}.webp`;
       picture.alt = '';
       el.classList.add('way');
       el.prepend(picture);
@@ -1244,7 +1246,8 @@ function hud() {
     el.classList.toggle('out', out);
   };
   mark(document.querySelector('.score.you'), lead > 20, you, false);
-  const total = match(MATCH.filled);
+  // Thick blood weighs more than the drops it's made of, so there's more in the vial.
+  const total = match(MATCH.filled) + (run.thick && !demo ? you * (1 - 1 / THICK.worth) : 0);
   let held = you;
   rivals.forEach((p, i) => {
     const has = conquered >= 0 ? 0 : heart(p, HEART.held), out = !has || !heart(p, HEART.active);
@@ -1366,7 +1369,7 @@ function between() {
   }
   blood.duel_frame(world);
   // You keep whatever you soak up on the way to a hole.
-  if (phase === TIPPING && match(MATCH.holes) && match(MATCH.choice) === 0) run.carried = heart(0, HEART.held);
+  if (phase === TIPPING && match(MATCH.holes) && match(MATCH.choice) === 0) run.carried = Math.min(CARRY_MAX, heart(0, HEART.held));
   // The slurping follows how much blood is on its way out of one vessel or into the next.
   const gone = match(MATCH.gone), was = flow;
   flow += (Math.min(1, Math.abs(gone - seen.gone) / 8) - flow) * 0.12;

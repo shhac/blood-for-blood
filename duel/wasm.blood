@@ -117,6 +117,10 @@ pub fn duel_jar(w: duel.World, i: u32, field: u32) -> f32 {
 @export("duel_give")
 pub fn duel_give(mut w: duel.World, side: u32, kind: u32, n: u32) { w.give(side.to_u64(), kind.to_u64(), n) }
 
+/// Thickens a side's blood.
+@export("duel_thicken")
+pub fn duel_thicken(mut w: duel.World, side: u32) { w.thicken(side.to_u64()) }
+
 /// How many of a power-up a side has.
 @export("duel_gift")
 pub fn duel_gift(w: duel.World, side: u32, kind: u32) -> u32 { w.gift(side.to_u64(), kind.to_u64()).to_u32() }
@@ -143,7 +147,7 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
         2 => h.vx
         3 => h.vy
         4 => h.charge
-        5 => h.held.to_f32()
+        5 => (w.blood(p) + 0.5).to_u32().to_f32()
         6 => h.active.to_f32()
         7 => w.inputs[p].aim_x
         8 => w.inputs[p].aim_y
@@ -224,6 +228,7 @@ pub fn root(flag: u32) -> f32 {
     let odd: f32 = duel_wall(w, 0.0, 0.0) * duel_pipe(w, 2, 0) * duel_gate(w, 0, 4) * duel_land(w, 0)
     duel_view(mut w, 0.0, 0.0, 0.0, 0.0)
     duel_give(mut w, 0, 0, 0)
+    duel_thicken(mut w, 1)
     odd *= duel_hole(w, 0, 2) + duel_jar(w, 0, 2)
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)

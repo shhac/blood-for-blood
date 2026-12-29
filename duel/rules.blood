@@ -36,6 +36,12 @@ const CHIP: f32 = 0.016
 const SORE_SECONDS: f32 = 0.9
 /// Held blood that's lost touch with its heart's pool turns loose after this long.
 const CUT_SECONDS: f32 = 2.0
+/// The Heart's valves take up to 3.4 seconds to come round again, so blood shut behind one gets longer.
+const CUT_HEART: f32 = 4.5
+/// How far blood can trail behind its pool before it's lost: in most vessels, in the big ones, and in the Heart.
+const SLACK: f32 = 22.0
+const SLACK_BIG: f32 = 60.0
+const SLACK_HEART: f32 = 90.0
 /// How close drops have to be to count as touching, and to their heart to count as its pool.
 const TIED: f32 = 5.8
 const TIED_HEART: f32 = 18.0
@@ -331,7 +337,7 @@ priv fn rams(h: Heart, nx: f32, ny: f32) -> bool {
 priv fn World.smash(mut w: World, p: u64, q: u64) {
     let me: Heart = w.hearts[p]
     let foe: Heart = w.hearts[q]
-    let most: u32 = (foe.held.to_f32() * w.smash_share(p)).to_u32()
+    let most: u32 = (foe.held.to_f32() * w.smash_share(p) * w.gives(q)).to_u32()
     let took: u32 = 0
     while took < most {
         let .Some(i) = w.nearest_held(q, me.x, me.y) else { break }
@@ -354,7 +360,8 @@ priv fn World.smash(mut w: World, p: u64, q: u64) {
 pub fn World.spill(mut w: World, p: u64, count: u32) {
     let h: Heart = w.hearts[p]
     let k: u32 = 0
-    while k < count {
+    let most: u32 = (count.to_f32() * w.gives(p) + 0.5).to_u32()
+    while k < most {
         let .Some(i) = w.nearest_held(p, h.x, h.y) else { return }
         let turn: f32 = w.random(0.0, 6.28318)
         let speed: f32 = w.random(110.0, 230.0)
@@ -428,14 +435,18 @@ pub fn World.land_jets(mut w: World, dt: f32) {
                 w.hearts[mine.to_u64() - 1].fed += 1
             } else {
                 // Splashes out to the sides and back, so the shooter can reach what it knocked loose.
-                w.knock(i, j)
-                w.leech(j, mine.to_u64() - 1)
+                let holds: bool = w.holds(theirs.to_u64() - 1)
+                if !holds {
+                    w.knock(i, j)
+                    w.leech(j, mine.to_u64() - 1)
+                }
                 if first { w.splinter(i, theirs) }
                 w.punch[i] -= grip(w.hearts[theirs.to_u64() - 1].clot)
                 w.chip(theirs.to_u64() - 1)
                 w.rattle(theirs.to_u64() - 1)
                 w.vx[i] *= 0.9
                 w.vy[i] *= 0.9
+                if holds { break }
                 w.hits += 1
                 w.hearts[mine.to_u64() - 1].dealt += 1
             }
@@ -470,6 +481,7 @@ priv fn World.splinter(mut w: World, i: u64, theirs: u8) {
         for k: u64 in 0..n {
             let j: u64 = near[k].to_u64()
             if w.owner[j] != theirs || w.flight[j] > 0.0 { continue }
+            if w.holds(theirs.to_u64() - 1) { break }
             w.knock(i, j)
             w.leech(j, p)
             w.hits += 1
@@ -484,8 +496,11 @@ priv fn World.chip(mut w: World, p: u64) {
     w.hearts[p].sore = SORE_SECONDS
 }
 
+/// How long cut-off blood has to get back to its pool.
+pub fn grace(vessel: u32) -> f32 { if vessel == HEART { CUT_HEART } else { CUT_SECONDS } }
+
 /// Finds held blood that no longer touches its heart's pool, because a valve shut on it or a shot threw
-/// it clear. It has a couple of seconds to get back before it belongs to nobody.
+/// it clear. It has a few seconds to get back before it belongs to nobody.
 pub fn World.cut_loose(mut w: World, dt: f32) {
     let near: [u32; 64] = [0; 64]
     let tied: [u8; 2000] = [0; 2000]
@@ -527,7 +542,7 @@ pub fn World.cut_loose(mut w: World, dt: f32) {
             continue
         }
         w.cut[i] += dt
-        if w.cut[i] < CUT_SECONDS { continue }
+        if w.cut[i] < grace(w.vessel) { continue }
         w.cut[i] = 0.0
         w.owner[i] = 0
         w.soak[i] = 0.0
@@ -563,12 +578,13 @@ priv fn World.strike_heart(mut w: World, i: u64, mine: u8) -> bool {
     false
 }
 
+pub fn slack(vessel: u32) -> f32 { if vessel == HEART { SLACK_HEART } else if roams(vessel) { SLACK_BIG } else { SLACK } }
+
 /// Loose blood joins whichever single side it has been touching. Contested blood stays loose, and
 /// blood dragged too far from its heart comes loose.
 pub fn World.soak_up(mut w: World, dt: f32) {
     let leash: [f32; 4] = [0.0; 4]
-    // A pool strung out through a valve gets longer to catch up.
-    let slack: f32 = if roams(w.vessel) { 60.0 } else { 22.0 }
+    let slack: f32 = slack(w.vessel)
     for p: u64 in 0..SIDES { leash[p] = w.reach(p) * 1.7 + slack }
     for i: u64 in 0..DROPS {
         if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }
@@ -616,13 +632,13 @@ priv fn World.judge(mut w: World) {
     // Once you're out there's nothing left to watch.
     if w.time_left > 0.0 && w.hearts[0].active == 1 { return }
     w.phase = FINISHED
-    let best: u32 = 0
+    let best: f32 = 0.0
     for p: u64 in 0..SIDES {
-        let held: u32 = if w.hearts[p].active == 1 { w.hearts[p].held } else { 0 }
+        let held: f32 = if w.hearts[p].active == 1 { w.blood(p) } else { 0.0 }
         if held > best {
             best = held
             w.winner = (p + 1).to_u32()
-        } else if held == best && held > 0 {
+        } else if held == best && held > 0.0 {
             w.winner = 0
         }
     }

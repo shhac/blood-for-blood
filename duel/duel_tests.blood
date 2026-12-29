@@ -434,13 +434,23 @@ test "you pour into the next vessel with everything you carried" {
     }
 }
 
-test "the spring fills you up, and leaves the rivals less" {
-    let plain = World.start(9, HEART, 620, 0)
-    let w = World.start(9, HEART, 760, 0)
-    assert w.hearts[0].held == 760 && w.hearts[1].held + 40 < plain.hearts[1].held
-    w.pour_in()
-    w.play(240)
-    assert w.phase == PLAYING && w.hearts[0].held > 700 && w.leaks() == 0
+test "thick blood counts for more and is harder to knock loose" {
+    let plain = World.start(9, HEART, 500, 0)
+    let w = World.start(9, HEART, 500, 0)
+    w.thicken(0)
+    assert w.hearts[0].held == 500 && w.blood(0) > plain.blood(0) + 90.0 && w.blood(1) == plain.blood(1)
+    plain.spill(0, 100)
+    w.spill(0, 100)
+    plain.count_held()
+    w.count_held()
+    assert plain.hearts[0].held == 400 && w.hearts[0].held == 415
+    // With less room taken up than a rival, it still wins on weight.
+    let last = World.basin(9)
+    last.thicken(0)
+    last.spill(0, 60)
+    last.time_left = 0.001
+    last.frame()
+    assert last.hearts[0].held < last.hearts[1].held && last.winner == 1
 }
 
 test "loose blood goes down the Drain" {
@@ -586,6 +596,17 @@ test "blood cut off from its pool turns loose, unless it gets back in time" {
     once.cut_loose(1.0)
     once.count_held()
     assert once.hearts[0].held == 460 && once.hearts[1].held == 500
+}
+
+test "a big pool in the Heart loses little to the valves" {
+    let w = World.start(6, HEART, 620, 0)
+    let least: u32 = 620
+    // Four beats, with nobody close enough to interfere.
+    for _n: u64 in 0..13 {
+        w.play(60)
+        least = std.num.min(least, w.hearts[0].held)
+    }
+    assert least > 520
 }
 
 test "rivals bring a power-up of their own, but not to the Basin" {

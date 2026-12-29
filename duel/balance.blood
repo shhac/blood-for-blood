@@ -13,14 +13,18 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.
     let first: u64 = std.num.parse_u64(args[2])?
     let rounds: u64 = std.num.parse_u64(args[3])?
     let skill: f32 = if args.len() > 4 { std.num.parse_u64(args[4])?.to_f32() / 100.0 } else { 0.8 }
-    let line = if args[0] == "duel" { duels(first, rounds, skill) } else if args[0] == "escape" {
+    let line = if args[0] == "bleed" {
+        let carried: u32 = if args.len() > 5 { std.num.parse_u64(args[5])?.to_u32() } else { 450 }
+        let gifts: u64 = if args.len() > 7 { std.num.parse_u64(args[7])? } else { 0 }
+        bleeding(kind, first, rounds, skill, carried, gifts)
+    } else if args[0] == "duel" { duels(first, rounds, skill) } else if args[0] == "escape" {
         escapes(kind, first, rounds)
     } else if args[0] == "aim" {
         aims(kind, first, rounds)
     } else if args[0] == "vessel" {
         let carried: u32 = if args.len() > 5 { std.num.parse_u64(args[5])?.to_u32() } else { 450 }
         let style: u32 = if args.len() > 6 { std.num.parse_u64(args[6])?.to_u32() } else { 4 }
-        // One digit for each power-up, in the order of gifts.blood.
+        // One digit for each power-up, in the order of gifts.blood. A 1 in front thickens your blood.
         let gifts: u64 = if args.len() > 7 { std.num.parse_u64(args[7])? } else { 0 }
         vessels(kind, first, rounds, skill, carried, style, gifts)
     } else {
@@ -360,6 +364,7 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, 
             w.give(0, duel.GIFTS - 1 - k, (left % 10).to_u32())
             left /= 10
         }
+        if left > 0 { w.thicken(0) }
         let person = someone()
         let f: u64 = 0
         while w.phase == duel.PLAYING {
@@ -388,4 +393,85 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, 
         seconds += full - w.time_left
     }
     "vessel $vessel skill ${(skill * 100.0).to_u64()} carried $carried: won ${won[1]} of $rounds (black ${won[2]}, yellow ${won[3]}, phlegm ${won[4]}), ended early $early, you drained $out, held ${held[0] / rounds} / ${held[1] / rounds} ${held[2] / rounds} ${held[3] / rounds}, seconds ${(seconds / rounds.to_f32()).to_u64()}, jets ${jets / rounds}, hits ${hits / rounds}, gone ${gone / rounds}, clashes $clashes, smashes by you $landed, by rivals $taken, torn $torn\n"
+}
+
+/// Where a casual player's blood goes, by how much they're holding: 0 to 200 drops, 200 to 400 and so on.
+/// "cut" is blood a valve or a shot parted from the pool, "left" is blood that fell too far behind,
+/// "knocked" is everything else that turned loose, and "swing" is the mean change over ten seconds.
+priv fn bleeding(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, gifts: u64) -> str {
+    let time: [f32; 5] = [0.0; 5]
+    let cut: [u32; 5] = [0; 5]
+    let left: [u32; 5] = [0; 5]
+    let knocked: [u32; 5] = [0; 5]
+    let fired: [u32; 5] = [0; 5]
+    let soaked: [u32; 5] = [0; 5]
+    let big: [u32; 5] = [0; 5]
+    let curve: [u32; 13] = [0; 13]
+    let swing: f32 = 0.0
+    let swings: f32 = 0.0
+    let won: u32 = 0
+    for s: u64 in first..(first + rounds) {
+        let w = duel.World.start(s + 900, vessel, carried, 0)
+        for p: u64 in 1..duel.SIDES { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
+        w.arm_rivals()
+        let rest: u64 = gifts
+        for k: u64 in 0..duel.GIFTS {
+            w.give(0, duel.GIFTS - 1 - k, (rest % 10).to_u32())
+            rest /= 10
+        }
+        if rest > 0 { w.thicken(0) }
+        let person = someone()
+        let f: u64 = 0
+        let was: [u8; 2000] = [0; 2000]
+        let due: [f32; 2000] = [0.0; 2000]
+        let burst: u32 = 0
+        let start: u32 = w.hearts[0].held
+        let last: u32 = start
+        while w.phase == duel.PLAYING {
+            w.inputs[0] = w.casually(mut person, f)
+            for i: u64 in 0..duel.DROPS {
+                was[i] = if w.flight[i] > 0.0 { 77 } else { w.owner[i] }
+                due[i] = w.cut[i]
+            }
+            let b: u64 = std.num.min(w.hearts[0].held / 200, 4).to_u64()
+            let size: u32 = w.hearts[0].held
+            if f % 600 == 0 {
+                curve[std.num.min(f / 600, 12)] += w.hearts[0].held
+                if f > 0 {
+                    swing += (size.to_f32() - last.to_f32()).abs()
+                    swings += 1.0
+                }
+                last = size
+            }
+            w.frame()
+            time[b] += 1.0 / 60.0
+            for i: u64 in 0..duel.DROPS {
+                if was[i] == 0 && w.owner[i] == 1 { soaked[b] += 1 }
+                if was[i] != 1 { continue }
+                if w.flight[i] > 0.0 && w.owner[i] == 1 { fired[b] += 1 }
+                if w.owner[i] == 1 { continue }
+                if due[i] > duel.grace(vessel) - 0.12 {
+                    cut[b] += 1
+                    burst += 1
+                } else if duel.length(w.x[i] - w.hearts[0].x, w.y[i] - w.hearts[0].y) > w.reach(0) * 1.7 + duel.slack(vessel) - 5.0 {
+                    left[b] += 1
+                    burst += 1
+                } else { knocked[b] += 1 }
+            }
+            f += 1
+            // One beat of the Heart is about three seconds.
+            if f % 180 == 0 {
+                if burst * 100 > size * 15 { big[b] += 1 }
+                burst = 0
+            }
+        }
+        if w.winner == 1 { won += 1 }
+    }
+    let line = "bleed vessel $vessel carried $carried won $won of $rounds swing ${(swing / std.f32.max(swings, 1.0)).to_u64()} curve"
+    for k: u64 in 0..13 { line.push(" ${curve[k].to_u64() / rounds}") }
+    line.push("\n")
+    for b: u64 in 0..5 {
+        line.push("  band $b seconds ${time[b].to_u64()} cut ${cut[b]} left ${left[b]} knocked ${knocked[b]} fired ${fired[b]} soaked ${soaked[b]} big ${big[b]}\n")
+    }
+    line
 }

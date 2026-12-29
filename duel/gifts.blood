@@ -30,6 +30,9 @@ const THIRST_REACH: f32 = 0.25
 /// Second heart: it beats when you're down to this many drops, and takes this many back.
 const LAST_DROPS: u32 = 40
 const REVIVED: u32 = 150
+/// Thick blood: how much more each drop is worth, and the share of blood that holds on when it's hit.
+const THICK_WORTH: f32 = 1.2
+const THICK_HOLDS: f32 = 0.15
 /// How full a shot has to be to splinter.
 const FULL: f32 = 0.95
 
@@ -47,6 +50,19 @@ pub fn World.arm_rivals(mut w: World) {
     if w.vessel == BASIN { return }
     for p: u64 in 1..SIDES { if w.hearts[p].active == 1 { w.give(p, signature(p), 1) } }
 }
+
+/// Thickens a heart's blood: it counts for more without taking up more room, and it's harder to knock loose.
+/// It's what you get instead of a jar.
+pub fn World.thicken(mut w: World, p: u64) { if p < SIDES { w.thick[p] = 1 } }
+
+/// How much blood a heart has, by weight. This is what wins a duel.
+pub fn World.blood(w: World, p: u64) -> f32 { w.hearts[p].held.to_f32() * (if w.thick[p] == 1 { THICK_WORTH } else { 1.0 }) }
+
+/// The share of a blow that thick blood still feels.
+pub fn World.gives(w: World, p: u64) -> f32 { if w.thick[p] == 1 { 1.0 - THICK_HOLDS } else { 1.0 } }
+
+/// Whether one drop holds on when it's hit.
+pub fn World.holds(mut w: World, p: u64) -> bool { w.thick[p] == 1 && w.random(0.0, 1.0) < THICK_HOLDS }
 
 pub fn World.gift(w: World, p: u64, kind: u64) -> f32 { w.gifts[p * GIFTS + kind].to_f32() }
 

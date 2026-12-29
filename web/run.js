@@ -10,7 +10,7 @@ export const VESSELS = [
   { name: 'Centrifuge', skill: 40, rule: 'Ride the rim for speed. Shots curve' },
   { name: 'Star', skill: 64, rule: 'Blood pools in the arms. Lit arms flush it out' },
   { name: 'Cradle', skill: 78, rule: 'It rocks. Let the blood come to you' },
-  { name: 'Heart', skill: 36, rule: 'Valves open on the beat. Side passages stay open' },
+  { name: 'Heart', skill: 70, rule: 'Valves open on the beat. Side passages stay open' },
   { name: 'The dish', skill: 0, rule: 'Smash or shoot a jar to keep what’s inside' },
   { name: 'Syringe', skill: 65, rule: 'The plunger closes in. Mind the needle' },
   { name: 'Wound', skill: 60, rule: 'Spilled blood sets hard. Shoot through it' },
@@ -28,6 +28,8 @@ export const GIFTS = [
   { name: 'Second heart', art: 'relic-second', does: ['Down to 40 drops, it pulls 150 back. Once a duel', 'Down to 40 drops, it pulls 150 back. Twice a duel'] },
 ];
 export const GIFT_MOST = 2;
+// What you get if you leave the jars alone. `worth` is the same as THICK_WORTH in ../duel/gifts.blood.
+export const THICK = { worth: 1.2, does: 'Your blood counts for 20% more and is harder to knock loose' };
 // You're blood. The rivals are the other three humours, each in its own colour.
 export const SIDES = [
   { name: 'You', art: 'heart-you', light: '#fff1dc', ring: '#ff4552', edge: [255, 69, 82], halo: 'rgb(40 0 6 / .75)' },
@@ -38,11 +40,11 @@ export const SIDES = [
 const TIERS = [[], [DRAIN, 2, 3, SYRINGE], [CENTRIFUGE, STAR, CRADLE, WOUND]];
 
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
-/// `&gifts=0010200` hands out power-ups, one digit each.
+/// `&gifts=0010200` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
 export function newRun(query) {
   const vessel = Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = vessel === HEART_VESSEL ? 3 : Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
-  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, path: vessel === DISH ? [0] : [...[0, 1, 4].slice(0, stage), vessel], exits: [], jars: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
+  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[0, 1, 4].slice(0, stage), vessel], exits: [], jars: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
 }
 /// The vessels on offer after this one: two of four, then the Heart.
 export function nextUp(run) {

@@ -41,13 +41,13 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 
 - **In the Wound you build your own cover.** Bleed on a spot and leave it, and it sets in a few seconds. A shot, a run-up or a tear turns it back into blood you can drink, and leaning on it wears through.
 - **The Centrifuge, the Star, the Wound and the Heart are bigger than the screen,** so the view follows you, and those duels last two minutes. A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.
-- **The Centrifuge, the Star and the Wound drain through two holes in the floor.** One leads to the jars. The other is a spring, which fills you up to 760 and takes you straight to the Heart without a jar.
+- **The Centrifuge, the Star and the Wound drain through two holes in the floor.** One leads to the jars. The other skips the jar and thickens your blood for the Heart: every drop counts for a fifth more without taking up more room, and is harder to knock loose.
 - **You carry your blood** from duel to duel, between 300 and 620 drops of it.
 - **What you don't bring, your rivals get.**
 - **Lose, and you get one more try.** Each win gives you a new one.
 - **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Leech, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=0010200` hands out power-ups, with one digit for each in the order below.
+To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=0010200` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
 
 ## Power-ups
 
@@ -73,7 +73,7 @@ You can hold each of these twice, and you keep them until the run ends.
 - **Firing along the wall** slides you out of a corner.
 - **Falling behind** makes your hits stronger.
 - **Loose blood** is pale and belongs to nobody. Touch it to soak it up.
-- **Blood that gets cut off** from your pool, by a closing valve or a turning drum, goes pale. If it can't rejoin you within two seconds, it turns loose for anyone to take.
+- **Blood that gets cut off** from your pool, by a closing valve or a turning drum, goes pale. If it can't rejoin you within two seconds, it turns loose for anyone to take. In the Heart it gets four and a half, long enough for the valve to open again.
 - **When hearts touch,** both bleed, more the faster they meet.
 - **Smashing** into a heart after a run-up tears blood straight from it, shatters its clot and spoils its shot. You have to swim at it yourself: being swept along doesn't count. Then you're deep in its blood, right in front of it. A hit on the way in breaks your run-up.
 - **Head on,** when both have a run-up, nobody wins: both burst, and the faster you meet the more you lose.

@@ -11,7 +11,7 @@ layout(location=1) in float px; layout(location=2) in float py;
 layout(location=3) in float vx; layout(location=4) in float vy;
 layout(location=5) in float flight; layout(location=6) in float owner;
 layout(location=7) in float cut; // Seconds since it was cut off from its pool, or how long it has been drying.
-uniform float back, mist; uniform vec4 seen; // The part of the world being drawn: its corner, then its size.
+uniform float back, mist, grace; uniform vec4 seen; // The part of the world being drawn: its corner, then its size.
 out vec2 uv; flat out vec4 kind; flat out vec4 other;
 void main() {
   if (owner > 4.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
@@ -57,8 +57,8 @@ void main() {
   kind = vec4(owner == 1.0, owner == 2.0, owner == 0.0, 1.0);
   other = vec4(owner == 3.0, owner == 4.0, shade, scab ? 1.0 : owner == 0.0 ? 0.42 * smoothstep(0.6, 3.5, cut) : 0.0);
   // Blood that's been cut off pales until it's nobody's.
-  if (cut > 0.3 && owner > 0.0) {
-    float pale = mix(0.42, 0.62, smoothstep(0.3, 1.8, cut));
+  if (cut > 0.15 * grace && owner > 0.0) {
+    float pale = mix(0.42, 0.62, smoothstep(0.15, 0.9, cut / grace));
     kind = mix(kind, vec4(0.0, 0.0, 1.0, 1.0), pale);
     other.xy *= 1.0 - pale;
   }
@@ -165,6 +165,7 @@ uniform vec2 down; uniform float squeeze, spin;
 uniform vec2 drum[3]; // The Centrifuge's: which way each piece of its wall lies.
 uniform vec3 holes[2]; uniform int holeCount; // x, y, size
 uniform vec2 plunger; // The Syringe's: how far in its plunger is, and which way the needle points.
+uniform float thick; // 1 once your blood has thickened.
 uniform float glory; // How far the gold has spread through the table, once the Heart is yours.
 uniform vec3 warned, flushed; // Arms of the Star, or tears in the Wound: which way they lie, then how far along the warning or the flush is.
 out vec4 color;
@@ -394,13 +395,16 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   // Every drop has its own shade, so the pools show streaks that fold and stretch as they flow.
   float streak = clamp((o.b / max(t, 0.001) - 0.5) * 3.4, -1.0, 1.0);
   // Spilled blood lies flatter: a wet film with a raised edge, not a bead.
-  vec2 tilt = -lip * mix(1.7, 0.95, share.b) - swell * mix(0.42, 0.10, share.b) - ruffle * 0.18 * deep;
-  tilt += (ripple(w, hearts[0]) * share.r + ripple(w, hearts[1]) * share.g + ripple(w, hearts[2]) * extra.x + ripple(w, hearts[3]) * extra.y) * deep;
+  // Thick blood stands taller, moves slower and is a richer red.
+  float rich = thick * share.r;
+  vec2 tilt = -lip * mix(1.7, 0.95, share.b) * (1.0 + 0.7 * rich) - swell * mix(0.42, 0.10, share.b) - ruffle * 0.18 * deep * (1.0 - 0.6 * rich);
+  tilt += (ripple(w, hearts[0]) * share.r * (1.0 - 0.5 * thick) + ripple(w, hearts[1]) * share.g + ripple(w, hearts[2]) * extra.x + ripple(w, hearts[3]) * extra.y) * deep;
   vec3 n = normalize(vec3(tilt, 1.0));
 
   vec3 crimson = mix(vec3(0.88, 0.075, 0.09), vec3(0.50, 0.004, 0.028), deep);
   crimson *= 1.0 + streak * 0.07 * deep;
   crimson.r += max(streak, 0.0) * 0.03 * deep;
+  crimson *= mix(vec3(1.0), vec3(0.86, 0.80, 1.25), rich);
   vec3 ink = mix(vec3(0.20, 0.16, 0.25), vec3(0.030, 0.022, 0.046), smoothstep(0.0, 0.75, deep));
   // The rival's blood has an oily film that turns violet and teal with the angle and the flow.
   float film = n.x * 1.9 - n.y * 1.3 + streak * 1.15 + time * 0.05;
@@ -428,6 +432,9 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   body += room(r) * fresnel;
   body += vec3(0.42, 0.36, 0.46) * smoothstep(0.02, 0.75, dot(r.xy, light)) * (0.06 + 0.26 * share.g);
   body += pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 160.0) * 0.35;
+  // A thread of gold runs round the edge of thick blood.
+  float thread = smoothstep(EDGE + 0.10, EDGE + 0.22, t) * (1.0 - smoothstep(EDGE + 0.42, EDGE + 0.62, t)) * smoothstep(0.75, 0.95, share.r) * thick;
+  body = mix(body, GOLD * (0.55 + 0.75 * max(dot(n, l), 0.0)), thread * 0.85);
   // Drying blood goes dull and dark, and a scab is a rough crust with cracks in it.
   float dry = smoothstep(0.05, 0.72, o.a / max(t, 0.001));
   if (dry > 0.0) {
@@ -710,6 +717,7 @@ export function makeRenderer(canvas) {
     gl.useProgram(splat.p);
     gl.uniform4fv(splat.u.seen, seen);
     gl.uniform1f(splat.u.back, back);
+    gl.uniform1f(splat.u.grace, works.vessel === 7 ? 4.5 : 2); // The same as in ../duel/rules.blood.
     gl.uniform1f(splat.u.gain, gain);
     gl.bindVertexArray(vao);
     for (const mist of [0, 1, 2, 3]) {
@@ -793,6 +801,7 @@ export function makeRenderer(canvas) {
     gl.uniform2f(look.u.grid, land.cols, land.rows);
     gl.uniform4fv(look.u.seen, seen);
     gl.uniform1i(look.u.vessel, works.vessel);
+    gl.uniform1f(look.u.thick, works.thick);
     gl.uniform1i(look.u.pipeCount, works.pipes.length / 4);
     if (works.pipes.length) gl.uniform4fv(look.u['pipes[0]'], works.pipes);
     gl.uniform1i(look.u.gateCount, works.gap.length);
