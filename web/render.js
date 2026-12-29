@@ -162,6 +162,7 @@ uniform vec4 gates[4]; uniform float gap[4]; // two hinges, and how far open
 uniform vec2 down; uniform float squeeze, spin;
 uniform vec2 drum[3]; // The Centrifuge's: which way each piece of its wall lies.
 uniform vec3 holes[2]; uniform int holeCount; // x, y, size
+uniform float glory; // How far the gold has spread through the table, once the Heart is yours.
 uniform vec3 warned, flushed; // Arms of the Star: which way they lie, then how far along the warning or the flush is.
 out vec4 color;
 const float EDGE = 0.62;
@@ -438,6 +439,10 @@ void main() {
     vec3 table = mix(vec3(0.070, 0.036, 0.041), vec3(0.115, 0.050, 0.056), cloud(w * 0.03 + 4.0));
     table += vec3(0.10, 0.045, 0.045) * exp(-vein * 70.0) * 0.55;
     table *= 1.0 + 0.7 * exp(-d * 0.02);
+    // Winning the Heart mends the cracks in the table with gold, and each beat runs out along them.
+    float spread = smoothstep(0.0, 60.0, glory * 420.0 - d), beat = exp(-pow((d - hearts[0].z * 190.0) * 0.022, 2.0)) * exp(-hearts[0].z * 0.9);
+    table = mix(table, table * vec3(1.5, 1.15, 0.95), spread);
+    table += GOLD * (exp(-vein * 85.0) * (0.55 + 0.9 * beat) + exp(-vein * 16.0) * (0.05 + 0.16 * beat)) * spread;
     table *= 1.0 - 0.80 * exp(-max(wall(w + light * 7.0) - rim, 0.0) * 0.11);
     c = mix(glaze, table, smoothstep(rim - px, rim + px, d));
   } else {
@@ -702,6 +707,7 @@ export function makeRenderer(canvas) {
     gl.uniform2fv(look.u['drum[0]'], works.drum);
     gl.uniform1i(look.u.holeCount, works.holes.length / 3);
     if (works.holes.length) gl.uniform3fv(look.u['holes[0]'], works.holes);
+    gl.uniform1f(look.u.glory, works.glory);
     gl.uniform3fv(look.u.warned, works.warned);
     gl.uniform3fv(look.u.flushed, works.flushed);
     gl.uniform1i(look.u.stain, 1);

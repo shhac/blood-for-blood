@@ -182,6 +182,11 @@ pub struct World {
     pending: u32
     choice: u32
     poured: f32
+    /// While you're picking a way out: seconds since you last steered, and how hard you're being eased along, 0 to 1.
+    idle: f32
+    lure: f32
+    /// How long you've been leaning into a spout.
+    lean: f32
     home_x: f32
     home_y: f32
     turn: u64
@@ -252,7 +257,7 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
         turned: 0.0, drum_way: [0.0; 6], arm: 1, warn: 0.0, flushing: 0, surge: 0.0, holes: [no_hole(); 2], hole_count: 0,
         jars: [no_jar(); 2], jar_count: 0, broken: 0,
         gifts: [0; 28], crust: [0; 4], parry: [0.0; 4], crust_wait: [0.0; 4], spares: [0; 4], parries: 0, parried: 0, revivals: 0, revived: 0,
-        gone: 0, pending: 0, choice: 0, poured: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0,
+        gone: 0, pending: 0, choice: 0, poured: 0.0, idle: 0.0, lure: 0.0, lean: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0,
         touch: [0; 2000], punch: [0.0; 2000], soak: [0.0; 2000],
         old_x: [0.0; 2000], old_y: [0.0; 2000], cell_start: [0; 6433], cell_drop: [0; 2000],
         hearts: [no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 4], brains: [no_brain(); 4],

@@ -4,26 +4,26 @@ export const BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_V
 // `skill` runs from 0 to 100. See tools/balance.ps1 for how a casual player fares in each.
 export const VESSELS = [
   { name: 'Basin', skill: 45, rule: '' },
-  { name: 'Drain', skill: 80, rule: 'Loose blood runs away down the hole. Keep your distance' },
-  { name: 'Hourglass', skill: 45, rule: 'Blood runs to one bulb, then the glass turns' },
+  { name: 'Drain', skill: 80, rule: 'Stay clear. The hole drains your blood too' },
+  { name: 'Hourglass', skill: 45, rule: 'Blood runs to one bulb, then back again' },
   { name: 'Sieve', skill: 92, rule: 'The pegs break up shots. Fire through the gaps' },
-  { name: 'Centrifuge', skill: 40, rule: 'Ride the rim for speed, or cut through the drum' },
-  { name: 'Star', skill: 64, rule: 'Blood gathers in the arms. When one lights up, it’s about to flush' },
+  { name: 'Centrifuge', skill: 40, rule: 'Ride the rim for speed. Shots curve' },
+  { name: 'Star', skill: 64, rule: 'Blood pools in the arms. Lit arms flush it out' },
   { name: 'Cradle', skill: 78, rule: 'It rocks. Let the blood come to you' },
-  { name: 'Heart', skill: 36, rule: 'Every beat sweeps you through the valves. The side passages never shut' },
-  { name: 'The dish', skill: 0, rule: 'Take a run at the jar you want, or shoot it' },
+  { name: 'Heart', skill: 36, rule: 'Valves open on the beat. Side passages stay open' },
+  { name: 'The dish', skill: 0, rule: 'Smash or shoot a jar to keep what’s inside' },
 ];
 /// The ones where the view follows you. They drain through holes in the floor instead of tipping.
 export const BIG = [CENTRIFUGE, STAR, HEART_VESSEL];
-// What the jars hold: what one does, then what a second one changes.
+// What the jars hold: what one does, then what having two does. Rivals only ever bring the ones with `theirs`.
 export const GIFTS = [
-  { name: 'Ram’s horn', art: 'relic-ram', does: ['Quicker run-ups, and smashes tear away half as much again', 'Run-ups are quicker still, and smashes tear away double'] },
-  { name: 'Scab', art: 'relic-scab', does: ['You clot faster, and a full clot throws a shot back', 'You clot faster still, and throw shots back twice as often'] },
-  { name: 'Leech', art: 'relic-leech', does: ['Some of the blood you knock loose swims to you', 'Twice as much of the blood you knock loose swims to you'] },
-  { name: 'Splinter', art: 'relic-splinter', does: ['Full shots burst where they hit', 'Full shots burst twice as hard'] },
-  { name: 'Backdraft', art: 'relic-backdraft', does: ['Shots hit harder and throw you back, hard enough to ram with', 'Shots hit harder still, and throw you back further'] },
-  { name: 'Thirst', art: 'relic-thirst', does: ['You drink loose blood from further away', 'You drink loose blood from half as far away again'] },
-  { name: 'Second heart', art: 'relic-second', does: ['Nearly drained, you come back once each duel', 'Nearly drained, you come back twice each duel'] },
+  { name: 'Ram’s horn', art: 'relic-ram', does: ['Faster run-ups. Smashes steal 15%, not 10%', 'Even faster run-ups. Smashes steal 20%, not 15%'] },
+  { name: 'Scab', art: 'relic-scab', does: ['Clot faster. A full clot throws a shot back', 'Clot even faster, and throw shots back twice as often'] },
+  { name: 'Leech', art: 'relic-leech', does: ['Some of the blood you knock loose swims to you', 'Twice as much of the blood you hit swims to you'], theirs: 'some of the blood it knocks loose swims to it' },
+  { name: 'Splinter', art: 'relic-splinter', does: ['Full charges knock extra blood loose', 'Full charges knock even more blood loose'] },
+  { name: 'Backdraft', art: 'relic-backdraft', does: ['Harder shots, with enough recoil to smash with', 'Even harder shots, and even more recoil'], theirs: 'its shots hit harder and throw it back further' },
+  { name: 'Thirst', art: 'relic-thirst', does: ['Soak up loose blood from 25% further away', 'Soak up loose blood from 50% further away'], theirs: 'it soaks up loose blood from 25% further away' },
+  { name: 'Second heart', art: 'relic-second', does: ['Down to 40 drops, it pulls 150 back. Once a duel', 'Down to 40 drops, it pulls 150 back. Twice a duel'] },
 ];
 export const GIFT_MOST = 2;
 // You're blood. The rivals are the other three humours, each in its own colour.

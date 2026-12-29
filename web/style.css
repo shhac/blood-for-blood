@@ -151,6 +151,8 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
   text-align: center;
   background: radial-gradient(ellipse at center, rgb(19 10 11 / .86), rgb(19 10 11 / .62));
 }
+/* The gold shows round the edges once you've won it all. */
+.won .panel { background: radial-gradient(ellipse at center, rgb(19 10 11 / .84) 20%, rgb(19 10 11 / .5) 55%, rgb(19 10 11 / .08)); }
 [data-screen="title"] #title, [data-screen="result"] #result, [data-screen="paused"] #paused { display: flex; }
 h1, h2 { font: italic 600 clamp(52px, 11vmin, 128px)/.95 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 h2 { font-size: clamp(44px, 8vmin, 92px); }
@@ -191,6 +193,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   .keyboard { display: none; }
   .thumbs { display: block; }
 }
+.sticks, .gamepad .keyboard, .gamepad .thumbs { display: none; }
+.gamepad .sticks { display: block; }
 #trophy { width: 132px; height: 132px; margin-bottom: -8px; }
 
 #hint, #call { position: fixed; left: 0; right: 0; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }

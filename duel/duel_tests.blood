@@ -372,13 +372,44 @@ test "nobody gets stuck while the vessel tips, even swimming the wrong way" {
         for way: u64 in 0..5 {
             let w = World.start(12, vessel, 500, (way % 2).to_u32())
             w.tip(1 + (way % 2).to_u32())
-            for _n: u64 in 0..1000 {
+            for _n: u64 in 0..1700 {
                 if w.choice != 0 { break }
                 w.inputs[0].move_x = if way == 0 { -1.0 } else if way == 1 { 1.0 } else { 0.0 }
                 w.inputs[0].move_y = if way == 2 { -1.0 } else if way == 3 { 1.0 } else { 0.0 }
                 w.play(1)
             }
             assert w.choice != 0
+        }
+    }
+}
+
+test "you can take your time over a way out, and change your mind on the way" {
+    for vessel: u32 in 0..9 {
+        if vessel == HEART { continue }
+        for tall: u32 in 0..2 {
+            let w = World.start(8, vessel, 620, tall)
+            w.tip(2)
+            w.play(360)
+            assert w.choice == 0
+            // Right into the first, then back to the second.
+            for _n: u64 in 0..1000 {
+                let (_right, below) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
+                let near: bool = if w.hole_count > 0 { length(w.hearts[0].x - w.holes[0].x, w.hearts[0].y - w.holes[0].y) < 26.0 } else { below > w.half_height() - 6.0 }
+                if near { break }
+                let (go_x, go_y) = w.to_spout(0)
+                w.inputs[0].move_x = go_x
+                w.inputs[0].move_y = go_y
+                w.play(1)
+            }
+            assert w.choice == 0 && w.hearts[0].held > 600
+            for _n: u64 in 0..1000 {
+                if w.choice != 0 { break }
+                let (go_x, go_y) = w.to_spout(1)
+                w.inputs[0].move_x = go_x
+                w.inputs[0].move_y = go_y
+                w.play(1)
+            }
+            assert w.choice == 2
         }
     }
 }

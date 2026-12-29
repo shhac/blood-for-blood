@@ -1,6 +1,6 @@
 // Every sound is synthesised, so there's nothing to download.
 export function makeSound() {
-  let ctx, out, world, muffle, hiss, charge, falls, muted = false, lastSplat = 0;
+  let ctx, out, world, muffle, hiss, charge, falls, glow, muted = false, lastSplat = 0;
   const start = () => {
     if (ctx) { ctx.resume(); return; }
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -48,6 +48,19 @@ export function makeSound() {
     low.Q.value = 0.8;
     wash.connect(low).connect(falls.level).connect(world);
     wash.start();
+    // The chord that takes over from the heartbeat when you win it all: a low fifth, each note doubled
+    // slightly out of tune so it shimmers.
+    glow = ctx.createGain();
+    glow.gain.value = 0;
+    glow.connect(out);
+    for (const [f, k] of [[98, 0.5], [146.8, 0.34], [196, 0.26], [293.7, 0.13]]) for (const off of [-0.35, 0.4]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = f > 150 ? 'sine' : 'triangle';
+      o.frequency.value = f + off;
+      g.gain.value = k / 2;
+      o.connect(g).connect(glow);
+      o.start();
+    }
   };
   const thump = (at, from, to, long, loud, shape = 'sine') => {
     const o = ctx.createOscillator(), g = ctx.createGain();
@@ -131,6 +144,33 @@ export function makeSound() {
       }
       // Close to death, the rest of the world goes muffled.
       muffle.frequency.setTargetAtTime(fear > 0.75 ? 1100 : 18000, at, 0.25);
+    },
+    // After the last win the lub-dub turns into this: one deep, easy beat, with a broken chord rung over
+    // it and a glow that swells and sinks. `n` counts the beats, and the chords go round every four. The
+    // glow dies away by itself once the beats stop.
+    triumph(n) {
+      if (!ready()) return;
+      const at = ctx.currentTime, full = Math.min(1, 0.45 + n * 0.14);
+      thump(at, 74, 37, 0.42, 0.5);
+      thump(at + 0.3, 62, 33, 0.36, 0.28);
+      glow.gain.cancelScheduledValues(at);
+      glow.gain.setTargetAtTime(0.30 * full, at, 0.5);
+      glow.gain.setTargetAtTime(0.17 * full, at + 0.9, 0.5);
+      glow.gain.setTargetAtTime(0, at + 2.4, 0.7);
+      const chord = [[392, 493.9, 587.3, 784], [329.6, 392, 523.3, 659.3], [329.6, 392, 493.9, 659.3], [293.7, 440, 587.3, 740]][n % 4];
+      chord.forEach((f, i) => {
+        const t = at + i * 0.2, loud = 0.12 * full * (1 - i * 0.12);
+        thump(t, f, f * 0.998, 1.7, loud);
+        thump(t, f * 3.01, f * 3, 0.35, loud * 0.16);
+      });
+    },
+    // A new run starts, so the glow goes out.
+    hush() { if (ctx) { glow.gain.cancelScheduledValues(ctx.currentTime); glow.gain.setTargetAtTime(0, ctx.currentTime, 0.2); } },
+    // Lets go of anything held: a shot being charged, and the muffling close to death.
+    calm() {
+      if (!ctx) return;
+      charge.level.gain.setTargetAtTime(0, ctx.currentTime, 0.06);
+      muffle.frequency.setTargetAtTime(18000, ctx.currentTime, 0.25);
     },
     // A fingernail on porcelain.
     good() { if (ready()) for (const [f, k, long] of [[1310, 0.12, 0.16], [2170, 0.07, 0.11], [3540, 0.04, 0.07]]) thump(ctx.currentTime, f, f * 0.995, long, k); },

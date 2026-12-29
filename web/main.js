@@ -24,6 +24,8 @@ let blood, world, spare, drops, arrays, renderer;
 let land = { wide: WIDTH, high: HEIGHT, cols: 0, rows: 0 };
 
 // ── The Blood module ─────────────────────────────────────────────────────────────────────────
+/// An error whose message is fit to show a player.
+const plain = (text) => Object.assign(new Error(text), { plain: true });
 async function load() {
   const bytes = await (await fetch('duel.wasm')).arrayBuffer();
   blood = (await WebAssembly.instantiate(bytes, {})).instance.exports;
@@ -31,7 +33,7 @@ async function load() {
   drops = blood.duel_drops();
   world = blood.blood_alloc(blood.duel_size(), 16) >>> 0;
   spare = blood.blood_alloc(blood.duel_size(), 16) >>> 0;
-  if (!world || !spare) throw new Error('Not enough memory for the match.');
+  if (!world || !spare) throw plain('There isn’t enough memory. Close some tabs and refresh the page.');
 }
 // The first arrays in the Blood `World` struct, read in place: x, y, vx, vy, flight, owner, then the walls,
 // then how long each drop has been cut off.
@@ -259,9 +261,13 @@ function padMenus() {
 // ── A run: Basin, two choices, then the Heart, with a dish of jars after each win ────────────
 // `play` is a duel, `room` is the dish and `pour` is any way from one vessel to the next.
 let screen = 'loading', before = 'play', demo = true, intro = 0, outro = 0;
-let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1, prize = null;
+let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1, cappedUntil = 0, glory = 0, chords = 0, prize = null;
 const live = () => screen === 'play' || screen === 'pour' || screen === 'room';
-function show(name) { screen = name; document.body.dataset.screen = name; }
+function show(name) {
+  screen = name;
+  document.body.dataset.screen = name;
+  if (name !== 'play' && name !== 'room') sound.calm();
+}
 const newSeed = () => query.has('seed') ? Number(query.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
 function reset(isDemo, pour) {
   demo = isDemo;
@@ -286,6 +292,9 @@ function reset(isDemo, pour) {
   prize = null;
   freeze = trauma = flash = outro = going = 0;
   conquered = -1;
+  chords = 0;
+  document.body.classList.remove('won');
+  sound.hush();
   renderer.clean();
   buildScores();
 }
@@ -307,7 +316,9 @@ function begin() {
 /// The duel is won or a jar is broken, so the vessel lets you out. A win leads to the jars. A big vessel
 /// has a second way out that fills you up instead, and the dish leads on to the next duel.
 function tip() {
-  run.carried = Math.min(heart(0, HEART.held), CARRY_MAX);
+  const held = heart(0, HEART.held);
+  run.carried = Math.min(held, CARRY_MAX);
+  cappedUntil = run.vessel !== DISH && held > CARRY_MAX ? clock + 2600 : 0;
   if (run.vessel === DISH) run.exits = nextUp(run).map((to) => ({ to }));
   else {
     run.exits = [{ to: DISH }];
@@ -354,12 +365,12 @@ function finish() {
   $('trophy').src = `art/${SIDES[0].art}${last || tied ? '' : '-cracked'}.webp`;
   $('verdict').textContent = last ? 'The Heart is yours' : tied ? 'Dead even' : out ? 'Bled dry' : 'You lose';
   $('tally').textContent = last
-    ? `${run.path.map((v) => VESSELS[v].name).join(', ')}: all won. You finished holding ${you}.`
-    : tied ? `You both held ${you}. Fight it again.`
-    : `${SIDES[winner - 1].name} held ${them}${out ? '' : ` to your ${you}`} in the ${VESSELS[run.vessel].name}. ${run.stage === 0 ? '' : run.retry ? 'You get one more try with the blood you brought.' : 'That was your second try, so the run is over.'}`;
+    ? `${run.path.map((v) => VESSELS[v].name).join(', ')}. You finished with ${you} drops.`
+    : tied ? (them ? you === them ? `You and ${SIDES[top].name} both held ${you} drops.` : `Your rivals tied for first with ${them} drops. You held ${you}.` : 'Nobody had any blood left.')
+    : `${SIDES[winner - 1].name} won the ${VESSELS[run.vessel].name} with ${them} drops.${out ? '' : ` You held ${you}.`} ${run.stage === 0 ? '' : run.retry ? 'You have one more try, with the blood you came in with.' : 'That was your last try.'}`;
   const more = !last && (tied || run.retry) && run.stage > 0;
   run.again = more && !tied;
-  $('again').textContent = more ? 'Fight again' : last ? 'Play again' : 'Try again';
+  $('again').textContent = more ? 'Fight again' : last ? 'Play again' : run.stage ? 'Start a new run' : 'Try again';
   $('again').onclick = more ? rematch : begin;
   $('over').hidden = !more;
   show('result');
@@ -389,16 +400,30 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 
 // ── First-match hints: each one waits until you've done it ───────────────────────────────────
 const LESSONS = [
-  { text: () => touchy.matches ? 'Drag with your left thumb to swim' : 'Swim with WASD or the arrow keys', done: (i) => Math.hypot(i.ix, i.iy) > 0.5 && lessonAge > 1.2 },
-  { text: () => touchy.matches ? 'Hold your right thumb to charge, let go to fire' : 'Hold the mouse button to charge, let go to fire', done: () => seen.fired },
-  { text: () => 'Gold aim means a good shot. Get closer or charge longer', done: () => lessonAge > 5 },
-  { text: () => 'Pale blood belongs to nobody. Touch it to soak it up', done: () => lessonAge > 5 },
-  { text: () => 'Hit your rival while it charges to spoil the shot', done: () => lessonAge > 5 },
+  { text: () => gamepad ? 'Swim with the left stick' : touchy.matches ? 'Drag with your left thumb to swim' : 'Swim with WASD or the arrow keys', done: (i) => Math.hypot(i.ix, i.iy) > 0.5 && lessonAge > 1.2 },
+  { text: () => gamepad ? 'Hold the right trigger to charge. Release to fire' : touchy.matches ? 'Hold on the right to charge. Lift to fire' : 'Hold left click to charge. Release to fire', done: () => seen.fired },
+  { text: () => 'Every shot costs you blood', done: () => lessonAge > 4 },
+  { text: () => 'Wait for a gold aim. Pink feeds your rival', done: () => lessonAge > 5 },
+  { text: () => 'Pale blood is loose. Swim through it to soak it up', done: () => lessonAge > 5 },
+  { text: () => 'Hit a charging rival to spoil its shot', done: () => lessonAge > 5 },
   { text: () => 'Cornered? Fire along the wall to slip away', done: () => lessonAge > 5 },
-  { text: () => 'Hold still and your blood clots, so shots do less', done: () => lessonAge > 5 },
-  { text: () => 'Take a run-up and smash into a heart to tear blood from it', done: () => lessonAge > 5 },
+  { text: () => 'Hold still to clot, and shots take less from you', done: () => lessonAge > 5 },
+  { text: () => 'Smash into a heart at speed to steal its blood', done: () => lessonAge > 5 },
 ];
-let lesson = 0, lessonAge = 0;
+let lesson = 0, lessonAge = 0, gamepad = false;
+for (const type of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(type, () => {
+  gamepad = [...navigator.getGamepads()].some((p) => p?.connected && p.axes.length >= 4);
+  document.body.classList.toggle('gamepad', gamepad);
+});
+/// What to say as a duel starts: the vessel's rule, then anything about it you haven't met on this run.
+function rules() {
+  const told = run.told ??= {}, list = [[VESSELS[run.vessel].rule, 8]];
+  if (camera.roams && (told.edge ??= run.vessel) === run.vessel) list.push(['A glow at the edge shows where a rival is', 5]);
+  if (rivals.length > 1 && (told.many ??= run.vessel) === run.vessel) list.push(['Beat each rival’s score, not their total', 5]);
+  let at = ruleAge;
+  for (const [text, long] of list) { if (at < long) return text; at -= long; }
+  return '';
+}
 /// How many hints to skip. Someone who learned before clots and smashes only needs the last two.
 function learned() {
   try { return localStorage.getItem('bfb-learned-3') ? LESSONS.length : localStorage.getItem('bfb-learned-2') ? LESSONS.length - 2 : 0; } catch { return 0; }
@@ -441,7 +466,8 @@ function feel() {
     }
     seen.charge[p] = now;
   }
-  if (loud) sound.charging(heart(0, HEART.charge));
+  // A round can end with a shot still wound up.
+  if (loud) sound.charging(match(MATCH.phase) === FINISHED ? 0 : heart(0, HEART.charge));
   // A soft ping and a tick when the shot you're charging turns good.
   const quality = match(MATCH.shot);
   if (loud && quality >= PAYS && seen.quality < PAYS) { sound.good(); buzz(12); }
@@ -569,12 +595,23 @@ function heartbeat(dt) {
   pulse = Math.max(0, pulse - dt * 3.2);
   sinceBeat += dt;
   beatAt -= dt;
+  if (conquered >= 0) {
+    // It's over, so your heart settles into a long easy beat, and that turns into music.
+    glory = calm.matches ? 1 : Math.min(1, glory + dt / 4);
+    if (beatAt > 0) return;
+    beatAt = 1.75;
+    pulse = 1;
+    sinceBeat = 0;
+    sound.triumph(chords++);
+    return;
+  }
+  glory = Math.max(0, glory - dt * 2);
   // The Heart keeps its own time.
   if (beatAt <= 0 && (run.vessel !== HEART_VESSEL || demo || !live() || match(MATCH.phase) !== PLAYING)) {
     beatAt = 1.05 - fear[0] * 0.62;
     pulse = 1;
     sinceBeat = 0;
-    if (!demo && screen === 'play') sound.beat(fear[0]);
+    if (!demo && live()) sound.beat(fear[0]);
   }
 }
 
@@ -909,7 +946,7 @@ function works() {
     drum: [0, 1, 2].flatMap((k) => [Math.cos(turned + k * 2.0943951), Math.sin(turned + k * 2.0943951)]),
     holes: run.vessel === DRAIN ? [WIDTH / 2, HEIGHT / 2, 7.4] : drains,
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
-    vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
+    glory, vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -1074,7 +1111,7 @@ function showGifts() {
   $('theirs').replaceChildren(...rivals.flatMap((p) => GIFTS.flatMap((_, k) => {
     const n = demo ? 0 : blood.duel_gift(world, p, k);
     if (!n) return [];
-    const li = relic(k, n, `${SIDES[p].name} has ${GIFTS[k].name}${n > 1 ? ' ×2' : ''}`);
+    const li = relic(k, n, `${SIDES[p].name} has ${GIFTS[k].name}: ${GIFTS[k].theirs}`);
     li.style.setProperty('--ring', SIDES[p].ring);
     return [li];
   })));
@@ -1089,6 +1126,7 @@ function buildScores() {
     img.alt = SIDES[p].name;
     b.id = `held-${p}`;
     name.textContent = SIDES[p].name;
+    name.ariaHidden = 'true';
     el.append(crown.cloneNode(true), b, name, img);
     return el;
   }));
@@ -1113,7 +1151,7 @@ function offerSpouts() {
   const u = view.scale / dpr, apart = view.turned ? 42 : 62, two = run.exits.length > 1, floor = match(MATCH.holes) > 0;
   $('spouts').replaceChildren(...run.exits.map(({ to: v, spring }, n) => {
     if (spring || v === DISH) {
-      const [art, name, rule] = spring ? ['spring', 'The spring', `Fills you to ${BRIM}, which leaves them less. No jar`] : ['jar', 'The jars', 'Break one and keep what’s in it'];
+      const [art, name, rule] = spring ? ['spring', 'The spring', `Straight to the Heart with ${BRIM} drops, but no jar`] : ['jar', 'The jars', 'Break one. Its power lasts the whole run'];
       const picture = new Image(), el = card(n, name, rule);
       picture.src = spring ? 'art/spring.svg' : `art/${art}.webp`;
       picture.alt = '';
@@ -1217,11 +1255,11 @@ function hud() {
   // Trouble comes before lessons.
   let hint = '', urgent = false;
   if (playing && intro <= 0 && outro <= 0) {
-    if (you < WEAK) { hint = 'Nearly drained! Soak up pale blood'; urgent = true; }
-    else if (left <= 20 && lead < 0) { hint = `${-lead} behind. Hit now, you hit harder when losing`; urgent = true; }
-    else hint = LESSONS[lesson]?.text() ?? (ruleAge < 9 ? VESSELS[run.vessel].rule : '');
+    if (you < WEAK) { hint = 'Nearly drained. Soak up loose blood'; urgent = true; }
+    else if (left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
+    else hint = LESSONS[lesson]?.text() ?? rules();
   } else if (screen === 'pour' && !pan) {
-    if (phase === TIPPING && match(MATCH.choice) === 0) hint = match(MATCH.holes) ? 'It’s draining. Swim to the hole you want' : run.exits.length > 1 ? 'Swim down the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
+    if (phase === TIPPING && match(MATCH.choice) === 0) hint = clock < cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? 'Swim to the hole you want' : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
     else if (phase === ARRIVING) hint = VESSELS[run.vessel].rule;
   }
   if (screen === 'room') hint = prize ? GIFTS[prize.kind].does[run.gifts[prize.kind] - 1] : VESSELS[DISH].rule;
@@ -1258,7 +1296,7 @@ function step() {
   if (outro === 0) {
     const won = match(MATCH.winner) === 1, last = won && run.vessel === HEART_VESSEL;
     outro = last ? 1.6 : won ? 0.8 : 1.6;
-    if (last) { conquered = 0; for (const p of living()) fall(p); }
+    if (last) { conquered = 0; beatAt = 1; document.body.classList.add('won'); for (const p of living()) fall(p); }
     trauma = 0.6;
     sound.charging(0);
     sound.bell(match(MATCH.winner) === 1);
@@ -1394,7 +1432,7 @@ function loop(now) {
 
 try {
   renderer = makeRenderer(liquid);
-  if (!renderer) throw new Error('This game needs WebGL 2, which this browser has turned off or doesn’t support.');
+  if (!renderer) throw plain('This game needs WebGL 2. Turn on hardware acceleration or try another browser.');
   await Promise.all([load(), fontReady()]);
   document.body.classList.add('inked');
   addEventListener('resize', resize);
@@ -1408,6 +1446,7 @@ try {
   requestAnimationFrame(loop);
 } catch (e) {
   show('title');
-  document.querySelector('#title .pitch').textContent = `The duel couldn’t start. ${e.message}`;
+  document.querySelector('#title .pitch').textContent = e.plain ? e.message : 'The duel couldn’t load. Refresh the page to try again.';
+  console.error(e);
   $('start').hidden = true;
 }

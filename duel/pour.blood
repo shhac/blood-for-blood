@@ -7,6 +7,15 @@ const SHUT: f32 = -14.0
 /// How wide the holes in the floor of a big vessel open, and how long that takes.
 const HOLE_WIDE: f32 = 15.0
 const HOLE_OPENS: f32 = 0.9
+/// How long you can go without steering before you're eased out, how long that takes to build up, and
+/// how long before it happens whatever you do, in case you're wedged.
+const PATIENCE: f32 = 7.0
+const EASES: f32 = 3.0
+const LONGEST: f32 = 20.0
+/// How long you have to keep swimming down a spout before it takes you, so brushing past one doesn't count.
+const LEAN: f32 = 0.45
+/// How far above the bottom of the screen a spout holds you while you make up your mind.
+const LIP: f32 = 4.0
 
 /// Ends a duel for good and tips the vessel over one spout or two. The losers' blood runs out with
 /// everything else.
@@ -14,6 +23,9 @@ pub fn World.tip(mut w: World, spouts: u32) {
     w.phase = TIPPING
     w.choice = 0
     w.poured = 0.0
+    w.idle = 0.0
+    w.lure = 0.0
+    w.lean = 0.0
     w.age = 0.0
     w.jets = 0
     for p: u64 in 1..SIDES { w.hearts[p].active = 0 }
@@ -64,6 +76,21 @@ priv fn World.open_holes(mut w: World) {
     w.survey(2)
 }
 
+/// Moves your heart while you pick a way out. Your own steering always wins, but if you leave it alone
+/// for long enough you're eased out by way `near`.
+priv fn World.choose(mut w: World, near: u64, dt: f32) {
+    let own: Input = w.inputs[0]
+    w.idle = if length(own.move_x, own.move_y) > 0.15 { 0.0 } else { w.idle + dt }
+    w.lure = std.f32.clamp(std.f32.max(w.idle - PATIENCE, w.age - LONGEST) / EASES, 0.0, 1.0)
+    if w.lure > 0.0 {
+        let (go_x, go_y) = w.to_spout(near)
+        w.inputs[0].move_x += (go_x * 1.4 - own.move_x) * w.lure
+        w.inputs[0].move_y += (go_y * 1.4 - own.move_y) * w.lure
+    }
+    w.steer(0, dt)
+    w.inputs[0] = own
+}
+
 /// Everything runs to the holes while you pick one. Loose blood you touch on the way is yours to keep.
 priv fn World.drain_step(mut w: World, dt: f32) {
     w.age += dt
@@ -78,13 +105,7 @@ priv fn World.drain_step(mut w: World, dt: f32) {
     if w.choice == 0 {
         let h: Heart = w.hearts[0]
         let near: u64 = if w.walk(1, h.x, h.y) < w.walk(2, h.x, h.y) { 0 } else { 1 }
-        let ease: f32 = std.f32.clamp((w.age - 9.0) / 3.0, 0.0, 1.0)
-        if ease > 0.0 {
-            let (go_x, go_y) = w.to_spout(near)
-            w.inputs[0].move_x += (go_x * 1.4 - w.inputs[0].move_x) * ease
-            w.inputs[0].move_y += (go_y * 1.4 - w.inputs[0].move_y) * ease
-        }
-        w.steer(0, dt)
+        w.choose(near, dt)
         for k: u64 in 0..2 { if w.age > HOLE_OPENS && length(w.hearts[0].x - w.holes[k].x, w.hearts[0].y - w.holes[k].y) < HOLE_WIDE * 0.75 { w.choice = k.to_u32() + 1 } }
     } else {
         // Over the lip: it circles the middle of the hole while its blood runs in after it.
@@ -121,15 +142,19 @@ pub fn World.tip_step(mut w: World, dt: f32) {
     let h: Heart = w.hearts[0]
     let (right, below) = w.on_screen(h.x, h.y)
     if w.choice == 0 {
-        // Anyone who dawdles or gets wedged is eased down the nearer spout.
-        let ease: f32 = std.f32.clamp((w.age - 3.5) / 2.5, 0.0, 1.0)
-        if ease > 0.0 {
-            let (go_x, go_y) = w.to_spout(if right < 0.0 || w.pipe_count < 2 { 0 } else { 1 })
-            w.inputs[0].move_x += (go_x * 1.4 - w.inputs[0].move_x) * ease
-            w.inputs[0].move_y += (go_y * 1.4 - w.inputs[0].move_y) * ease
+        w.choose(if right < 0.0 || w.pipe_count < 2 { 0 } else { 1 }, dt)
+        let (over, deep) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
+        let lip: f32 = w.half_height() - LIP
+        let (down_x, down_y) = w.down()
+        let wants: bool = w.lure > 0.0 || w.inputs[0].move_x * down_x + w.inputs[0].move_y * down_y > 0.4
+        // Letting go there counts too, only slower.
+        w.lean = if deep <= lip - 4.0 { 0.0 } else if wants { w.lean + dt } else if w.idle > 0.0 { w.lean + dt * 0.4 } else { 0.0 }
+        if deep > lip {
+            let (x, y) = w.framed(over, lip)
+            w.hearts[0].x = x
+            w.hearts[0].y = y
         }
-        w.steer(0, dt)
-        if below > w.half_height() - 4.0 { w.choice = if right < 0.0 || w.pipe_count < 2 { 1 } else { 2 } }
+        if w.lean > LEAN { w.choice = if over < 0.0 || w.pipe_count < 2 { 1 } else { 2 } }
     } else {
         // Past the lip there's no way back.
         w.poured += dt
@@ -140,8 +165,16 @@ pub fn World.tip_step(mut w: World, dt: f32) {
     w.flow(dt)
     for i: u64 in 0..DROPS {
         if w.owner[i] == GONE { continue }
-        let (_side, deep) = w.on_screen(w.x[i], w.y[i])
-        if deep > w.half_height() + 3.0 { w.lose(i) }
+        let (side, deep) = w.on_screen(w.x[i], w.y[i])
+        if deep <= w.half_height() + 3.0 { continue }
+        if w.owner[i] != 1 || w.choice != 0 {
+            w.lose(i)
+            continue
+        }
+        // Your own waits for you to choose.
+        let (x, y) = w.framed(side, w.half_height() + 3.0)
+        w.x[i] = x
+        w.y[i] = y
     }
     w.count_held()
 }

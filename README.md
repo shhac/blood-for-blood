@@ -24,7 +24,7 @@ Then open <http://localhost:8137>.
 
 ## The run
 
-You start in the Basin. After each win you pour into the dish, a quiet room with two jars in it. Break one and keep the power-up inside. Then the dish tips over two spouts, and you swim down to the vessel you want. The last pour always leads to the Heart.
+You start in the Basin. After each win you pour into the dish, a quiet room with two jars in it. Break one and keep the power-up inside. Then the dish tips over two spouts, and you swim down to the vessel you want. Take your time: a spout only takes you once you've leaned into it for a moment, and you can turn back until then. The last pour always leads to the Heart.
 
 | Duel | Vessel | Rivals | What it does |
 |---|---|---|---|
@@ -57,7 +57,7 @@ You can hold each of these twice, and you keep them until the run ends.
 | Leech | Some of the blood you knock loose swims to you | Twice as much |
 | Splinter | Full shots burst where they hit, knocking more loose | Twice as hard |
 | Backdraft | Shots hit harder and throw you back, hard enough to ram with | Harder still, both ways |
-| Thirst | You drink loose blood from a quarter further away | Half as far again |
+| Thirst | You soak up loose blood from a quarter further away | Half as far again |
 | Second heart | Nearly drained, you come back once each duel | Twice |
 
 ## Rules
