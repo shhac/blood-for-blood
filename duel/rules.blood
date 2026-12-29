@@ -67,10 +67,11 @@ pub fn World.frame(mut w: World) {
         for _n: u64 in 0..2 { if w.phase == TIPPING { w.tip_step(SUBSTEP) } else if w.phase == ARRIVING { w.arrive_step(SUBSTEP) } }
         return
     }
-    // One heart's map a frame is plenty: they only matter where walls get in the way.
+    // One heart's map a frame is plenty: they only matter where walls get in the way. The Heart's maps
+    // are four times the size, so they take turns with nothing.
     if w.winding() {
-        w.turn = (w.turn + 1) % SIDES
-        if w.hearts[w.turn].active == 1 { w.survey(w.turn) }
+        w.turn = (w.turn + 1) % (if w.vessel == HEART { SIDES * 2 } else { SIDES })
+        if w.turn < SIDES && w.hearts[w.turn].active == 1 { w.survey(w.turn) }
     }
     for p: u64 in 0..SIDES {
         if w.hearts[p].active == 1 && w.brains[p].on == 1 { w.think(p, SUBSTEP * 2.0) }

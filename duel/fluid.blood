@@ -3,8 +3,6 @@
 namespace duel
 
 pub const NEAR: f32 = 6.0
-const COLS: u64 = 54
-const ROWS: u64 = 31
 const REST: f32 = 1.05
 const STIFF: f32 = 0.16
 const STIFF_NEAR: f32 = 0.42
@@ -12,24 +10,25 @@ const DROP_MARGIN: f32 = 1.6
 /// The same for every heart: if it grew with size, leaders would vacuum up the basin.
 const SOAK_PULL_RANGE: f32 = 64.0
 
-pub fn cell_of(x: f32, y: f32) -> u64 {
-    let c: u64 = std.f32.clamp(x / NEAR, 0.0, 53.0).to_u64()
-    let r: u64 = std.f32.clamp(y / NEAR, 0.0, 30.0).to_u64()
-    r * COLS + c
+pub fn World.cell_of(w: World, x: f32, y: f32) -> u64 {
+    let c: u64 = std.f32.clamp(x / NEAR, 0.0, w.cell_cols.to_f32() - 1.0).to_u64()
+    let r: u64 = std.f32.clamp(y / NEAR, 0.0, w.cell_rows.to_f32() - 1.0).to_u64()
+    r * w.cell_cols + c
 }
 
 /// Sorts drops into grid cells: `cell_drop[cell_start[c]..cell_start[c + 1]]` is cell `c`.
 priv fn World.fill_grid(mut w: World) {
-    for c: u64 in 0..1675 { w.cell_start[c] = 0 }
-    for i: u64 in 0..DROPS { if w.owner[i] != GONE { w.cell_start[cell_of(w.x[i], w.y[i])] += 1 } }
+    let cells: u64 = w.cell_cols * w.cell_rows + 1
+    for c: u64 in 0..cells { w.cell_start[c] = 0 }
+    for i: u64 in 0..DROPS { if w.owner[i] != GONE { w.cell_start[w.cell_of(w.x[i], w.y[i])] += 1 } }
     let sum: u32 = 0
-    for c: u64 in 0..1675 {
+    for c: u64 in 0..cells {
         sum += w.cell_start[c]
         w.cell_start[c] = sum
     }
     for i: u64 in 0..DROPS {
         if w.owner[i] == GONE { continue }
-        let c: u64 = cell_of(w.x[i], w.y[i])
+        let c: u64 = w.cell_of(w.x[i], w.y[i])
         w.cell_start[c] -= 1
         w.cell_drop[w.cell_start[c].to_u64()] = i.to_u32()
     }
@@ -38,16 +37,16 @@ priv fn World.fill_grid(mut w: World) {
 /// Lists the drops within `range` of a point, up to 64, and returns how many there are.
 pub fn World.neighbours(w: World, x: f32, y: f32, range: f32, mut found: [u32; 64]) -> u64 {
     let n: u64 = 0
-    let home: u64 = cell_of(x, y)
-    let col: u64 = home % COLS
-    let row: u64 = home / COLS
+    let home: u64 = w.cell_of(x, y)
+    let col: u64 = home % w.cell_cols
+    let row: u64 = home / w.cell_cols
     let c0: u64 = if col > 0 { col - 1 } else { 0 }
-    let c1: u64 = if col + 1 < COLS { col + 1 } else { col }
+    let c1: u64 = if col + 1 < w.cell_cols { col + 1 } else { col }
     let r0: u64 = if row > 0 { row - 1 } else { 0 }
-    let r1: u64 = if row + 1 < ROWS { row + 1 } else { row }
+    let r1: u64 = if row + 1 < w.cell_rows { row + 1 } else { row }
     for r: u64 in r0..(r1 + 1) {
-        let from: u64 = w.cell_start[r * COLS + c0].to_u64()
-        let to: u64 = w.cell_start[r * COLS + c1 + 1].to_u64()
+        let from: u64 = w.cell_start[r * w.cell_cols + c0].to_u64()
+        let to: u64 = w.cell_start[r * w.cell_cols + c1 + 1].to_u64()
         for k: u64 in from..to {
             let j: u64 = w.cell_drop[k].to_u64()
             let dx: f32 = w.x[j] - x
@@ -65,6 +64,9 @@ pub fn World.neighbours(w: World, x: f32, y: f32, range: f32, mut found: [u32; 6
 priv fn World.pull(mut w: World, dt: f32) {
     let bend: f32 = if w.vessel == CENTRIFUGE { BEND * w.swing * dt } else { 0.0 }
     let winding: bool = w.winding()
+    // How much open room each heart has round it. Nothing nearer than that can be behind a wall.
+    let room: [f32; 4] = [0.0; 4]
+    if winding { for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { room[p] = 0.0 - w.wall_at(w.hearts[p].x, w.hearts[p].y) } } }
     let keeping: bool = w.phase == TIPPING && w.choice == 0
     for i: u64 in 0..DROPS {
         if w.owner[i] == GONE { continue }
@@ -88,7 +90,7 @@ priv fn World.pull(mut w: World, dt: f32) {
             let d: f32 = length(dx, dy) + 0.001
             let a: f32 = std.f32.min(d * 9.0, 300.0)
             let follow: f32 = 3.2 * dt
-            let (ux, uy) = if winding && !w.clear(w.x[i], w.y[i], h.x, h.y, 0.0) { w.homeward(o - 1, w.x[i], w.y[i]) } else { (dx / d, dy / d) }
+            let (ux, uy) = if winding && d > room[o - 1] && !w.clear(w.x[i], w.y[i], h.x, h.y, 0.0) { w.homeward(o - 1, w.x[i], w.y[i]) } else { (dx / d, dy / d) }
             w.vx[i] += ux * a * dt + (h.vx - w.vx[i]) * follow
             w.vy[i] += uy * a * dt + (h.vy - w.vy[i]) * follow
         } else {
@@ -102,7 +104,7 @@ priv fn World.pull(mut w: World, dt: f32) {
                     let dx: f32 = h.x - w.x[i]
                     let dy: f32 = h.y - w.y[i]
                     let d: f32 = length(dx, dy) + 0.001
-                    if d < SOAK_PULL_RANGE && (!winding || w.clear(w.x[i], w.y[i], h.x, h.y, 0.0)) {
+                    if d < SOAK_PULL_RANGE && (!winding || d < room[p] || w.clear(w.x[i], w.y[i], h.x, h.y, 0.0)) {
                         w.vx[i] += dx / d * 95.0 * dt
                         w.vy[i] += dy / d * 95.0 * dt
                     }
@@ -113,23 +115,47 @@ priv fn World.pull(mut w: World, dt: f32) {
 }
 
 /// Pushes crowded drops apart. Drops on different sides never cling, so a front forms between them.
+/// Most of the game's time goes here, so each distance is worked out once and kept.
 priv fn World.relax(mut w: World) {
     let near: [u32; 64] = [0; 64]
+    let off_x: [f32; 64] = [0.0; 64]
+    let off_y: [f32; 64] = [0.0; 64]
+    let apart: [f32; 64] = [0.0; 64]
     for i: u64 in 0..DROPS {
         w.touch[i] = 0
         if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }
         let xi: f32 = w.x[i]
         let yi: f32 = w.y[i]
         let mine: u8 = w.owner[i]
-        let n: u64 = w.neighbours(xi, yi, NEAR, mut near)
+        let home: u64 = w.cell_of(xi, yi)
+        let col: u64 = home % w.cell_cols
+        let row: u64 = home / w.cell_cols
+        let c0: u64 = if col > 0 { col - 1 } else { 0 }
+        let c1: u64 = if col + 1 < w.cell_cols { col + 1 } else { col }
+        let r0: u64 = if row > 0 { row - 1 } else { 0 }
+        let r1: u64 = if row + 1 < w.cell_rows { row + 1 } else { row }
+        let n: u64 = 0
         let dense: f32 = 0.0
         let tight: f32 = 0.0
-        for k: u64 in 0..n {
-            let j: u64 = near[k].to_u64()
-            if j == i || w.flight[j] > 0.0 { continue }
-            let q: f32 = 1.0 - length(w.x[j] - xi, w.y[j] - yi) / NEAR
-            dense += q * q
-            tight += q * q * q
+        for r: u64 in r0..(r1 + 1) {
+            let from: u64 = w.cell_start[r * w.cell_cols + c0].to_u64()
+            let to: u64 = w.cell_start[r * w.cell_cols + c1 + 1].to_u64()
+            for k: u64 in from..to {
+                let j: u64 = w.cell_drop[k].to_u64()
+                let dx: f32 = w.x[j] - xi
+                let dy: f32 = w.y[j] - yi
+                let square: f32 = dx * dx + dy * dy
+                if square >= NEAR * NEAR || n >= 64 || j == i || w.flight[j] > 0.0 { continue }
+                let d: f32 = square.sqrt()
+                let q: f32 = 1.0 - d / NEAR
+                dense += q * q
+                tight += q * q * q
+                near[n] = j.to_u32()
+                off_x[n] = dx
+                off_y[n] = dy
+                apart[n] = d
+                n += 1
+            }
         }
         let press: f32 = STIFF * (dense - REST)
         let press_near: f32 = STIFF_NEAR * tight
@@ -137,17 +163,14 @@ priv fn World.relax(mut w: World) {
         let move_y: f32 = 0.0
         for k: u64 in 0..n {
             let j: u64 = near[k].to_u64()
-            if j == i || w.flight[j] > 0.0 { continue }
-            let dx: f32 = w.x[j] - xi
-            let dy: f32 = w.y[j] - yi
-            let d: f32 = length(dx, dy)
-            let q: f32 = std.f32.max(1.0 - d / NEAR, 0.0)
+            let d: f32 = apart[k]
+            let q: f32 = 1.0 - d / NEAR
             let theirs: u8 = w.owner[j]
             let p: f32 = if mine == theirs { press } else { std.f32.max(press, 0.0) }
             let push: f32 = std.f32.min((p * q + press_near * q * q) * 0.5, 0.6)
             // Two drops in the same spot have no direction to part in, so pick one by index.
-            let ux: f32 = if d > 0.001 { dx / d } else if i < j { 1.0 } else { -1.0 }
-            let uy: f32 = if d > 0.001 { dy / d } else { 0.0 }
+            let ux: f32 = if d > 0.001 { off_x[k] / d } else if i < j { 1.0 } else { -1.0 }
+            let uy: f32 = if d > 0.001 { off_y[k] / d } else { 0.0 }
             w.x[j] += ux * push
             w.y[j] += uy * push
             move_x -= ux * push

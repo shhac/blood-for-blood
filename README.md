@@ -35,8 +35,9 @@ You start in the Basin. After each win the vessel tips over two spouts, and you 
 | 3 | Centrifuge | Black and yellow bile | Everything flies to the rim, and shots bend |
 | 3 | Star | Yellow bile and phlegm | Blood seeps into dead ends |
 | 3 | Cradle | Black bile and phlegm | It rocks, and the blood sloshes |
-| 4 | Heart | All three | Valves open on every beat and push everyone round its four chambers |
+| 4 | Heart | All three | Four chambers, each as big as the screen. Every beat opens the valves and sweeps everyone round. The side passages never shut |
 
+- **In the Heart the view follows you.** A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.
 - **You carry your blood** from duel to duel, between 300 and 620 drops of it.
 - **What you don't bring, your rivals get.**
 - **Lose, and you get one more try.** Each win gives you a new one.

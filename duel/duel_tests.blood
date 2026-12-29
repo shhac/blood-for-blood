@@ -18,11 +18,11 @@ test "no blood is created or lost, and none leaves the basin" (seed: u64) {
     w.add_rival(1, 0.8)
     for _n: u64 in 0..20 {
         w.play(60)
-        assert w.total() == DROPS
+        assert w.total() == w.filled.to_u64()
         let held: u32 = w.hearts[0].held + w.hearts[1].held
         assert held.to_u64() <= DROPS
         for i: u64 in 0..DROPS {
-            assert w.x[i] >= 0.0 && w.x[i] <= WIDTH && w.y[i] >= 0.0 && w.y[i] <= HEIGHT
+            assert w.owner[i] == GONE || ( w.x[i] >= 0.0 && w.x[i] <= WIDTH && w.y[i] >= 0.0 && w.y[i] <= HEIGHT)
         }
     }
 }
@@ -306,7 +306,7 @@ test "blood stays inside every vessel, whichever way up it is" {
                 assert w.leaks() == 0
                 let kept: u64 = 0
                 for i: u64 in 0..DROPS { if w.owner[i] != GONE { kept += 1 } }
-                assert kept + w.gone.to_u64() == DROPS
+                assert kept + w.gone.to_u64() == w.filled.to_u64()
                 for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { assert w.wall_at(w.hearts[p].x, w.hearts[p].y) < -3.0 } }
             }
             assert w.gone == 0 || vessel == DRAIN
@@ -318,7 +318,7 @@ test "what you don't bring, the rivals get" {
     let poor = World.start(5, HEART, 300, 0)
     let rich = World.start(5, HEART, 600, 0)
     assert poor.hearts[0].held == 300 && rich.hearts[0].held == 600
-    assert poor.hearts[1].held == 260 && rich.hearts[1].held == 160
+    assert poor.hearts[1].held == 380 && rich.hearts[1].held == 280
     assert World.start(5, HEART, 20, 0).hearts[0].held == CARRY_MIN
 }
 
@@ -405,6 +405,30 @@ test "loose blood goes down the Drain" {
     w.y[1199] = 92.0
     w.play(120)
     assert w.gone > 0
+}
+
+test "the Heart's side passages stay open, and its beat carries a still heart round" {
+    let w = World.start(6, HEART, 400, 0)
+    for side: f32 in [-1.0f32, 1.0] {
+        let (x, y) = w.framed(side * 254.0, CROSS_Y)
+        assert w.wall_at(x, y) < 0.0 - HEART_RADIUS
+    }
+    let (_u, before) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
+    assert before < CROSS_Y
+    w.play(60 * 12)
+    let (u, v) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
+    assert u > 0.0 || v > CROSS_Y
+}
+
+test "only places on screen count as seen in a vessel bigger than it" {
+    let w = World.start(6, HEART, 400, 0)
+    assert w.in_view(w.hearts[0].x + 60.0, w.hearts[0].y) && !w.in_view(w.hearts[3].x, w.hearts[3].y)
+    w.view_x = w.hearts[3].x
+    w.view_y = w.hearts[3].y
+    w.view_w = 100.0
+    w.view_h = 70.0
+    assert w.in_view(w.hearts[3].x, w.hearts[3].y)
+    assert World.start(6, STAR, 400, 0).in_view(0.0, 0.0)
 }
 
 test "browser entry points run" { assert duel.wasm.root(7) == 500.0 }

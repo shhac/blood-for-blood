@@ -70,6 +70,10 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     // Pegs only matter when they cover the foe's whole pool. Anywhere else, a wall is a wall.
     let open: bool = !w.winding() || (if w.vessel == SIEVE { w.sight(me.x, me.y, ux, uy, d, 1.0) > d - 40.0 } else { w.clear(me.x, me.y, foe.x, foe.y, 2.0) })
 
+    // Weak shots only feed a clot, so it takes full ones from close up. Only in the Heart, where
+    // there's room to hide, and only against someone sitting on a lead.
+    let siege: bool = foe.clot > 0.6 && foe.held > me.held + 80 && w.vessel == HEART
+
     let (ix, iy) = w.inside(me.x, me.y, if w.winding() { 16.0 } else { 34.0 })
     let off_wall_x: f32 = ix - me.x
     let off_wall_y: f32 = iy - me.y
@@ -106,7 +110,7 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         // Shots do little to a clot, so it takes a run at one, and yellow bile needs no excuse.
         // The Basin is for learning in, so nobody there smashes you or dodges when you try it.
         let bold: f32 = if w.vessel == BASIN { 0.0 } else { b.skill }
-        let itch: f32 = if foe.clot > 0.9 { 0.12 * bold } else if b.temper == HOT { 0.03 * bold } else { 0.0 }
+        let itch: f32 = if siege { 0.2 } else if foe.clot > 0.9 { 0.12 * bold } else if b.temper == HOT { 0.03 * bold } else { 0.0 }
         if open && d > 60.0 && d < 140.0 && me.charge <= 0.0 && me.held > 150 && w.random(0.0, 1.0) < itch { b.ram = 1.5 }
         if w.random(0.0, 1.0) < 0.06 { b.spin = 0.0 - b.spin }
     }
@@ -131,7 +135,7 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     } else {
         // Circles just outside its foe's blood, closing in when it's ahead.
         let ease: f32 = if b.temper == HOT { -8.0 } else if b.temper == SLOW { 12.0 } else { 0.0 }
-        let want: f32 = ease + (if me.held > foe.held + 60 { 74.0 } else { 90.0 })
+        let want: f32 = ease + (if siege { 62.0 } else if me.held > foe.held + 60 { 74.0 } else { 90.0 })
         let closer: f32 = std.f32.clamp((d - want) / 28.0, -1.0, 1.0)
         (ux * closer - uy * b.spin * 0.75, uy * closer + ux * b.spin * 0.75)
     }
@@ -181,9 +185,12 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     } else if input.fire == 0 && me.held > 70 && me.jet_left == 0 {
         if escaping && b.shot_wait < 90.0 && b.escape > 1.35 {
             input.fire = 1
-        } else if (b.shot_wait <= 0.0 || (coming && b.shot_wait < b.skill * 1.5)) && b.ram <= 0.0 && d < 135.0 && b.escape <= 0.0 && open {
+        } else if q == 0 && !w.in_view(me.x, me.y) {
+            // Nobody gets shot by someone they can't see.
+            input.fire = 0
+        } else if (b.shot_wait <= 0.0 || (coming && b.shot_wait < b.skill * 1.5)) && b.ram <= 0.0 && d < (if siege { 84.0 } else { 135.0 }) && b.escape <= 0.0 && open {
             // Quick shots only feed a shield, so it winds up, more so with room to spare.
-            b.shot_power = if b.temper == HOT { w.random(0.5, 0.9) } else if d < 80.0 { w.random(0.45, 0.8) } else { w.random(0.7, 1.0) }
+            b.shot_power = if siege { 1.0 } else if b.temper == HOT { w.random(0.5, 0.9) } else if d < 80.0 { w.random(0.45, 0.8) } else { w.random(0.7, 1.0) }
             b.away_x = w.random(0.0 - b.aim_error, b.aim_error)
             input.fire = 1
         }

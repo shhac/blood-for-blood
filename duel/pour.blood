@@ -72,8 +72,7 @@ pub fn World.to_spout(w: World, side: u64) -> (f32, f32) {
     let (spout, from) = w.on_screen(p.x, p.y)
     let (over_x, over_y) = w.framed(spout, below)
     if below > from - 8.0 && (right - spout).abs() < (if from < 1.0 { 9.0 } else { 30.0 }) && w.clear(h.x, h.y, over_x, over_y, 4.0) {
-        let (x, y) = w.framed((spout - right) * 0.1, 1.0)
-        return (x - WIDTH * 0.5, y - HEIGHT * 0.5)
+        return w.turned((spout - right) * 0.1, 1.0)
     }
     w.route(0, p.x, p.y)
 }

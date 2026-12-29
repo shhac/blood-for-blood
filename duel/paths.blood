@@ -2,19 +2,18 @@
 /// blood can follow it through a gap and rivals can plan a route.
 namespace duel
 
-const TRAIL_PITCH: f32 = 8.0
-const TRAIL_COLS: u64 = 41
-const TRAIL_ROWS: u64 = 24
-const TRAIL_SPOTS: u64 = 984
+pub const TRAIL_PITCH: f32 = 8.0
+/// Room for the paths of the biggest vessel.
+const TRAIL_SPOTS: u64 = 3621
 const FAR: f32 = 1.0e6
 
-priv fn spot_place(i: u64) -> (f32, f32) { ((i % TRAIL_COLS).to_f32() * TRAIL_PITCH, (i / TRAIL_COLS).to_f32() * TRAIL_PITCH) }
+priv fn World.spot_place(w: World, i: u64) -> (f32, f32) { ((i % w.trail_cols).to_f32() * TRAIL_PITCH, (i / w.trail_cols).to_f32() * TRAIL_PITCH) }
 
 /// The four spots around a place, as the top left one.
-priv fn spot_near(x: f32, y: f32) -> u64 {
-    let c: u64 = std.f32.clamp(x / TRAIL_PITCH, 0.0, 39.0).to_u64()
-    let r: u64 = std.f32.clamp(y / TRAIL_PITCH, 0.0, 22.0).to_u64()
-    r * TRAIL_COLS + c
+priv fn World.spot_near(w: World, x: f32, y: f32) -> u64 {
+    let c: u64 = std.f32.clamp(x / TRAIL_PITCH, 0.0, w.trail_cols.to_f32() - 2.0).to_u64()
+    let r: u64 = std.f32.clamp(y / TRAIL_PITCH, 0.0, w.trail_rows.to_f32() - 2.0).to_u64()
+    r * w.trail_cols + c
 }
 
 /// True when a short hop doesn't cut through a wall. Valves count as open.
@@ -28,16 +27,16 @@ priv fn World.hop(w: World, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
 pub fn World.survey(mut w: World, p: u64) {
     let base: u64 = p * TRAIL_SPOTS
     let h: Heart = w.hearts[p]
-    for i: u64 in 0..TRAIL_SPOTS { w.trails[base + i] = FAR }
-    let seed: u64 = spot_near(h.x, h.y)
-    for i: u64 in [seed, seed + 1, seed + TRAIL_COLS, seed + TRAIL_COLS + 1] {
-        let (x, y) = spot_place(i)
+    for i: u64 in 0..w.trail_cols * w.trail_rows { w.trails[base + i] = FAR }
+    let seed: u64 = w.spot_near(h.x, h.y)
+    for i: u64 in [seed, seed + 1, seed + w.trail_cols, seed + w.trail_cols + 1] {
+        let (x, y) = w.spot_place(i)
         if w.shell(x, y) < -4.0 && w.hop(h.x, h.y, x, y) { w.trails[base + i] = length(x - h.x, y - h.y) }
     }
-    for _pass: u64 in 0..12 {
+    for _pass: u64 in 0..16 {
         let changed: bool = false
-        for i: u64 in 0..TRAIL_SPOTS { if w.shorten(base, i, true) { changed = true } }
-        for k: u64 in 0..TRAIL_SPOTS { if w.shorten(base, TRAIL_SPOTS - 1 - k, false) { changed = true } }
+        for i: u64 in 0..w.trail_cols * w.trail_rows { if w.shorten(base, i, true) { changed = true } }
+        for k: u64 in 0..w.trail_cols * w.trail_rows { if w.shorten(base, w.trail_cols * w.trail_rows - 1 - k, false) { changed = true } }
         if !changed { break }
     }
 }
@@ -45,23 +44,23 @@ pub fn World.survey(mut w: World, p: u64) {
 /// Takes a shorter way to a spot if one of the neighbours already visited in this sweep has one.
 priv fn World.shorten(mut w: World, base: u64, i: u64, forward: bool) -> bool {
     if w.spots[i] == 0 { return false }
-    let c: u64 = i % TRAIL_COLS
-    let r: u64 = i / TRAIL_COLS
+    let c: u64 = i % w.trail_cols
+    let r: u64 = i / w.trail_cols
     let best: f32 = w.trails[base + i]
     let before: f32 = best
     if forward {
         if c > 0 { best = std.f32.min(best, w.trails[base + i - 1] + TRAIL_PITCH) }
         if r > 0 {
-            best = std.f32.min(best, w.trails[base + i - TRAIL_COLS] + TRAIL_PITCH)
-            if c > 0 { best = std.f32.min(best, w.trails[base + i - TRAIL_COLS - 1] + TRAIL_PITCH * 1.414) }
-            if c + 1 < TRAIL_COLS { best = std.f32.min(best, w.trails[base + i - TRAIL_COLS + 1] + TRAIL_PITCH * 1.414) }
+            best = std.f32.min(best, w.trails[base + i - w.trail_cols] + TRAIL_PITCH)
+            if c > 0 { best = std.f32.min(best, w.trails[base + i - w.trail_cols - 1] + TRAIL_PITCH * 1.414) }
+            if c + 1 < w.trail_cols { best = std.f32.min(best, w.trails[base + i - w.trail_cols + 1] + TRAIL_PITCH * 1.414) }
         }
     } else {
-        if c + 1 < TRAIL_COLS { best = std.f32.min(best, w.trails[base + i + 1] + TRAIL_PITCH) }
-        if r + 1 < TRAIL_ROWS {
-            best = std.f32.min(best, w.trails[base + i + TRAIL_COLS] + TRAIL_PITCH)
-            if c > 0 { best = std.f32.min(best, w.trails[base + i + TRAIL_COLS - 1] + TRAIL_PITCH * 1.414) }
-            if c + 1 < TRAIL_COLS { best = std.f32.min(best, w.trails[base + i + TRAIL_COLS + 1] + TRAIL_PITCH * 1.414) }
+        if c + 1 < w.trail_cols { best = std.f32.min(best, w.trails[base + i + 1] + TRAIL_PITCH) }
+        if r + 1 < w.trail_rows {
+            best = std.f32.min(best, w.trails[base + i + w.trail_cols] + TRAIL_PITCH)
+            if c > 0 { best = std.f32.min(best, w.trails[base + i + w.trail_cols - 1] + TRAIL_PITCH * 1.414) }
+            if c + 1 < w.trail_cols { best = std.f32.min(best, w.trails[base + i + w.trail_cols + 1] + TRAIL_PITCH * 1.414) }
         }
     }
     w.trails[base + i] = best
@@ -70,8 +69,8 @@ priv fn World.shorten(mut w: World, base: u64, i: u64, forward: bool) -> bool {
 
 /// Marks the spots a heart can stand on. Only needed once per vessel.
 pub fn World.chart(mut w: World) {
-    for i: u64 in 0..TRAIL_SPOTS {
-        let (x, y) = spot_place(i)
+    for i: u64 in 0..w.trail_cols * w.trail_rows {
+        let (x, y) = w.spot_place(i)
         w.spots[i] = if w.shell(x, y) < -4.0 { 1 } else { 0 }
     }
     for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { w.survey(p) } }
@@ -80,16 +79,16 @@ pub fn World.chart(mut w: World) {
 /// The spot near a place that is closest to heart `p` by foot, and how far that is.
 priv fn World.best_spot(w: World, p: u64, x: f32, y: f32) -> (u64, f32) {
     let base: u64 = p * TRAIL_SPOTS
-    let home: u64 = spot_near(x, y)
-    let c0: u64 = home % TRAIL_COLS
-    let r0: u64 = home / TRAIL_COLS
+    let home: u64 = w.spot_near(x, y)
+    let c0: u64 = home % w.trail_cols
+    let r0: u64 = home / w.trail_cols
     let found: u64 = home
     let best: f32 = FAR
-    for r: u64 in (if r0 > 0 { r0 - 1 } else { 0 })..std.num.min(r0 + 3, TRAIL_ROWS) {
-        for c: u64 in (if c0 > 0 { c0 - 1 } else { 0 })..std.num.min(c0 + 3, TRAIL_COLS) {
-            let i: u64 = r * TRAIL_COLS + c
+    for r: u64 in (if r0 > 0 { r0 - 1 } else { 0 })..std.num.min(r0 + 3, w.trail_rows) {
+        for c: u64 in (if c0 > 0 { c0 - 1 } else { 0 })..std.num.min(c0 + 3, w.trail_cols) {
+            let i: u64 = r * w.trail_cols + c
             if w.trails[base + i] >= FAR { continue }
-            let (sx, sy) = spot_place(i)
+            let (sx, sy) = w.spot_place(i)
             // Counting the hop a little short always favours a spot further along the way.
             let total: f32 = w.trails[base + i] + length(sx - x, sy - y) * 0.8
             if total < best && w.hop(x, y, sx, sy) {
@@ -114,7 +113,7 @@ pub fn World.walk(w: World, p: u64, x: f32, y: f32) -> f32 {
 pub fn World.homeward(w: World, p: u64, x: f32, y: f32) -> (f32, f32) {
     let (spot, far) = w.best_spot(p, x, y)
     let h: Heart = w.hearts[p]
-    let (sx, sy) = if far < FAR { spot_place(spot) } else { (h.x, h.y) }
+    let (sx, sy) = if far < FAR { w.spot_place(spot) } else { (h.x, h.y) }
     let d: f32 = length(sx - x, sy - y) + 0.001
     ((sx - x) / d, (sy - y) / d)
 }
@@ -129,13 +128,13 @@ pub fn World.route(w: World, p: u64, x: f32, y: f32) -> (f32, f32) {
     let (at, far) = w.best_spot(p, x, y)
     if far >= FAR { return ((x - h.x) / straight, (y - h.y) / straight) }
     for _n: u64 in 0..90 {
-        let (ax, ay) = spot_place(at)
+        let (ax, ay) = w.spot_place(at)
         if w.trails[base + at] < 14.0 || w.sees(p, ax, ay) { break }
         let (next, _far) = w.best_spot(p, ax, ay)
         if next == at { break }
         at = next
     }
-    let (gx, gy) = spot_place(at)
+    let (gx, gy) = w.spot_place(at)
     let d: f32 = length(gx - h.x, gy - h.y) + 0.001
     ((gx - h.x) / d, (gy - h.y) / d)
 }

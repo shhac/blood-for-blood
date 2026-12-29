@@ -8,6 +8,8 @@ const TURN_SECONDS: f32 = 16.0
 const ROCK_SECONDS: f32 = 9.0
 /// How strongly the Drain swallows blood a heart is still holding.
 const SWALLOW_HELD: f32 = 0.02
+/// How hard an open valve of the Heart drags on the chamber behind it.
+const SWEEP: f32 = 230.0
 const PULL_DOWN: f32 = 260.0
 
 /// Moves the vessel's own clockwork on: spin, tilt, valves and the walls of the Heart.
@@ -31,7 +33,7 @@ pub fn swing(age: f32, seconds: f32, hard: f32) -> f32 {
 /// quickens as time runs out, and nothing opens for the first few seconds.
 priv fn World.beat_valves(mut w: World, dt: f32) {
     if w.phase != PLAYING { return }
-    let late: f32 = 1.0 - w.time_left / ROUND_SECONDS
+    let late: f32 = 1.0 - w.time_left / round_seconds(w.vessel)
     let before: f32 = w.beat
     w.beat = w.beat + dt / (3.4 - 1.3 * late)
     if w.beat >= 1.0 { w.beat -= 1.0 }
@@ -91,12 +93,19 @@ pub fn World.current(w: World, x: f32, y: f32) -> (f32, f32) {
         }
         6 => (w.swing * 130.0, 0.0)
         7 => {
-            let fx: f32 = 0.0
-            let fy: f32 = 0.0
+            // Each beat drags everything in a chamber towards the valve that lets it out.
+            let (u, v) = w.on_screen(x, y)
+            let way: u64 = if v < CROSS_Y { if u < 0.0 { 0 } else { 3 } } else if u < 0.0 { 2 } else { 1 }
+            let out: Gate = w.gates[way]
+            let ox: f32 = (out.ax + out.bx) * 0.5 - x
+            let oy: f32 = (out.ay + out.by) * 0.5 - y
+            let o: f32 = length(ox, oy) + 0.001
+            let fx: f32 = ox / o * out.open * SWEEP
+            let fy: f32 = oy / o * out.open * SWEEP
             for k: u64 in 0..4 {
                 let g: Gate = w.gates[k]
                 if g.open <= 0.0 { continue }
-                let near: f32 = std.f32.max(1.0 - to_segment(x, y, g.ax, g.ay, g.bx, g.by) / 28.0, 0.0) * g.open
+                let near: f32 = std.f32.max(1.0 - to_segment(x, y, g.ax, g.ay, g.bx, g.by) / 44.0, 0.0) * g.open
                 // Towards the middle of the gap on the way in, then on through it.
                 let mx: f32 = (g.ax + g.bx) * 0.5 - x
                 let my: f32 = (g.ay + g.by) * 0.5 - y
@@ -121,8 +130,7 @@ priv fn World.tipping(w: World, x: f32, y: f32) -> (f32, f32) {
     let spout: f32 = if boxed { 0.0 } else { mouth }
     let low: f32 = if boxed { 1.6 } else { std.f32.clamp(below / w.half_height() + 0.35, 0.0, 1.0) }
     let across: f32 = std.f32.clamp((spout - right) / 14.0, -1.0, 1.0) * low
-    let (fx, fy) = w.framed(across * PULL_DOWN * 1.1, PULL_DOWN)
-    (fx - WIDTH * 0.5, fy - HEIGHT * 0.5)
+    w.turned(across * PULL_DOWN * 1.1, PULL_DOWN)
 }
 
 /// Takes away blood that has gone down the hole of the Drain.

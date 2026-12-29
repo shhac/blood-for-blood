@@ -44,6 +44,26 @@ pub fn duel_go(mut w: duel.World, spout: u32) {
 @export("duel_wall")
 pub fn duel_wall(w: duel.World, x: f32, y: f32) -> f32 { w.wall_at(x, y) }
 
+/// How big the vessel's world is, then how many columns and rows of wall distances it has.
+@export("duel_land")
+pub fn duel_land(w: duel.World, field: u32) -> f32 {
+    match field {
+        0 => w.wide
+        1 => w.high
+        2 => w.field_cols.to_f32()
+        _ => w.field_rows.to_f32()
+    }
+}
+
+/// Says which part of the world is on screen: its middle and half its size.
+@export("duel_view")
+pub fn duel_view(mut w: duel.World, x: f32, y: f32, half_w: f32, half_h: f32) {
+    w.view_x = x
+    w.view_y = y
+    w.view_w = half_w
+    w.view_h = half_h
+}
+
 /// Pipe `i`'s place, way and width, for the renderer.
 @export("duel_pipe")
 pub fn duel_pipe(w: duel.World, i: u32, field: u32) -> f32 {
@@ -109,7 +129,7 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
 /// then the forecast for your shot: quality, depth, drops knocked loose, cost. After that, the vessel:
 /// its swing, the walls' squeeze, beats so far, pipes and valves in use, drops gone, the spout you
 /// took, seconds since, and whether drops are still pouring in. Last, smashes so far, who landed the
-/// latest and what it took.
+/// latest and what it took, and how many drops there are in all.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -138,7 +158,8 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         22 => w.pending.to_f32()
         23 => w.smashes.to_f32()
         24 => w.smasher.to_f32()
-        _ => w.torn.to_f32()
+        25 => w.torn.to_f32()
+        _ => w.filled.to_f32()
     }
 }
 
@@ -148,7 +169,8 @@ pub fn root(flag: u32) -> f32 {
     if flag != 7 { return 0.0 }
     let w = duel.World.basin(duel_size().to_u64())
     duel_start(mut w, duel_drops(), 7, 400, 50, 1, 1, 0)
-    let odd: f32 = duel_wall(w, 0.0, 0.0) * duel_pipe(w, 2, 0) * duel_gate(w, 0, 4)
+    let odd: f32 = duel_wall(w, 0.0, 0.0) * duel_pipe(w, 2, 0) * duel_gate(w, 0, 4) * duel_land(w, 0)
+    duel_view(mut w, 0.0, 0.0, 0.0, 0.0)
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)
     duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)

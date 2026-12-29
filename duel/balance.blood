@@ -290,6 +290,10 @@ priv fn duel.World.casually(mut w: duel.World, mut person: Person, f: u64) -> du
         person.wobble = w.random(-0.22, 0.22)
         person.hold = w.random(25.0, 56.0).to_u64()
         if me.held < 150 || d > 165.0 { person.hold = 0 }
+        // Nobody fires at what they can't see or through a wall.
+        let fx: f32 = w.hearts[person.foe].x
+        let fy: f32 = w.hearts[person.foe].y
+        if w.vessel == duel.HEART && (!w.in_view(fx, fy) || !w.clear(me.x, me.y, fx, fy, 1.0)) { person.hold = 0 }
     }
     let input = duel.no_input()
     let g: f32 = duel.length(person.goal_x - me.x, person.goal_y - me.y)
@@ -342,6 +346,7 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, 
     let taken: u64 = 0
     let torn: u64 = 0
     let seconds: f32 = 0.0
+    let full: f32 = duel.round_seconds(vessel)
     for s: u64 in first..(first + rounds) {
         let w = duel.World.start(s + 900, vessel, carried, 0)
         for p: u64 in 1..duel.SIDES { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
@@ -370,7 +375,7 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, 
         hits += w.hits.to_u64()
         jets += w.jets.to_u64()
         gone += w.gone.to_u64()
-        seconds += duel.ROUND_SECONDS - w.time_left
+        seconds += full - w.time_left
     }
     "vessel $vessel skill ${(skill * 100.0).to_u64()} carried $carried: won ${won[1]} of $rounds (black ${won[2]}, yellow ${won[3]}, phlegm ${won[4]}), ended early $early, you drained $out, held ${held[0] / rounds} / ${held[1] / rounds} ${held[2] / rounds} ${held[3] / rounds}, seconds ${(seconds / rounds.to_f32()).to_u64()}, jets ${jets / rounds}, hits ${hits / rounds}, gone ${gone / rounds}, clashes $clashes, smashes by you $landed, by rivals $taken, torn $torn\n"
 }

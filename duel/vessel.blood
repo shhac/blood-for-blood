@@ -12,8 +12,6 @@ pub const STAR: u32 = 5
 pub const CRADLE: u32 = 6
 pub const HEART: u32 = 7
 
-pub const FIELD_COLS: u64 = 181
-pub const FIELD_ROWS: u64 = 111
 /// The grid reaches this far past the edge of the world, so rims and pipes have somewhere to go.
 pub const FIELD_PAD: f32 = 20.0
 pub const FIELD_PITCH: f32 = 2.0
@@ -50,26 +48,31 @@ pub struct Gate {
     flow_x: f32
     flow_y: f32
     open: f32
+    /// Half its length.
+    half: f32
 }
 
 pub fn no_pipe() -> Pipe { Pipe { x: 0.0, y: 0.0, way: 1.0, width: PIPE_SHUT } }
-pub fn no_gate() -> Gate { Gate { ax: 0.0, ay: 0.0, bx: 0.0, by: 0.0, flow_x: 0.0, flow_y: 0.0, open: 0.0 } }
+pub fn no_gate() -> Gate { Gate { ax: 0.0, ay: 0.0, bx: 0.0, by: 0.0, flow_x: 0.0, flow_y: 0.0, open: 0.0, half: 0.0 } }
 
 /// Which way is down the screen. A phone held upright turns the world on its side.
 pub fn World.down(w: World) -> (f32, f32) { if w.tall == 1 { (-1.0, 0.0) } else { (0.0, 1.0) } }
 
 /// Turns a place given as right and down from the middle of the screen into one in the world.
 pub fn World.framed(w: World, right: f32, below: f32) -> (f32, f32) {
-    if w.tall == 1 { (MID_X - below, MID_Y + right) } else { (MID_X + right, MID_Y + below) }
+    if w.tall == 1 { (w.wide * 0.5 - below, w.high * 0.5 + right) } else { (w.wide * 0.5 + right, w.high * 0.5 + below) }
 }
+
+/// The same for a direction.
+pub fn World.turned(w: World, right: f32, below: f32) -> (f32, f32) { if w.tall == 1 { (0.0 - below, right) } else { (right, below) } }
 
 /// The opposite of `framed`: how far right of the middle and below it a place is on screen.
 pub fn World.on_screen(w: World, x: f32, y: f32) -> (f32, f32) {
-    if w.tall == 1 { (y - MID_Y, MID_X - x) } else { (x - MID_X, y - MID_Y) }
+    if w.tall == 1 { (y - w.high * 0.5, w.wide * 0.5 - x) } else { (x - w.wide * 0.5, y - w.high * 0.5) }
 }
 
 /// Half the height of the world as it's seen on screen.
-pub fn World.half_height(w: World) -> f32 { if w.tall == 1 { MID_X } else { MID_Y } }
+pub fn World.half_height(w: World) -> f32 { if w.tall == 1 { w.wide * 0.5 } else { w.high * 0.5 } }
 
 priv fn round_box(x: f32, y: f32, half_x: f32, half_y: f32, corner: f32) -> f32 {
     let qx: f32 = x.abs() - half_x + corner
@@ -137,54 +140,46 @@ priv fn star_corner(k: u64) -> (f32, f32) {
     (turn.cos() * 148.0 * far, turn.sin() * 80.0 * far)
 }
 
-/// Where the walls and valves of the Heart go, in screen units from its middle: tall and narrow on a
-/// phone held upright, wide and squat everywhere else.
-@derive(Copy)
-priv struct Anatomy {
-    lobe_x: f32
-    lobe_y: f32
-    lobe: f32
-    tip_y: f32
-    tip: f32
-    /// Height of the wall between the upper and lower chambers.
-    middle: f32
-    /// How far from the centre line the valves between them start and stop.
-    near: f32
-    far: f32
-    /// Top and bottom of the valves in the wall down the middle.
-    upper_top: f32
-    upper_end: f32
-    lower_top: f32
-    lower_end: f32
-}
-
-priv fn World.anatomy(w: World) -> Anatomy {
-    if w.tall == 1 {
-        Anatomy {
-            lobe_x: 41.0, lobe_y: -80.0, lobe: 46.0, tip_y: 92.0, tip: 36.0, middle: -10.0, near: 20.0, far: 62.0,
-            upper_top: -76.0, upper_end: -36.0, lower_top: 14.0, lower_end: 56.0,
-        }
-    } else {
-        Anatomy {
-            lobe_x: 68.0, lobe_y: -10.0, lobe: 77.0, tip_y: 74.0, tip: 11.0, middle: 0.0, near: 40.0, far: 82.0,
-            upper_top: -40.0, upper_end: -8.0, lower_top: 9.0, lower_end: 43.0,
-        }
-    }
-}
+// The Heart, in screen units from its middle. It's four chambers, each about as big as the screen, and
+// lies the same way up however the screen is held.
+const LOBE_X: f32 = 106.0
+const LOBE_Y: f32 = -62.0
+const LOBE: f32 = 116.0
+const TIP_Y: f32 = 146.0
+const TIP: f32 = 42.0
+/// The wall between the upper and lower chambers, and how far from the centre line its valves run.
+pub const CROSS_Y: f32 = -20.0
+const VALVE_NEAR: f32 = 74.0
+const VALVE_FAR: f32 = 136.0
+/// Top and bottom of the valves in the wall down the middle.
+const UPPER_TOP: f32 = -122.0
+const UPPER_END: f32 = -66.0
+const LOWER_TOP: f32 = 34.0
+const LOWER_END: f32 = 90.0
+/// The coronaries: a narrow way round the outside of each side's valve that never shuts.
+const CORONARY: f32 = 12.5
 
 priv fn World.heart_shape(w: World, x: f32, y: f32) -> f32 {
-    let a: Anatomy = w.anatomy()
     let (u, v) = w.on_screen(x, y)
-    let left: f32 = teardrop(u, v, 0.0 - a.lobe_x, a.lobe_y, 0.0, a.tip_y, a.lobe, a.tip)
-    let right: f32 = teardrop(u, v, a.lobe_x, a.lobe_y, 0.0, a.tip_y, a.lobe, a.tip)
-    let d: f32 = blend(left, right, 14.0)
-    let wall: f32 = to_segment(u, v, 0.0, -170.0, 0.0, a.upper_top)
-    wall = std.f32.min(wall, to_segment(u, v, 0.0, a.upper_end, 0.0, a.lower_top))
-    wall = std.f32.min(wall, to_segment(u, v, 0.0, a.lower_end, 0.0, 170.0))
-    wall = std.f32.min(wall, to_segment(u, v, 0.0 - a.near, a.middle, a.near, a.middle))
-    wall = std.f32.min(wall, to_segment(u, v, a.far, a.middle, 170.0, a.middle))
-    wall = std.f32.min(wall, to_segment(u, v, 0.0 - a.far, a.middle, -170.0, a.middle))
-    0.0 - blend(0.0 - d, wall - LEAF, 10.0)
+    let left: f32 = teardrop(u, v, 0.0 - LOBE_X, LOBE_Y, 0.0, TIP_Y, LOBE, TIP)
+    let right: f32 = teardrop(u, v, LOBE_X, LOBE_Y, 0.0, TIP_Y, LOBE, TIP)
+    let d: f32 = blend(left, right, 18.0)
+    // Everything else is the same on both sides.
+    let side: f32 = u.abs()
+    let wall: f32 = to_segment(u, v, 0.0, -260.0, 0.0, UPPER_TOP)
+    wall = std.f32.min(wall, to_segment(u, v, 0.0, UPPER_END, 0.0, LOWER_TOP))
+    wall = std.f32.min(wall, to_segment(u, v, 0.0, LOWER_END, 0.0, 260.0))
+    wall = std.f32.min(wall, to_segment(side, v, 0.0, CROSS_Y, VALVE_NEAR, CROSS_Y))
+    wall = std.f32.min(wall, to_segment(side, v, VALVE_FAR, CROSS_Y, 214.0, CROSS_Y))
+    // A ridge hangs from the roof of each upper chamber, and a muscle stands in each lower one: cover.
+    let ridge: f32 = to_segment(side, v, 96.0, -190.0, 92.0, -146.0)
+    let muscle: f32 = to_segment(side, v, 56.0, 104.0, 66.0, 72.0)
+    let room: f32 = 0.0 - blend(0.0 - d, std.f32.min(wall - LEAF, std.f32.min(ridge, muscle) - 5.5), 10.0)
+    let pipe: f32 = to_segment(side, v, 206.0, -100.0, 244.0, -84.0)
+    pipe = std.f32.min(pipe, to_segment(side, v, 244.0, -84.0, 254.0, -22.0))
+    pipe = std.f32.min(pipe, to_segment(side, v, 254.0, -22.0, 226.0, 40.0))
+    pipe = std.f32.min(pipe, to_segment(side, v, 226.0, 40.0, 132.0, 52.0))
+    blend(room, pipe - CORONARY, 12.0)
 }
 
 /// Distance to the wall of a vessel before pipes and valves are added.
@@ -224,9 +219,9 @@ pub fn World.winding(w: World) -> bool { w.vessel == HOURGLASS || w.vessel == SI
 
 /// Samples the vessel into the grid and hangs its valves.
 pub fn World.build(mut w: World) {
-    for r: u64 in 0..FIELD_ROWS {
-        for c: u64 in 0..FIELD_COLS {
-            w.wall[r * FIELD_COLS + c] = w.shape(c.to_f32() * FIELD_PITCH - FIELD_PAD, r.to_f32() * FIELD_PITCH - FIELD_PAD)
+    for r: u64 in 0..w.field_rows {
+        for c: u64 in 0..w.field_cols {
+            w.wall[r * w.field_cols + c] = w.shape(c.to_f32() * FIELD_PITCH - FIELD_PAD, r.to_f32() * FIELD_PITCH - FIELD_PAD)
         }
     }
     w.pipes = [no_pipe(); 3]
@@ -234,32 +229,31 @@ pub fn World.build(mut w: World) {
     w.gate_count = 0
     if w.vessel != HEART { return }
     // Blood goes round: down on the left, across at the bottom, up on the right and back over the top.
-    let a: Anatomy = w.anatomy()
-    w.gates[0] = w.valve(0.0 - a.far, a.middle, 0.0 - a.near, a.middle, 0.0, 1.0)
-    w.gates[1] = w.valve(a.near, a.middle, a.far, a.middle, 0.0, -1.0)
-    w.gates[2] = w.valve(0.0, a.lower_top, 0.0, a.lower_end, 1.0, 0.0)
-    w.gates[3] = w.valve(0.0, a.upper_top, 0.0, a.upper_end, -1.0, 0.0)
+    w.gates[0] = w.valve(0.0 - VALVE_FAR, CROSS_Y, 0.0 - VALVE_NEAR, CROSS_Y, 0.0, 1.0)
+    w.gates[1] = w.valve(VALVE_NEAR, CROSS_Y, VALVE_FAR, CROSS_Y, 0.0, -1.0)
+    w.gates[2] = w.valve(0.0, LOWER_TOP, 0.0, LOWER_END, 1.0, 0.0)
+    w.gates[3] = w.valve(0.0, UPPER_TOP, 0.0, UPPER_END, -1.0, 0.0)
     w.gate_count = 4
 }
 
 priv fn World.valve(w: World, au: f32, av: f32, bu: f32, bv: f32, flow_u: f32, flow_v: f32) -> Gate {
     let (ax, ay) = w.framed(au, av)
     let (bx, by) = w.framed(bu, bv)
-    let (fx, fy) = w.framed(flow_u, flow_v)
-    Gate { ax, ay, bx, by, flow_x: fx - MID_X, flow_y: fy - MID_Y, open: 0.0 }
+    let (flow_x, flow_y) = w.turned(flow_u, flow_v)
+    Gate { ax, ay, bx, by, flow_x, flow_y, open: 0.0, half: length(bx - ax, by - ay) * 0.5 }
 }
 
 /// Distance to the vessel's own wall, ignoring pipes and valves.
 pub fn World.shell(w: World, x: f32, y: f32) -> f32 {
-    let gx: f32 = std.f32.clamp((x + FIELD_PAD) / FIELD_PITCH, 0.0, 179.99)
-    let gy: f32 = std.f32.clamp((y + FIELD_PAD) / FIELD_PITCH, 0.0, 109.99)
+    let gx: f32 = std.f32.clamp((x + FIELD_PAD) / FIELD_PITCH, 0.0, w.field_cols.to_f32() - 1.01)
+    let gy: f32 = std.f32.clamp((y + FIELD_PAD) / FIELD_PITCH, 0.0, w.field_rows.to_f32() - 1.01)
     let c: u64 = gx.to_u64()
     let r: u64 = gy.to_u64()
     let fx: f32 = gx - c.to_f32()
     let fy: f32 = gy - r.to_f32()
-    let i: u64 = r * FIELD_COLS + c
+    let i: u64 = r * w.field_cols + c
     let top: f32 = w.wall[i] + (w.wall[i + 1] - w.wall[i]) * fx
-    let low: f32 = w.wall[i + FIELD_COLS] + (w.wall[i + FIELD_COLS + 1] - w.wall[i + FIELD_COLS]) * fx
+    let low: f32 = w.wall[i + w.field_cols] + (w.wall[i + w.field_cols + 1] - w.wall[i + w.field_cols]) * fx
     top + (low - top) * fy
 }
 
@@ -274,6 +268,9 @@ pub fn World.wall_at(w: World, x: f32, y: f32) -> f32 {
     }
     for k: u64 in 0..w.gate_count.to_u64() {
         let g: Gate = w.gates[k]
+        // Most of the time a valve is too far away to be the nearest wall.
+        let off: f32 = length(x - (g.ax + g.bx) * 0.5, y - (g.ay + g.by) * 0.5)
+        if LEAF + g.half - off <= d { continue }
         let reach: f32 = 0.5 * (1.0 - g.open)
         let lx: f32 = (g.bx - g.ax) * reach
         let ly: f32 = (g.by - g.ay) * reach

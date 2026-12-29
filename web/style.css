@@ -107,6 +107,9 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
 .spout { transition: opacity .2s; }
 .spout.over { opacity: .55; }
 .spout:hover, .spout.picked { background: #fffaf1; box-shadow: 0 0 0 2.5px var(--crimson), 0 0 0 5px #f4ecdf, 0 10px 26px rgb(40 8 12 / .45); }
+/* In a vessel bigger than the screen, the scores and hints lie over the china instead of the table. */
+#hud::before { content: ""; position: absolute; z-index: -1; inset: -20px -100vw -26px; background: linear-gradient(rgb(16 7 9 / .92) 45%, rgb(16 7 9 / .55) 78%, transparent); opacity: 0; transition: opacity .3s; }
+.roams #hud::before { opacity: 1; }
 #danger {
   position: fixed;
   inset: 0;
@@ -172,10 +175,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #hint, #call { position: fixed; left: 0; right: 0; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
 #hint { bottom: max(18px, env(safe-area-inset-bottom)); font-size: 17px; padding: 0 var(--edge); }
 #call { top: 50%; transform: translateY(-50%); font: italic 700 clamp(64px, 18vmin, 190px)/1 var(--display); color: var(--crimson); -webkit-text-stroke: 8px var(--bone); paint-order: stroke fill; }
+/* You're in the middle of the screen there, so the words go above you. */
+.roams #call { top: 27%; }
 #call.small { font-size: clamp(48px, 12vmin, 120px); }
 #hint.show, #call.show { opacity: 1; }
 .filling #hud { opacity: 0; }
 [data-screen="pour"] #hint { left: 50%; right: auto; width: max-content; max-width: calc(100% - 24px); transform: translateX(-50%); padding: 7px 16px; border-radius: 99px; background: rgb(19 10 11 / .84); }
+.roams #hint { left: 50%; right: auto; width: max-content; max-width: calc(100% - 24px); transform: translateX(-50%); padding: 7px 16px; border-radius: 99px; background: rgb(19 10 11 / .84); }
 #hint.urgent { color: #ff7b80; font-weight: 700; }
 #tools { position: fixed; right: var(--edge); bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 4px; }
 #tools button { width: 44px; height: 44px; padding: 10px; border-radius: 50%; background: none; color: var(--bone-dim); touch-action: manipulation; }
@@ -206,7 +212,7 @@ body:not([data-screen="play"], [data-screen="pour"]) #pause { display: none; }
   #hint { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 114px); font-size: 16px; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
-  #hud { top: max(6px, env(safe-area-inset-top)); gap: 2px 16px; width: min(520px, calc(100% - 200px)); }
+  #hud, #hud:has([data-count="3"]) { top: max(6px, env(safe-area-inset-top)); gap: 2px 16px; width: min(520px, calc(100% - 200px)); }
   #clock { font-size: 26px; }
   .score b { font-size: 20px; }
   .score span { display: none; }

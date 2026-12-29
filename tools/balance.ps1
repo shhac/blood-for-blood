@@ -18,7 +18,7 @@ $jobs = $jobs | ForEach-Object { "$_ $Rounds" }
 $jobs += 0..3 | ForEach-Object { "solo $_ 0 $Rounds 45" }
 $jobs += 25, 45, 65, 80, 95 | ForEach-Object { "solo 4 0 $Rounds $_" }
 # Vessel, rival skill, blood carried in.
-$jobs += '0 45 500', '1 60 550', '2 65 550', '3 80 550', '4 45 580', '5 80 580', '6 55 580', '7 62 600' | ForEach-Object {
+$jobs += '0 45 500', '1 60 550', '2 65 550', '3 80 550', '4 45 580', '5 80 580', '6 55 580', '7 48 600' | ForEach-Object {
     $vessel, $skill, $carried = $_ -split ' '
     "vessel $vessel 0 $Rounds $skill $carried"
 }

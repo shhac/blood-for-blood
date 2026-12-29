@@ -1,6 +1,6 @@
 // Runs the match: input in, 60 fixed steps a second through the Blood module, pictures and sound out.
 // All the rules live in ../duel/*.blood.
-import { makeRenderer, WIDTH, HEIGHT, WALL } from './render.js';
+import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
 import { BASIN, HEART_VESSEL, SIDES, VESSELS, newRun, nextUp, portrait } from './run.js';
@@ -8,7 +8,7 @@ import { BASIN, HEART_VESSEL, SIDES, VESSELS, newRun, nextUp, portrait } from '.
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26 };
 const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3;
@@ -20,7 +20,8 @@ const query = new URLSearchParams(location.search);
 
 const liquid = $('liquid'), marks = $('marks'), pen = marks.getContext('2d');
 const sound = makeSound();
-let blood, world, spare, drops, arrays, walls, renderer;
+let blood, world, spare, drops, arrays, renderer;
+let land = { wide: WIDTH, high: HEIGHT, cols: 0, rows: 0 };
 
 // ── The Blood module ─────────────────────────────────────────────────────────────────────────
 async function load() {
@@ -38,9 +39,13 @@ function views() {
   if (arrays?.[0].buffer !== buffer) {
     arrays = [0, 1, 2, 3, 4].map((i) => new Float32Array(buffer, world + i * drops * 4, drops));
     arrays.push(new Uint8Array(buffer, world + 5 * drops * 4, drops));
-    walls = new Float32Array(buffer, world + 21 * drops, WALL.cols * WALL.rows);
   }
   return arrays;
+}
+/// How big a vessel's world is, and its grid of distances to the wall.
+function survey(w) {
+  const [wide, high, cols, rows] = [0, 1, 2, 3].map((f) => blood.duel_land(w, f));
+  return { land: { wide, high, cols, rows }, field: new Float32Array(blood.memory.buffer, w + 21 * drops, cols * rows) };
 }
 const heart = (side, field) => blood.duel_heart(world, side, field);
 const match = (field) => blood.duel_match(world, field);
@@ -48,12 +53,18 @@ const match = (field) => blood.duel_match(world, field);
 let rivals = [1];
 const living = () => rivals.filter((p) => heart(p, HEART.active));
 const strongest = () => rivals.reduce((a, b) => heart(b, HEART.held) > heart(a, HEART.held) ? b : a);
-const nearest = () => living().sort((a, b) => away(a) - away(b))[0] ?? rivals[0];
+/// The rival to aim at: the closest one you can see, if you can see any.
+const nearest = () => living().sort((a, b) => onScreen(b) - onScreen(a) || away(a) - away(b))[0] ?? rivals[0];
 const away = (p) => Math.hypot(heart(p, HEART.x) - heart(0, HEART.x), heart(p, HEART.y) - heart(0, HEART.y));
 
 // ── Screen ───────────────────────────────────────────────────────────────────────────────────
 const view = { x: 0, y: 0, scale: 1, turned: false, tilt: 0, light: [-0.65, -0.76] };
 let base = { x: 0, y: 0 }, dpr = 1, sharpness = 2;
+// Some vessels are bigger than the screen, so the picture follows you: `x` and `y` are right of and
+// below the vessel's middle, and the rest is the part of the screen between the scores and your thumbs.
+const camera = { roams: false, x: 0, y: 0, top: 0, foot: 0, side: 0, midX: 0, midY: 0 };
+/// How much of a big vessel fits across the screen's shorter side.
+const CLOSE = 150;
 function resize() {
   dpr = Math.min(devicePixelRatio || 1, sharpness);
   for (const c of [liquid, marks]) {
@@ -66,19 +77,59 @@ function resize() {
   const top = ($('hud').getBoundingClientRect().bottom + 8) * dpr, side = (thumbs ? 8 : 18) * dpr;
   // Upright on a phone, the thumbs get the space below the basin.
   const foot = (thumbs ? 146 : short ? 30 : 50) * dpr;
-  const across = view.turned ? HEIGHT : WIDTH, down = view.turned ? WIDTH : HEIGHT;
-  view.scale = Math.min((liquid.width - side * 2) / (across + 14), (liquid.height - top - foot) / (down + 14));
-  base = { x: (liquid.width - across * view.scale) / 2, y: top + (liquid.height - top - foot - down * view.scale) * (thumbs ? 0.12 : 0.5) };
+  Object.assign(camera, { top, foot, side, lift: thumbs ? 0.12 : 0.5, midX: liquid.width / 2, midY: (top + liquid.height - foot) / 2 });
+  frame();
   if ($('spouts').childElementCount) offerSpouts();
   if (!renderer || (screen !== 'title' && screen !== 'loading')) return;
   // The title is written into the basin itself, and the page's words go underneath it.
   const kind = view.turned ? 'tall' : short ? 'banner' : 'poster';
   if (title.kind !== kind) { title.page = writeTitle(view.turned, short); title.kind = kind; renderer.write(title.page); }
-  const px = (v) => `${v / dpr}px`;
+  const px = (v) => `${v / dpr}px`, down = view.turned ? WIDTH : HEIGHT;
   $('title').style.setProperty('--below', px(base.y + title.page.below * view.scale));
   $('title').style.setProperty('--u', px(view.scale));
   $('title').style.setProperty('--foot', px(base.y + (down + 8) * view.scale));
 }
+/// How far right and below the vessel reaches, as you see it.
+const spread = () => view.turned ? [land.high, land.wide] : [land.wide, land.high];
+/// Fits the vessel to the screen, or puts the camera on you if it's too big for that.
+function frame() {
+  const [across, down] = spread(), { top, foot, side, midX, midY } = camera;
+  if (!camera.roams) {
+    view.scale = Math.min((liquid.width - side * 2) / (across + 14), (liquid.height - top - foot) / (down + 14));
+    base = { x: (liquid.width - across * view.scale) / 2, y: top + (liquid.height - top - foot - down * view.scale) * camera.lift };
+    return;
+  }
+  const close = Math.min(liquid.width, liquid.height) / CLOSE, all = Math.min((liquid.width - side * 2) / (across + 24), (liquid.height - top - foot) / (down + 24));
+  // Once the Heart is yours, it pulls back to show you all of it.
+  const back = conquered < 0 || calm.matches ? 0 : Math.min(1, conquered / 300);
+  view.scale = close * (all / close) ** (back * back * (3 - 2 * back));
+  // It stops at the rim, so you never look at more table than you need to.
+  const hold = (v, half, before, after) => {
+    const lo = -half - 12 + before / view.scale, hi = half + 12 - after / view.scale;
+    return lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v));
+  };
+  camera.x = hold(camera.x, across / 2, midX - side, liquid.width - side - midX);
+  camera.y = hold(camera.y, down / 2, midY - top, liquid.height - foot - midY);
+  base = { x: midX - (across / 2 + camera.x) * view.scale, y: midY - (down / 2 + camera.y) * view.scale };
+}
+/// Moves the camera after you, looking a little way ahead: where you're going, or aiming if you're charging.
+function follow(dt) {
+  if (!camera.roams) return;
+  const ahead = (x, y, much) => { const [a, b] = view.turned ? [y, -x] : [x, y]; return [a * much, b * much]; };
+  const [x, y] = view.turned ? [heart(0, HEART.y) - land.high / 2, land.wide / 2 - heart(0, HEART.x)] : [heart(0, HEART.x) - land.wide / 2, heart(0, HEART.y) - land.high / 2];
+  const ax = heart(0, HEART.aimX), ay = heart(0, HEART.aimY), charge = heart(0, HEART.charge);
+  const [vx, vy] = ahead(heart(0, HEART.vx), heart(0, HEART.vy), 0.24), [lx, ly] = ahead(ax, ay, (26 * charge) / (Math.hypot(ax, ay) || 1));
+  const k = dt < 0 ? 1 : 1 - Math.exp(-dt * 4.5);
+  camera.x += (x + vx + lx - camera.x) * k;
+  camera.y += (y + vy + ly - camera.y) * k;
+  frame();
+}
+/// The part of the world on screen, as a corner and a size, with `spare` units round it.
+function inSight(spare) {
+  const [ax, ay] = toWorld(0, 0), [bx, by] = toWorld(liquid.width, liquid.height);
+  return [Math.min(ax, bx) - spare, Math.min(ay, by) - spare, Math.abs(ax - bx) + spare * 2, Math.abs(ay - by) + spare * 2];
+}
+const onScreen = (p) => { const [x, y] = toScreen(heart(p, HEART.x), heart(p, HEART.y)), r = view.scale * 4; return x > -r && y > camera.top - r && x < liquid.width + r && y < liquid.height + r; };
 const title = { kind: '', page: null, amount: 0 };
 // If frames keep coming late, draw fewer pixels. If that doesn't help, put them back and leave it.
 const pace = { lag: STEP, late: 0, before: 0, trial: 0, done: false };
@@ -103,13 +154,14 @@ const lean = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + 
 /// A place right of and below the middle of the vessel, in its own units, to one on screen.
 const fromMiddle = (right, below) => {
   const [x, y] = view.tilt ? lean(right, below, view.tilt) : [right, below];
-  return [view.x + ((view.turned ? HEIGHT : WIDTH) / 2 + x) * view.scale, view.y + ((view.turned ? WIDTH : HEIGHT) / 2 + y) * view.scale];
+  const [across, down] = spread();
+  return [view.x + (across / 2 + x) * view.scale, view.y + (down / 2 + y) * view.scale];
 };
-const toScreen = (x, y) => view.turned ? fromMiddle(y - HEIGHT / 2, WIDTH / 2 - x) : fromMiddle(x - WIDTH / 2, y - HEIGHT / 2);
+const toScreen = (x, y) => view.turned ? fromMiddle(y - land.high / 2, land.wide / 2 - x) : fromMiddle(x - land.wide / 2, y - land.high / 2);
 const toWorld = (sx, sy) => {
-  const x = (sx - view.x) / view.scale - (view.turned ? HEIGHT : WIDTH) / 2, y = (sy - view.y) / view.scale - (view.turned ? WIDTH : HEIGHT) / 2;
+  const [across, down] = spread(), x = (sx - view.x) / view.scale - across / 2, y = (sy - view.y) / view.scale - down / 2;
   const [right, below] = view.tilt ? lean(x, y, -view.tilt) : [x, y];
-  return view.turned ? [WIDTH / 2 - below, HEIGHT / 2 + right] : [WIDTH / 2 + right, HEIGHT / 2 + below];
+  return view.turned ? [land.wide / 2 - below, land.high / 2 + right] : [land.wide / 2 + right, land.high / 2 + below];
 };
 view.toWorld = toWorld;
 /// Turns a direction on screen into one in the vessel.
@@ -203,7 +255,13 @@ function reset(isDemo, pour) {
   demo = isDemo;
   blood.duel_start(world, newSeed(), run.vessel, run.carried, VESSELS[run.vessel].skill, view.turned ? 1 : 0, pour ? 1 : 0, isDemo ? 1 : 0);
   views();
-  renderer.build(walls);
+  const { land: size, field } = survey(world);
+  land = size;
+  camera.roams = land.wide * land.high > WIDTH * HEIGHT;
+  document.body.classList.toggle('roams', camera.roams);
+  frame();
+  follow(-1);
+  renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
   seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
@@ -624,6 +682,24 @@ function drawRush(p, x, y) {
   }
   pen.globalAlpha = 1;
 }
+/// A blur at the edge of the screen for each rival that's past it: which way, whose, and how close. It
+/// throbs with their heart and flares when they're charging.
+function drawEdges() {
+  if (!camera.roams || match(MATCH.phase) !== PLAYING || conquered >= 0) return;
+  const W = marks.width, H = marks.height, short = Math.min(W, H), { midX, midY, top } = camera;
+  for (const p of living()) {
+    if (onScreen(p)) continue;
+    const [x, y] = toScreen(heart(p, HEART.x), heart(p, HEART.y)), dx = x - midX, dy = y - midY;
+    const near = Math.max(0, Math.min(1, 1.2 - Math.hypot(dx, dy) / view.scale / 330)), charge = heart(p, HEART.charge);
+    // Where the line from the middle of the screen to them crosses its edge.
+    const k = Math.min(dx > 0 ? (W - midX) / dx : dx < 0 ? -midX / dx : 9, dy > 0 ? (H - midY) / dy : dy < 0 ? (top - midY) / dy : 9);
+    const ex = midX + dx * k, ey = midY + dy * k, r = short * (0.16 + 0.17 * near + 0.05 * charge) * (1 + pulse * 0.10);
+    const glow = pen.createRadialGradient(ex, ey, 0, ex, ey, r), [a, b, c] = SIDES[p].edge;
+    for (const [at, alpha] of [[0, 0.95], [0.25, 0.70], [0.55, 0.26], [1, 0]]) glow.addColorStop(at, `rgb(${a} ${b} ${c} / ${Math.min(1, alpha * (0.6 + 0.4 * near + 0.3 * charge))})`);
+    pen.fillStyle = glow;
+    pen.fillRect(ex - r, ey - r, r * 2, r * 2);
+  }
+}
 /// Before the round starts, everything goes dark except your heart.
 function spotlight() {
   if (demo || intro <= 0.6 || run.stage > 0) return;
@@ -736,6 +812,7 @@ function drawMarks(back, dt) {
     pen.restore();
   }
   pen.globalAlpha = 1;
+  drawEdges();
   for (const p of rivals) drawHeart(p, back);
   drawHeart(0, back);
   if (!demo) for (const f of floats) {
@@ -811,9 +888,9 @@ function offerSpouts() {
     const el = document.createElement('button'), name = document.createElement('b'), rule = document.createElement('small');
     blood.duel_start(spare, 1, v, run.carried, 50, view.turned ? 1 : 0, 0, 0);
     views();
-    const field = new Float32Array(blood.memory.buffer, spare + 21 * drops, WALL.cols * WALL.rows);
+    const { land: size, field } = survey(spare);
     const who = SIDES.map((_, p) => p).filter((p) => blood.duel_heart(spare, p, HEART.active)).map((p) => ({ x: blood.duel_heart(spare, p, HEART.x), y: blood.duel_heart(spare, p, HEART.y), img: ART[p][0] }));
-    const picture = portrait(field, who, view.turned, 2 * dpr);
+    const picture = portrait(field, size, who, view.turned, 2 * dpr);
     name.textContent = VESSELS[v].name;
     rule.textContent = VESSELS[v].rule;
     el.type = 'button';
@@ -840,18 +917,19 @@ function hud() {
     el.classList.toggle('out', out);
   };
   mark(document.querySelector('.score.you'), lead > 20, you, false);
+  const total = match(MATCH.filled);
   let held = you;
   rivals.forEach((p, i) => {
     const has = conquered >= 0 ? 0 : heart(p, HEART.held), out = !has || !heart(p, HEART.active);
     held += has;
     put($(`held-${p}`), String(has));
     mark($('rivals').children[i], p === top && lead < -20, has, out);
-    $(`vial-${p}`).style.width = `${(has / drops) * 100}%`;
+    $(`vial-${p}`).style.width = `${(has / total) * 100}%`;
   });
   const fright = screen === 'play' && !demo && fighting ? Math.max(0, fear[0] - 0.35) / 0.65 : 0;
   $('danger').style.opacity = (fright * (calm.matches ? 0.7 : 0.45 + 0.55 * pulse)).toFixed(3);
-  $('vial-you').style.width = `${(you / drops) * 100}%`;
-  $('vial-loose').style.width = `${(Math.max(0, drops - held - match(MATCH.gone)) / drops) * 100}%`;
+  $('vial-you').style.width = `${(you / total) * 100}%`;
+  $('vial-loose').style.width = `${(Math.max(0, total - held - match(MATCH.gone)) / total) * 100}%`;
   const playing = screen === 'play';
   let call = '', small = false;
   if (playing && intro > 0) call = intro > 0.6 ? '' : 'Bleed';
@@ -941,7 +1019,7 @@ function between() {
 }
 /// The last duel is won, so every drop in the Heart turns to yours, spreading out from you.
 function conquer() {
-  conquered += STEP * 130;
+  conquered += STEP * (camera.roams ? 280 : 130);
   const [x, y, , , , owner] = views(), hx = heart(0, HEART.x), hy = heart(0, HEART.y);
   for (let i = 0; i < drops; i++) if (owner[i] < 5 && owner[i] !== 1 && Math.hypot(x[i] - hx, y[i] - hy) < conquered) owner[i] = 1;
 }
@@ -949,7 +1027,7 @@ function conquer() {
 function slide(dt) {
   if (!pan) return [0, 0];
   pan.t += dt / (calm.matches ? 0.001 : pan.out ? 0.75 : 0.85);
-  const tall = (view.turned ? WIDTH : HEIGHT) * view.scale, rim = 24 * view.scale;
+  const tall = spread()[1] * view.scale, rim = 24 * view.scale;
   if (pan.out) {
     if (pan.t >= 1) { arrive(); return slide(0); }
     return [0, -(base.y + tall + rim) * pan.t ** 2];
@@ -979,11 +1057,14 @@ function loop(now) {
   title.amount = Math.min(1, Math.max(0, title.amount + (screen === 'title' ? dt / 1.3 : -dt / 0.55)));
   const back = STEP - Math.min(owed, STEP);
   const shake = calm.matches || still ? 0 : trauma * trauma * view.scale * 5 * (demo ? 0.3 : 1);
+  follow(still ? 0 : dt);
   const [across, down] = slide(still ? 0 : dt);
   view.x = base.x + Math.sin(now * 0.071) * shake + across;
   view.y = base.y + Math.sin(now * 0.093 + 2) * shake + down;
   view.tilt = run.vessel === CRADLE && !calm.matches && match(MATCH.phase) !== TIPPING ? match(MATCH.swing) * 0.055 : 0;
   view.light = turnIn(-0.65, -0.76);
+  view.seen = camera.roams ? inSight(14) : null;
+  if (camera.roams) { const [x, y, w, h] = inSight(0); blood.duel_view(world, x + w / 2, y + h / 2, w / 2, h / 2); }
   const onTitle = screen === 'title', beating = calm.matches ? 0 : 0.34;
   const amount = calm.matches ? +onTitle : 1 - (1 - title.amount) ** 2;
   const rings = SIDES.flatMap((_, p) => [heart(p, HEART.x), heart(p, HEART.y), sinceBeat, heart(p, HEART.active) * beating]);
