@@ -198,11 +198,13 @@ const keys = new Set();
 const mouse = { x: 0, y: 0, down: false, used: false };
 const sticks = { left: null, right: null };
 const MOVES = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
-let lastAim = [1, 0], padFire = false, padMenu = false;
+let lastAim = [1, 0], padFire = false, padHeld = new Set(), padAt = -1e9;
 
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code in MOVES || (e.code === 'Space' && live())) e.preventDefault();
+  // On a menu, up and down go between the choices, and left and right are for the sliders.
+  if (!live()) { if (/^Arrow(Up|Down)$/.test(e.code)) { e.preventDefault(); choose(e.code === 'ArrowDown' ? 1 : -1); return; } }
+  else if (e.code in MOVES || e.code === 'Space') e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'Escape' || e.code === 'KeyP') { if (live()) pause(); else if (screen === 'paused') resume(); }
@@ -251,22 +253,33 @@ function readInput() {
     if (Math.hypot(rx, ry) > 0.3) { aim = turnIn(rx, ry); mouse.used = false; }
     padFire = pad.buttons[7]?.value > 0.3 || pad.buttons[5]?.pressed;
     fire ||= padFire;
+    if (padFire || Math.hypot(lx, ly) > 0.18) padAt = performance.now();
   }
   if (aim && Math.hypot(...aim) > 1) lastAim = aim;
   const m = Math.max(Math.hypot(mx, my), 1);
   const [ix, iy] = turnIn(mx / m, my / m);
   return { ix, iy, ax: lastAim[0], ay: lastAim[1], fire: fire ? 1 : 0 };
 }
+/// What there is to pick on the menu that's up.
+const choices = () => [...document.querySelectorAll(`#${screen} :is(button, input)${screen === 'title' ? ', #practise' : ''}`)].filter((el) => el.getClientRects().length);
+function choose(by) {
+  const all = choices(), at = all.indexOf(document.activeElement);
+  all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by + all.length) % all.length]?.focus({ focusVisible: true });
+}
+/// Menus on a gamepad: the stick or the arrows pick, A presses and Start pauses.
 function padMenus() {
-  const pad = navigator.getGamepads?.().find((p) => p?.connected);
-  const on = !!(pad && (pad.buttons[0]?.pressed || pad.buttons[9]?.pressed));
-  if (on && !padMenu) {
-    if (screen === 'title') begin();
-    else if (screen === 'result') $('again').click();
-    else if (screen === 'paused') resume();
-    else if (pad.buttons[9]?.pressed) pause();
-  }
-  padMenu = on;
+  const pad = navigator.getGamepads?.().find((p) => p?.connected), was = padHeld, down = (n) => !!pad?.buttons[n]?.pressed;
+  const [x, y] = pad?.axes ?? [0, 0];
+  padHeld = new Set(Object.entries({ a: down(0), b: down(1), start: down(9), up: down(12) || y < -0.6, down: down(13) || y > 0.6, left: down(14) || x < -0.6, right: down(15) || x > 0.6 }).filter(([, on]) => on).map(([k]) => k));
+  const now = (k) => padHeld.has(k) && !was.has(k);
+  if (live()) { if (now('start')) pause(); return; }
+  if (screen === 'loading') return;
+  if (screen === 'paused' && (now('b') || now('start'))) { resume(); return; }
+  if (now('up')) choose(-1);
+  if (now('down')) choose(1);
+  const at = choices().find((el) => el === document.activeElement), by = now('right') - now('left');
+  if (by && at?.type === 'range') { at[by > 0 ? 'stepUp' : 'stepDown'](); at.dispatchEvent(new Event('input')); at.dispatchEvent(new Event('change')); }
+  if (now('a') || now('start')) { if (!at) choose(1); else if (at.type !== 'range') at.click(); }
 }
 
 // ── A run: Basin, two choices, then the Heart, with a dish of jars after each win ────────────
@@ -392,7 +405,47 @@ function arrive() {
   const [x] = toScreen(heart(0, HEART.x), heart(0, HEART.y));
   pan = { t: 0, out: false, x: (pan?.x ?? x) - (x - view.x + base.x) };
 }
-function pause() { if (live()) { before = screen; show('paused'); sound.charging(0); sound.pour(0); $('resume').focus(); } }
+function pause() {
+  if (!live()) return;
+  before = screen;
+  show('paused');
+  sound.charging(0);
+  sound.pour(0);
+  trauma = 0;
+  // What you're carrying, spelled out. There's no time to read it in a fight.
+  const held = run.gifts.flatMap((n, k) => n ? [{ src: `art/${GIFTS[k].art}.webp`, name: GIFTS[k].name + (n > 1 ? ' ×2' : ''), does: GIFTS[k].does[n - 1] }] : []);
+  if (run.thick) held.push({ src: 'art/thick.svg', name: 'Thick blood', does: THICK.does });
+  $('holding').replaceChildren(...held.map(({ src, name, does }) => {
+    const li = document.createElement('li'), img = new Image(), text = document.createElement('p'), b = document.createElement('b');
+    img.src = src;
+    img.alt = '';
+    b.textContent = name;
+    text.append(b, does);
+    li.append(img, text);
+    return li;
+  }));
+  $('holding').hidden = !held.length;
+  $('leave').textContent = leaving();
+  sure = false;
+  $('resume').focus({ preventScroll: true });
+}
+let sure = false;
+const leaving = () => run.practice ? 'Skip practice' : run.vessel === SKIN ? 'Leave' : 'Leave this run';
+/// Back to the title. It ends the run, so it takes two presses.
+function abandon() {
+  if (run.practice) { endPractice(); return; }
+  if (!sure) { sure = true; $('leave').textContent = run.vessel === SKIN ? 'Press again to leave' : 'Press again to end the run'; return; }
+  if (run.vessel !== SKIN) keep(run, false);
+  run = newRun();
+  pan = null;
+  $('spouts').replaceChildren();
+  $('practise').hidden = !practised();
+  dropInput();
+  reset(true, false);
+  show('title');
+  resize();
+  $('start').focus({ preventScroll: true });
+}
 function resume() { dropInput(); clock = performance.now(); show(before); $('resume').blur(); }
 const left = () => { const s = Math.ceil(match(MATCH.time)); return s === 1 ? '1 second' : `${s} seconds`; };
 /// Small maps of the vessels you fought in, in order, with how each went. What you never reached stays a drop.
@@ -466,11 +519,30 @@ function rematch() {
   show('play');
   document.activeElement?.blur();
 }
-function toggleMute() {
-  const on = $('mute').getAttribute('aria-pressed') !== 'true';
-  $('mute').setAttribute('aria-pressed', on);
-  sound.mute(on);
+// Your settings, kept for next time.
+const prefs = { volume: 100, shake: 100, muted: false };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('bfb-prefs'))); } catch { /* private window, or not ours */ }
+function settle() {
+  for (const k of ['volume', 'shake']) {
+    const n = Number(prefs[k]);
+    prefs[k] = Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 100;
+    const shown = k === 'volume' && prefs.muted ? 0 : prefs[k];
+    $(k).value = shown;
+    $(k).style.setProperty('--at', `${shown}%`);
+  }
+  $('mute').setAttribute('aria-pressed', !!prefs.muted);
+  sound.mute(!!prefs.muted);
+  sound.volume(prefs.volume / 100);
+  try { localStorage.setItem('bfb-prefs', JSON.stringify(prefs)); } catch { /* private window */ }
 }
+function toggleMute() { prefs.muted = !prefs.muted; settle(); }
+$('volume').oninput = () => { prefs.volume = Number($('volume').value); prefs.muted = false; settle(); };
+$('volume').onchange = () => sound.good();
+$('shake').oninput = () => { prefs.shake = Number($('shake').value); settle(); };
+$('shake').onchange = () => { trauma = 0.8; buzz(60); };
+$('leave').onclick = abandon;
+$('leave').onblur = () => { sure = false; $('leave').textContent = leaving(); };
+settle();
 /// Whether you've been through the basics before, in practice or in earlier duels.
 const practised = () => { try { return !!(localStorage.getItem('bfb-practised') || localStorage.getItem('bfb-learned-3')); } catch { return false; } };
 $('start').onclick = () => begin();
@@ -551,7 +623,14 @@ function floatUp(p, what) {
 }
 /// Bits of a broken jar, thrown out from where it stood.
 const shards = [];
-const buzz = (ms) => { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); };
+/// Shakes the phone, or the gamepad if that's what you're playing on.
+const buzz = (ms) => {
+  if (!prefs.shake) return;
+  if (performance.now() - padAt < 4000) {
+    const hard = Math.min(1, 0.25 + ms / 90) * prefs.shake / 100;
+    navigator.getGamepads?.().find((p) => p?.connected)?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms * 2.5, strongMagnitude: hard, weakMagnitude: hard * 0.7 }).catch(() => {});
+  } else if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms);
+};
 const ear = (x) => Math.max(-1, Math.min(1, (x / land.wide) * 2 - 1)) * 0.6;
 function feel() {
   const loud = !demo;
@@ -1967,7 +2046,9 @@ function loop(now) {
   // A practice match plays under the title. The title wells up on arrival and drains away when a duel starts.
   title.amount = Math.min(1, Math.max(0, title.amount + (screen === 'title' ? dt / 1.3 : -dt / 0.55)));
   const back = STEP - Math.min(owed, STEP);
-  const shake = calm.matches || still ? 0 : trauma * trauma * view.scale * 5 * (demo ? 0.3 : 1);
+  // On the pause screen it only shakes to show you what the slider does.
+  if (still) trauma = Math.max(0, trauma - dt * 1.7);
+  const shake = calm.matches ? 0 : trauma * trauma * view.scale * 5 * (demo ? 0.3 : 1) * prefs.shake / 100;
   follow(still ? 0 : dt);
   const [across, down] = slide(still ? 0 : dt);
   view.x = base.x + Math.sin(now * 0.071) * shake + across;

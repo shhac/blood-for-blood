@@ -20,7 +20,7 @@ Then open <http://localhost:8137>.
 | Aim | Mouse | Right thumb | Right stick |
 | Fire | Hold to charge, release | Hold to charge, let go | Right trigger |
 
-`P` pauses, `M` mutes and `R` fights again after a loss.
+`P` pauses, `M` mutes and `R` fights again after a loss. The pause screen says what your jars do and has the volume, the screen shake and the way out of a run. The arrow keys or a gamepad work every menu.
 
 ## The run
 

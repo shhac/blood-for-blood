@@ -177,11 +177,11 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
   transition: background .15s, transform .15s;
 }
 .panel button:hover { background: #e8213a; }
-.panel button#over { background: none; color: var(--bone); box-shadow: inset 0 0 0 1.5px var(--bone-dim); margin-top: -8px; }
-.panel button#over:hover { box-shadow: inset 0 0 0 1.5px var(--bone); }
+.panel button.quiet { background: none; color: var(--bone); box-shadow: inset 0 0 0 1.5px var(--bone-dim); margin-top: -8px; }
+.panel button.quiet:hover { box-shadow: inset 0 0 0 1.5px var(--bone); }
 .panel button[hidden] { display: none; }
 .panel button:active { transform: scale(.97); }
-button:focus-visible { outline: 3px solid var(--bone); outline-offset: 3px; }
+.gamepad .panel :focus, button:focus-visible, input:focus-visible { outline: 3px solid var(--bone); outline-offset: 3px; }
 .keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 34px; }
 .keys dt { display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--bone-dim); }
 .keys dd { margin: 0; }
@@ -196,6 +196,25 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .sticks, .gamepad .keyboard, .gamepad .thumbs { display: none; }
 .gamepad .sticks { display: block; }
 #trophy { width: 132px; height: 132px; margin-bottom: -8px; }
+/* Paused: what you're carrying, and settings. */
+#paused { overflow-y: auto; justify-content: safe center; background: radial-gradient(ellipse at center, rgb(19 10 11 / .95) 35%, rgb(19 10 11 / .8)); }
+/* The scores would show through the words, and there's a slider here for the sound. */
+[data-screen="paused"] :is(#hud, #hint, #call), [data-screen="paused"] #tools { visibility: hidden; }
+#paused > * { flex: none; }
+#holding { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px 26px; width: min(100%, 640px); margin: 0; padding: 0; list-style: none; text-align: left; }
+#holding[hidden] { display: none; }
+#holding li { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.35; }
+#holding img { flex: none; width: 44px; height: 44px; padding: 6px; border-radius: 50%; background: #f1e8da; box-shadow: 0 0 0 2px #ff4552; }
+#holding p { color: var(--bone-dim); }
+#holding b { display: block; color: var(--bone); }
+.dials { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 36px; }
+.dials label { display: flex; align-items: center; justify-content: space-between; width: 246px; }
+.dials input { --at: 100%; appearance: none; width: 170px; height: 44px; margin: 0; border-radius: 22px; background: none; cursor: pointer; touch-action: none; }
+.dials input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--crimson) var(--at), #4a3033 var(--at)); }
+.dials input::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--crimson) var(--at), #4a3033 var(--at)); }
+.dials input::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; margin-top: -8px; border-radius: 50%; background: var(--bone); }
+.dials input::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--bone); }
+#paused #leave { margin: 0; }
 /* Where the run took you, once it's over. */
 #recap { display: grid; justify-items: center; gap: 12px; }
 #recap[hidden] { display: none; }
@@ -259,6 +278,9 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   #trail li + li::before { left: -12px; width: 10px; }
   #trail canvas { max-width: 54px; max-height: 58px; }
   #trail .mark { right: 4px; }
+  #paused { gap: 12px; }
+  #paused h2 { font-size: 46px; }
+  .dials { gap: 0 36px; }
   .spout { padding: 8px 6px 10px; border-radius: 12px; }
   .spout canvas { width: 56%; }
   .inked #title { gap: 14px; }
@@ -287,6 +309,11 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   .inked #title button { padding: 11px 28px; margin: 6px 0; }
   .inked #title .keys { gap: 4px 28px; font-size: 13px; }
   #trophy { width: 84px; height: 84px; }
+  #paused h2 { font-size: 34px; }
+  #paused button { margin: 0; padding: 9px 26px; }
+  #holding { width: min(100%, 720px); gap: 5px 22px; }
+  #holding li { font-size: 13px; }
+  #holding img { width: 34px; height: 34px; }
   #result:has(#recap:not([hidden])) #trophy { display: none; }
   #recap { gap: 4px; }
   #trail li { width: 74px; height: 52px; }

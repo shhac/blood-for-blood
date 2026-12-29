@@ -1,13 +1,16 @@
 // Every sound is synthesised, so there's nothing to download.
 export function makeSound() {
-  let ctx, out, world, front, back, muffle, hiss, charge, falls, glow, muted = false, nextSplat = 0, nextDrip = 0, lastSplat = -9, owed = 0, lastCrack = 0;
+  let ctx, out, world, front, back, muffle, hiss, charge, falls, glow, muted = false, volume = 1, nextSplat = 0, nextDrip = 0, lastSplat = -9, owed = 0, lastCrack = 0;
+  // Ears hear loudness by ratio, so halfway along the slider is a quarter of the gain.
+  const loudness = () => muted ? 0 : 0.8 * volume ** 2;
+  const relevel = () => { if (ctx) out.gain.setTargetAtTime(loudness(), ctx.currentTime, 0.02); };
   const start = () => {
     if (ctx) { ctx.resume(); return; }
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return;
     ctx = new Audio();
     out = ctx.createGain();
-    out.gain.value = muted ? 0 : 0.8;
+    out.gain.value = loudness();
     const squash = ctx.createDynamicsCompressor();
     out.connect(squash).connect(ctx.destination);
     muffle = ctx.createBiquadFilter();
@@ -163,7 +166,8 @@ export function makeSound() {
   const ready = () => ctx && ctx.state === 'running';
   return {
     start,
-    mute(on) { muted = on; if (ctx) out.gain.setTargetAtTime(on ? 0 : 0.8, ctx.currentTime, 0.02); },
+    mute(on) { muted = on; relevel(); },
+    volume(to) { volume = to; relevel(); },
     // The lub-dub under everything. `fear` runs from 0, calm, to 1, nearly dead. Phone speakers can't
     // play the low thump, so each beat also has a knock high enough for them.
     beat(fear) {
