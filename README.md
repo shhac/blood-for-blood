@@ -2,7 +2,7 @@
 
 # Blood for Blood
 
-A liquid duel in the browser. Your blood is your health, your ammo and your score: whoever holds the most after 90 seconds wins. Win, and the vessel tips and pours you into the next one, until you reach the Heart.
+A liquid duel in the browser. Your blood is your health, your ammo and your score: whoever holds the most when time runs out wins. Win, and you pour into the next vessel with a power-up of your choice, until you reach the Heart.
 
 The liquid, the rules and the CPU rival are written in [Blood](https://blood-lang.org/) and compiled to WebAssembly. JavaScript handles input, WebGL drawing and sound.
 
@@ -24,7 +24,7 @@ Then open <http://localhost:8137>.
 
 ## The run
 
-You start in the Basin. After each win the vessel tips over two spouts, and you swim down the one you want. The last pour always leads to the Heart.
+You start in the Basin. After each win you pour into the dish, a quiet room with two jars in it. Break one and keep the power-up inside. Then the dish tips over two spouts, and you swim down to the vessel you want. The last pour always leads to the Heart.
 
 | Duel | Vessel | Rivals | What it does |
 |---|---|---|---|
@@ -32,18 +32,33 @@ You start in the Basin. After each win the vessel tips over two spouts, and you 
 | 2 | Drain | Yellow bile | Loose blood runs away down a hole |
 | 2 | Hourglass | Phlegm | Blood runs from bulb to bulb, and the glass keeps turning |
 | 2 | Sieve | Black bile | Pegs break up shots |
-| 3 | Centrifuge | Black and yellow bile | Everything flies to the rim, and shots bend |
-| 3 | Star | Yellow bile and phlegm | Blood seeps into dead ends |
+| 3 | Centrifuge | Black and yellow bile | A ring that carries you round, with a turning drum in the middle. Ride the rim for speed, or cut through the drum's doorways. Shots bend |
+| 3 | Star | Yellow bile and phlegm | Blood gathers in five deep arms. An arm lights up, then flushes everything in it out into the middle |
 | 3 | Cradle | Black bile and phlegm | It rocks, and the blood sloshes |
 | 4 | Heart | All three | Four chambers, each as big as the screen. Every beat opens the valves and sweeps everyone round. The side passages never shut |
 
-- **In the Heart the view follows you.** A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.
+- **The Centrifuge, the Star and the Heart are bigger than the screen,** so the view follows you, and those duels last two minutes. A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.
+- **The Centrifuge and the Star drain through two holes in the floor.** One leads to the jars. The other is a spring, which fills you up to 760 and takes you straight to the Heart without a jar.
 - **You carry your blood** from duel to duel, between 300 and 620 drops of it.
 - **What you don't bring, your rivals get.**
 - **Lose, and you get one more try.** Each win gives you a new one.
-- **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather.
+- **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Leech, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. Vessels are numbered from 0, in the order above.
+To start part of the way along, add `?vessel=4&carry=450` to the address. Vessels are numbered from 0, in the order above, and the dish is 8. `&gifts=0010200` hands out power-ups, with one digit for each in the order below.
+
+## Power-ups
+
+You can hold each of these twice, and you keep them until the run ends.
+
+| | Once | Twice |
+|---|---|---|
+| Ram's horn | Run-ups are ready sooner, and smashes tear away half as much again | Sooner still, and double |
+| Scab | You clot faster, and a full clot throws a shot back | Faster still, and it can throw back twice as often |
+| Leech | Some of the blood you knock loose swims to you | Twice as much |
+| Splinter | Full shots burst where they hit, knocking more loose | Twice as hard |
+| Backdraft | Shots hit harder and throw you back, hard enough to ram with | Harder still, both ways |
+| Thirst | You drink loose blood from a quarter further away | Half as far again |
+| Second heart | Nearly drained, you come back once each duel | Twice |
 
 ## Rules
 
@@ -51,12 +66,13 @@ To start part of the way along, add `?vessel=4&carry=450` to the address. Vessel
 - **Hits** knock enemy blood loose. Weak shots get absorbed and feed your enemy.
 - **The aim line** shows what your shot will do: a grey cross misses, a pink shield feeds your enemy, and a gold burst or heart is worth firing.
 - **Hitting someone who's charging** spoils their shot.
-- **Holding still** lets your blood clot, so hits knock less of it loose. Swimming breaks the clot up and firing bursts it.
+- **Holding still** lets your blood clot, so hits knock less of it loose. Swimming breaks the clot up, firing bursts it, and each hit wears it away.
 - **Firing along the wall** slides you out of a corner.
 - **Falling behind** makes your hits stronger.
 - **Loose blood** is pale and belongs to nobody. Touch it to soak it up.
+- **Blood that gets cut off** from your pool, by a closing valve or a turning drum, goes pale. If it can't rejoin you within two seconds, it turns loose for anyone to take.
 - **When hearts touch,** both bleed, more the faster they meet.
-- **Smashing** into a heart after a run-up tears blood straight from it, shatters its clot and spoils its shot. Then you're deep in its blood, right in front of it. A hit on the way in breaks your run-up.
+- **Smashing** into a heart after a run-up tears blood straight from it, shatters its clot and spoils its shot. You have to swim at it yourself: being swept along doesn't count. Then you're deep in its blood, right in front of it. A hit on the way in breaks your run-up.
 - **Head on,** when both have a run-up, nobody wins: both burst, and the faster you meet the more you lose.
 - **Holding less** makes you smaller and quicker.
 
@@ -74,7 +90,9 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `duel/world.blood` | Match state, and who starts where |
 | `duel/vessel.blood` | The shapes of the vessels, their pipes and valves |
 | `duel/currents.blood` | What each vessel does to the blood in it |
-| `duel/pour.blood` | Tipping one vessel into the next |
+| `duel/pour.blood` | Tipping or draining one vessel into the next |
+| `duel/dish.blood` | The room with the jars |
+| `duel/gifts.blood` | The power-ups |
 | `duel/paths.blood` | Finding a way round walls |
 | `duel/fluid.blood` | The liquid |
 | `duel/rules.blood` | Jets, soaking up, clashes, winning |
@@ -84,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `web/` | The page, renderer, input and sound |
 | `web/run.js` | The order of the vessels, their difficulty and their portraits |
 | `web/title.js` | Writes the title as liquid for the renderer |
-| `web/art/` | The four hearts, whole and cracked |
+| `web/art/` | The four hearts, whole and cracked, the jar and the power-ups |
 
 ## License
 

@@ -11,6 +11,8 @@ pub const CENTRIFUGE: u32 = 4
 pub const STAR: u32 = 5
 pub const CRADLE: u32 = 6
 pub const HEART: u32 = 7
+/// Between duels: a quiet dish with two jars in it.
+pub const DISH: u32 = 8
 
 /// The grid reaches this far past the edge of the world, so rims and pipes have somewhere to go.
 pub const FIELD_PAD: f32 = 20.0
@@ -52,6 +54,28 @@ pub struct Gate {
     half: f32
 }
 
+/// A hole in the floor that a vessel empties through.
+@repr(C)
+@derive(Copy)
+pub struct Hole {
+    x: f32
+    y: f32
+    size: f32
+}
+
+/// A sealed jar with a power-up in it. `hurt` reaches 1 when it breaks.
+@repr(C)
+@derive(Copy)
+pub struct Jar {
+    x: f32
+    y: f32
+    size: f32
+    hurt: f32
+    whole: u32
+}
+
+pub fn no_hole() -> Hole { Hole { x: 0.0, y: 0.0, size: 0.0 } }
+pub fn no_jar() -> Jar { Jar { x: 0.0, y: 0.0, size: 0.0, hurt: 0.0, whole: 0 } }
 pub fn no_pipe() -> Pipe { Pipe { x: 0.0, y: 0.0, way: 1.0, width: PIPE_SHUT } }
 pub fn no_gate() -> Gate { Gate { ax: 0.0, ay: 0.0, bx: 0.0, by: 0.0, flow_x: 0.0, flow_y: 0.0, open: 0.0, half: 0.0 } }
 
@@ -121,23 +145,79 @@ priv fn teardrop(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32, ra: f32, rb
     cx * qx + b * qy - ra
 }
 
-/// Six points around an oval, with room at each tip for a heart.
-priv fn star(x: f32, y: f32) -> f32 {
-    let best: f32 = 1.0e9
-    let within: bool = false
-    for k: u64 in 0..12 {
-        let (ax, ay) = star_corner(k)
-        let (bx, by) = star_corner((k + 1) % 12)
-        best = std.f32.min(best, to_segment(x, y, ax, ay, bx, by))
-        if (ay > y) != (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax { within = !within }
-    }
-    (if within { 0.0 - best } else { best }) - 9.0
+// The Star: a round middle, and five arms that each end in a pool.
+pub const ARMS: u64 = 5
+/// How far out the pools are.
+pub const ARM: f32 = 168.0
+const MIDDLE: f32 = 84.0
+const NECK: f32 = 23.0
+const POOL: f32 = 40.0
+
+/// Which way arm `k` points on screen. The first one points up.
+pub fn arm_way(k: u64) -> (f32, f32) {
+    let turn: f32 = k.to_f32() * 1.2566371 - 1.5707963
+    (turn.cos(), turn.sin())
 }
 
-priv fn star_corner(k: u64) -> (f32, f32) {
-    let turn: f32 = (k.to_f32() + 1.0) * 0.5235988
-    let far: f32 = if k % 2 == 0 { 1.0 } else { 0.62 }
-    (turn.cos() * 148.0 * far, turn.sin() * 80.0 * far)
+/// The arm nearest to a place on screen, how far out along it that is, and how far to the side.
+pub fn nearest_arm(u: f32, v: f32) -> (u64, f32, f32) {
+    let arm: u64 = 0
+    let along: f32 = -1.0e9
+    let across: f32 = 0.0
+    for k: u64 in 0..ARMS {
+        let (wx, wy) = arm_way(k)
+        let out: f32 = u * wx + v * wy
+        if out > along {
+            along = out
+            arm = k
+            across = v * wx - u * wy
+        }
+    }
+    (arm, along, across)
+}
+
+priv fn star(u: f32, v: f32) -> f32 {
+    let (_arm, along, across) = nearest_arm(u, v)
+    let arm: f32 = blend(to_segment(along, across, 40.0, 0.0, ARM, 0.0) - NECK, length(along - ARM, across) - POOL, 14.0)
+    blend(length(u, v) - MIDDLE, arm, 18.0)
+}
+
+// The Centrifuge: a wide ring round a drum that turns with the spin and has three doorways in it.
+pub const RING: f32 = 205.0
+pub const DRUM: f32 = 64.0
+// Half of each piece of the drum's wall, as an angle.
+const DRUM_COS: f32 = 0.8571673
+const DRUM_SIN: f32 = 0.5150381
+
+/// Distance from the middle line of the drum's wall.
+priv fn World.drum(w: World, x: f32, y: f32) -> f32 {
+    let cx: f32 = x - w.wide * 0.5
+    let cy: f32 = y - w.high * 0.5
+    let along: f32 = -1.0e9
+    let across: f32 = 0.0
+    for k: u64 in 0..3 {
+        let c: f32 = w.drum_way[k * 2]
+        let s: f32 = w.drum_way[k * 2 + 1]
+        let out: f32 = cx * c + cy * s
+        if out > along {
+            along = out
+            across = (cy * c - cx * s).abs()
+        }
+    }
+    if across * DRUM_COS <= along * DRUM_SIN { return (length(cx, cy) - DRUM).abs() }
+    length(along - DRUM * DRUM_COS, across - DRUM * DRUM_SIN)
+}
+
+/// Turns the drum.
+pub fn World.turn_drum(mut w: World, by: f32) {
+    w.turned += by
+    if w.turned > 6.2831853 { w.turned -= 6.2831853 }
+    if w.turned < 0.0 { w.turned += 6.2831853 }
+    for k: u64 in 0..3 {
+        let a: f32 = w.turned + k.to_f32() * 2.0943951
+        w.drum_way[k * 2] = a.cos()
+        w.drum_way[k * 2 + 1] = a.sin()
+    }
 }
 
 // The Heart, in screen units from its middle. It's four chambers, each about as big as the screen, and
@@ -197,10 +277,14 @@ priv fn World.shape(w: World, x: f32, y: f32) -> f32 {
             }
             d
         }
-        4 => oval(cx, cy, 156.0, 87.0)
-        5 => star(cx, cy)
+        4 => length(x - w.wide * 0.5, y - w.high * 0.5) - RING
+        5 => {
+            let (u, v) = w.on_screen(x, y)
+            star(u, v)
+        }
         6 => round_box(cx, cy, 160.0, 74.0, 74.0)
         7 => w.heart_shape(x, y)
+        8 => round_box(cx, cy, 122.0, 84.0, 72.0)
         _ => round_box(cx, cy, 160.0, 90.0, CORNER)
     }
 }
@@ -215,7 +299,10 @@ priv fn peg(k: u64) -> (f32, f32) {
 }
 
 /// True when walls can come between two places, so rivals have to find a way round.
-pub fn World.winding(w: World) -> bool { w.vessel == HOURGLASS || w.vessel == SIEVE || w.vessel == STAR || w.vessel == HEART }
+pub fn World.winding(w: World) -> bool { w.vessel == HOURGLASS || w.vessel == SIEVE || roams(w.vessel) }
+
+/// True for vessels too big for the screen, where the view follows you.
+pub fn roams(vessel: u32) -> bool { vessel == CENTRIFUGE || vessel == STAR || vessel == HEART }
 
 /// Samples the vessel into the grid and hangs its valves.
 pub fn World.build(mut w: World) {
@@ -227,6 +314,7 @@ pub fn World.build(mut w: World) {
     w.pipes = [no_pipe(); 3]
     w.gates = [no_gate(); 4]
     w.gate_count = 0
+    w.turn_drum(0.0)
     if w.vessel != HEART { return }
     // Blood goes round: down on the left, across at the bottom, up on the right and back over the top.
     w.gates[0] = w.valve(0.0 - VALVE_FAR, CROSS_Y, 0.0 - VALVE_NEAR, CROSS_Y, 0.0, 1.0)
@@ -278,8 +366,16 @@ pub fn World.wall_at(w: World, x: f32, y: f32) -> f32 {
         let two: f32 = to_segment(x, y, g.bx, g.by, g.bx - lx, g.by - ly)
         d = std.f32.max(d, LEAF - std.f32.min(one, two))
     }
+    if w.vessel == CENTRIFUGE { d = std.f32.max(d, LEAF - w.drum(x, y)) }
+    for k: u64 in 0..w.jar_count.to_u64() {
+        let j: Jar = w.jars[k]
+        if j.whole == 1 { d = std.f32.max(d, j.size - length(x - j.x, y - j.y)) }
+    }
     d
 }
+
+/// Distance to the nearest wall for planning a way round: it counts valves as open, since they will be.
+pub fn World.solid(w: World, x: f32, y: f32) -> f32 { if w.vessel == CENTRIFUGE { w.wall_at(x, y) } else { w.shell(x, y) } }
 
 /// Which way the nearest wall is, as a direction of length 1.
 pub fn World.to_wall(w: World, x: f32, y: f32) -> (f32, f32) {

@@ -1,0 +1,152 @@
+/// Power-ups. Each heart can hold any of these once or twice, and what twice does is up to each one.
+/// They come out of the jars in the dish between duels.
+namespace duel
+
+pub const RAM: u64 = 0
+pub const SCAB: u64 = 1
+pub const LEECH: u64 = 2
+pub const SPLINTER: u64 = 3
+pub const BACKDRAFT: u64 = 4
+pub const THIRST: u64 = 5
+pub const SECOND: u64 = 6
+pub const GIFTS: u64 = 7
+pub const GIFT_MOST: u32 = 2
+
+/// Ram's horn: how much sooner a run-up is ready, and how much more a smash tears away.
+const RAM_READY: f32 = 0.5
+const RAM_TEARS: f32 = 0.05
+/// Scab: how much sooner blood clots, how long a full clot throws shots back for once one hits it, and
+/// how long the crust takes to come back.
+const SCAB_READY: f32 = 0.4
+const PARRY_SECONDS: f32 = 0.4
+const CRUST_SECONDS: f32 = 13.0
+/// Leech: the share of what you knock loose that comes to you.
+const LEECH_SHARE: f32 = 0.12
+/// Backdraft: extra recoil, and extra punch for each drop fired.
+const DRAFT: f32 = 0.6
+const DRAFT_PUNCH: f32 = 0.8
+/// Thirst: how much further off loose blood is drawn in.
+const THIRST_REACH: f32 = 0.25
+/// Second heart: it beats when you're down to this many drops, and takes this many back.
+const LAST_DROPS: u32 = 40
+const REVIVED: u32 = 150
+/// How full a shot has to be to splinter.
+const FULL: f32 = 0.95
+
+/// Gives heart `p` a power-up `n` times over.
+pub fn World.give(mut w: World, p: u64, kind: u64, n: u32) {
+    if p >= SIDES || kind >= GIFTS { return }
+    w.gifts[p * GIFTS + kind] = std.num.min(n, GIFT_MOST)
+    if kind == SECOND { w.spares[p] = std.num.min(n, GIFT_MOST) }
+}
+
+/// What each rival has of its own. They only bring it once you've left the Basin and had a jar yourself.
+pub fn signature(p: u64) -> u64 { if p == 1 { LEECH } else if p == 2 { BACKDRAFT } else { THIRST } }
+
+pub fn World.arm_rivals(mut w: World) {
+    if w.vessel == BASIN { return }
+    for p: u64 in 1..SIDES { if w.hearts[p].active == 1 { w.give(p, signature(p), 1) } }
+}
+
+pub fn World.gift(w: World, p: u64, kind: u64) -> f32 { w.gifts[p * GIFTS + kind].to_f32() }
+
+pub fn World.rush_seconds(w: World, p: u64) -> f32 { RUSH_SECONDS / (1.0 + RAM_READY * w.gift(p, RAM)) }
+pub fn World.smash_share(w: World, p: u64) -> f32 { SMASH_SHARE + RAM_TEARS * w.gift(p, RAM) }
+pub fn World.clot_seconds(w: World, p: u64) -> f32 { CLOT_SECONDS / (1.0 + SCAB_READY * w.gift(p, SCAB)) }
+pub fn World.recoil(w: World, p: u64) -> f32 { 1.0 + DRAFT * w.gift(p, BACKDRAFT) }
+pub fn World.backblast(w: World, p: u64) -> f32 { DRAFT_PUNCH * w.gift(p, BACKDRAFT) }
+pub fn World.thirst(w: World, p: u64) -> f32 { 1.0 + THIRST_REACH * w.gift(p, THIRST) }
+
+/// Extra drops that each drop of a full shot knocks loose where it lands.
+pub fn World.splinters(w: World, p: u64, power: f32) -> u64 { if power >= FULL { w.gifts[p * GIFTS + SPLINTER].to_u64() } else { 0 } }
+
+/// A full clot grows a crust, if its heart has a scab and the last one is long enough gone.
+pub fn World.grow_crust(mut w: World, p: u64, dt: f32) {
+    w.parry[p] = std.f32.max(w.parry[p] - dt, 0.0)
+    if w.gifts[p * GIFTS + SCAB] == 0 { return }
+    w.crust_wait[p] = std.f32.max(w.crust_wait[p] - dt, 0.0)
+    if w.hearts[p].clot < 0.9 { w.crust[p] = 0 } else if w.hearts[p].clot >= 1.0 && w.crust_wait[p] <= 0.0 && w.parry[p] <= 0.0 { w.crust[p] = 1 }
+}
+
+/// Throws a jet drop back where it came from if heart `q` has a crust. The first one cracks it, but the
+/// rest of that shot goes the same way.
+pub fn World.throw_back(mut w: World, i: u64, q: u64) -> bool {
+    if w.crust[q] == 1 {
+        w.crust[q] = 0
+        w.parry[q] = PARRY_SECONDS
+        w.crust_wait[q] = CRUST_SECONDS / w.gift(q, SCAB)
+        w.parries += 1
+        w.parried = q.to_u32()
+    }
+    if w.parry[q] <= 0.0 { return false }
+    let spread: f32 = w.random(-0.12, 0.12)
+    let vx: f32 = 0.0 - w.vx[i]
+    let vy: f32 = 0.0 - w.vy[i]
+    w.owner[i] = (q + 1).to_u8()
+    w.vx[i] = vx - vy * spread
+    w.vy[i] = vy + vx * spread
+    w.flight[i] = 0.55
+    w.punch[i] = w.first_punch(q, 0.3)
+    w.soak[i] = 1.0
+    true
+}
+
+/// Sends some of what heart `p` just knocked loose streaming back to it.
+pub fn World.leech(mut w: World, j: u64, p: u64) {
+    if w.gifts[p * GIFTS + LEECH] == 0 || w.random(0.0, 1.0) > LEECH_SHARE * w.gift(p, LEECH) { return }
+    w.flight[j] = 0.9
+    // Loose drops have no punch, so a negative one says whose this is.
+    w.punch[j] = -1.0 - p.to_f32()
+}
+
+/// One step of a leeched drop's way home. It joins its heart's blood when it gets there.
+pub fn World.fly_home(mut w: World, i: u64, dt: f32) {
+    let p: u64 = (0.0 - w.punch[i] - 0.5).to_u64()
+    let h: Heart = w.hearts[p]
+    let dx: f32 = h.x - w.x[i]
+    let dy: f32 = h.y - w.y[i]
+    let d: f32 = length(dx, dy) + 0.001
+    let turn: f32 = std.f32.min(dt * 9.0, 1.0)
+    w.vx[i] += (dx / d * 330.0 - w.vx[i]) * turn
+    w.vy[i] += (dy / d * 330.0 - w.vy[i]) * turn
+    if h.active == 0 || d > w.reach(p) + 4.0 { return }
+    w.owner[i] = (p + 1).to_u8()
+    w.flight[i] = 0.0
+    w.punch[i] = 0.0
+    w.soak[i] = 0.0
+}
+
+/// A heart that's nearly drained beats once more, if it has a second one: it pulls in the blood around
+/// it, whoever's that is, and shoves everyone else away.
+pub fn World.revive(mut w: World, p: u64) {
+    let h: Heart = w.hearts[p]
+    if w.spares[p] == 0 || h.held > LAST_DROPS || h.jet_left > 0 { return }
+    w.spares[p] -= 1
+    w.revivals += 1
+    w.revived = p.to_u32()
+    for _n: u32 in 0..REVIVED {
+        let best: f32 = 1.0e9
+        let found: u64 = DROPS
+        for i: u64 in 0..DROPS {
+            if w.owner[i] == GONE || w.owner[i].to_u64() == p + 1 || w.flight[i] > 0.0 { continue }
+            let d: f32 = length(w.x[i] - h.x, w.y[i] - h.y)
+            if d < best {
+                best = d
+                found = i
+            }
+        }
+        if found == DROPS { break }
+        w.owner[found] = (p + 1).to_u8()
+        w.soak[found] = 0.0
+    }
+    for q: u64 in 0..SIDES {
+        if q == p || w.hearts[q].active == 0 { continue }
+        let dx: f32 = w.hearts[q].x - h.x
+        let dy: f32 = w.hearts[q].y - h.y
+        let d: f32 = length(dx, dy) + 0.001
+        if d > 120.0 { continue }
+        w.hearts[q].vx += dx / d * 230.0
+        w.hearts[q].vy += dy / d * 230.0
+    }
+    w.count_held()
+}

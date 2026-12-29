@@ -10,6 +10,7 @@ layout(location=0) in vec2 corner;
 layout(location=1) in float px; layout(location=2) in float py;
 layout(location=3) in float vx; layout(location=4) in float vy;
 layout(location=5) in float flight; layout(location=6) in float owner;
+layout(location=7) in float cut; // Seconds since it was cut off from its pool.
 uniform float back, mist; uniform vec4 seen; // The part of the world being drawn: its corner, then its size.
 out vec2 uv; flat out vec4 kind; flat out vec3 other;
 void main() {
@@ -53,6 +54,12 @@ void main() {
   // Yours, black bile, loose and all of them together; then yellow bile, phlegm and the shade.
   kind = vec4(owner == 1.0, owner == 2.0, owner == 0.0, 1.0);
   other = vec3(owner == 3.0, owner == 4.0, shade);
+  // Blood that's been cut off pales until it's nobody's.
+  if (cut > 0.3 && owner > 0.0) {
+    float pale = mix(0.42, 0.62, smoothstep(0.3, 1.8, cut));
+    kind = mix(kind, vec4(0.0, 0.0, 1.0, 1.0), pale);
+    other.xy *= 1.0 - pale;
+  }
   gl_Position = vec4((p - seen.xy) / seen.zw * 2.0 - 1.0, 0.0, 1.0);
 }`;
 const SPLAT_FS = `#version 300 es
@@ -153,6 +160,9 @@ uniform vec2 world, grid; uniform vec4 seen;
 uniform vec4 pipes[3]; // x, y, way, width
 uniform vec4 gates[4]; uniform float gap[4]; // two hinges, and how far open
 uniform vec2 down; uniform float squeeze, spin;
+uniform vec2 drum[3]; // The Centrifuge's: which way each piece of its wall lies.
+uniform vec3 holes[2]; uniform int holeCount; // x, y, size
+uniform vec3 warned, flushed; // Arms of the Star: which way they lie, then how far along the warning or the flush is.
 out vec4 color;
 const float EDGE = 0.62;
 const vec3 GOLD = vec3(0.83, 0.60, 0.25);
@@ -181,6 +191,12 @@ float wall(vec2 w) {
     vec4 h = gates[i];
     vec2 leaf = (h.zw - h.xy) * 0.5 * (1.0 - gap[i]);
     d = max(d, 5.0 - min(line(w, h.xy, h.xy + leaf), line(w, h.zw, h.zw - leaf)));
+  }
+  if (vessel == 4) {
+    vec2 q = w - world * 0.5, local = vec2(-1e9, 0.0);
+    for (int k = 0; k < 3; k++) { float along = dot(q, drum[k]); if (along > local.x) local = vec2(along, abs(q.y * drum[k].x - q.x * drum[k].y)); }
+    float off = local.y * 0.8571673 <= local.x * 0.5150381 ? abs(length(q) - 64.0) : length(local - 64.0 * vec2(0.8571673, 0.5150381));
+    d = max(d, 5.0 - off);
   }
   return d;
 }
@@ -224,6 +240,27 @@ vec2 groove(vec2 q, vec2 across, float at) {
   float x = dot(q, across) - at;
   return across * x * exp(-x * x * 1.6);
 }
+// Which way the nearest arm of the Star lies. The first points up the screen, against "down".
+vec2 armWay(vec2 q) {
+  vec2 best = -down;
+  for (int k = 1; k < 5; k++) {
+    float a = float(k) * 1.2566371;
+    vec2 way = vec2(-down.x * cos(a) + down.y * sin(a), -down.x * sin(a) - down.y * cos(a));
+    if (dot(q, way) > dot(q, best)) best = way;
+  }
+  return best;
+}
+// Chevrons down an arm, pointing to the middle. They light up from the pool inwards as a warning, then
+// race in with the flush. Returns how gilded this place is, and how brightly it glows.
+vec2 chevrons(vec2 w) {
+  vec2 q = w - world * 0.5, way = armWay(q);
+  float along = dot(q, way), across = abs(way.x * q.y - way.y * q.x);
+  float run = dot(way, flushed.xy) > 0.9 ? flushed.z : 0.0, warn = dot(way, warned.xy) > 0.9 ? warned.z : 0.0;
+  float s = (along - across * 0.8 - run * 150.0) / 13.0, c = abs(fract(s) - 0.5) * 13.0;
+  float mark = (1.0 - smoothstep(1.5 - px, 1.5 + px, 6.5 - c)) * (1.0 - smoothstep(12.0, 13.0, across)) * smoothstep(80.0, 84.0, along) * (1.0 - smoothstep(134.0, 138.0, along));
+  float lit = warn > 0.0 ? smoothstep(0.0, 14.0, along - mix(150.0, 76.0, warn)) * (0.75 + 0.25 * sin(time * mix(6.0, 22.0, warn))) : 0.0;
+  return vec2(mark, max(lit, min(run * 2.0, 1.0)));
+}
 // Patterns pressed into the china, which hint at what each vessel does.
 vec2 grooves(vec2 w) {
   vec2 q = w - world * 0.5;
@@ -231,20 +268,18 @@ vec2 grooves(vec2 w) {
   if (vessel == 2) { q.x = abs(q.x); vec2 g = ring(q - vec2(82.0, 0.0), 40.0) + ring(q - vec2(82.0, 0.0), 43.5); return w.x < world.x * 0.5 ? vec2(-g.x, g.y) : g; }
   if (vessel == 3) return vec2(0.0);
   if (vessel == 4) {
-    // Vanes that turn with the spin, under rings that don't.
-    vec2 o = q / vec2(156.0, 87.0);
-    float r = length(o), a = atan(o.y, o.x) + r * 1.5 - spin, x = (fract(a * 9.0 / 6.28318) - 0.5) * r * 62.0;
-    vec2 vane = vec2(-o.y, o.x) / max(r, 0.01) * x * exp(-x * x * 0.5) * smoothstep(0.16, 0.3, r) * 1.3;
-    float rim = (r - 0.18) * 100.0;
-    return vane + normalize(o + 0.001) * rim * exp(-rim * rim * 1.2);
+    // Vanes that turn with the drum, swept back towards the rim, and rings that don't.
+    float r = length(q), a = atan(q.y, q.x) + r * 0.011 - spin, x = (fract(a * 15.0 / 6.28318) - 0.5) * r * 0.41888;
+    vec2 vane = vec2(-q.y, q.x) / max(r, 1.0) * x * exp(-x * x * 0.35) * smoothstep(78.0, 92.0, r) * (1.0 - smoothstep(176.0, 186.0, r)) * 1.3;
+    return vane + ring(q, 190.0) + ring(q, 193.5) + ring(q, 38.0) + ring(q, 41.5);
   }
   if (vessel == 5) {
-    float a = (floor(atan(q.y, q.x) / 1.0471976) + 0.5) * 1.0471976;
-    vec2 ray = normalize(vec2(cos(a) * 148.0, sin(a) * 80.0));
-    return groove(q, vec2(-ray.y, ray.x), 0.0) * smoothstep(20.0, 34.0, length(q)) * 1.4 + ring(q, 17.0);
+    vec2 way = armWay(q);
+    return ring(q, 34.0) + ring(q, 37.5) + ring(q - way * 168.0, 27.0) + ring(q - way * 168.0, 30.5);
   }
   if (vessel == 6) return groove(q, vec2(0.0, 1.0), 26.0) + groove(q, vec2(0.0, 1.0), -26.0) + groove(q, vec2(1.0, 0.0), 0.0);
   if (vessel == 7) return vec2(0.0);
+  if (vessel == 8) return ring(q, 46.0) + ring(q, 49.5);
   return ring(q, 30.0) + ring(q, 33.5);
 }
 
@@ -253,10 +288,21 @@ vec3 porcelain(vec2 w, float d) {
   vec3 base = mix(vec3(0.885, 0.85, 0.80), vec3(0.965, 0.945, 0.91), 0.5 - dot(c, light) * 0.9);
   // The wall throws a shadow on the lit side and catches light on the other.
   float curve = smoothstep(-26.0, 0.0, d);
-  base *= 1.0 + curve * curve * dot(wallSlope(w), light) * -0.42;
+  base *= 1.0 + min(curve * curve * dot(wallSlope(w), light) * -0.42, vessel == 4 ? 0.05 : 1.0);
   base *= 1.0 - 0.10 * curve;
   base *= 1.0 - 0.10 * dot(grooves(w), light);
   if (vessel == 7) base = mix(base, base * vec3(1.0, 0.80, 0.78), 0.35 + 0.5 * curve);
+  if (vessel == 4) base = mix(base, base * vec3(0.80, 0.93, 0.86), 0.35 + 0.5 * curve);
+  if (vessel == 5) {
+    base = mix(base, base * vec3(0.78, 0.85, 1.0), 0.35 + 0.5 * curve);
+    vec2 sign_ = chevrons(w);
+    base = mix(base, GOLD * 0.95, sign_.x * 0.55);
+    base = mix(base, vec3(1.0, 0.72, 0.22), sign_.x * sign_.y);
+    // The whole arm warms up under the sign.
+    vec2 q = w - world * 0.5;
+    base = mix(base, base * vec3(1.06, 0.86, 0.60), sign_.y * 0.75 * smoothstep(70.0, 110.0, dot(q, armWay(q))));
+    base += vec3(0.16, 0.07, 0.0) * sign_.y * smoothstep(70.0, 110.0, dot(q, armWay(q)));
+  }
   vec4 glaze = texture(ware, w / world);
   float k = glaze.a * 6.0;
   float seam = 1.0 - smoothstep(0.45, 0.45 + max(px, 0.25), k);
@@ -277,12 +323,15 @@ vec3 porcelain(vec2 w, float d) {
   base = mix(base, base * vec3(0.44, 0.68, 0.78), clamp(s.a + edge.a, 0.0, 1.0));
   float wet = smoothstep(0.30, 0.42, max(max(s.r, s.g), max(s.b, s.a)));
   base += wet * 0.05 * smoothstep(0.50, 0.70, glaze.b);
-  if (vessel == 1) {
-    // The hole: a gilded lip round darkness.
-    float h = length(w - world * 0.5);
-    float lip = smoothstep(7.4 - px, 7.4 + px, h) * (1.0 - smoothstep(9.6 - px, 9.6 + px, h));
-    base = mix(base, GOLD * (0.75 + 0.5 * dot(normalize(w - world * 0.5 + 0.001), -light)), lip);
-    base = mix(vec3(0.05, 0.015, 0.02) * (1.0 + h * 0.2), base, smoothstep(7.4 - px, 7.4 + px, h));
+  for (int i = 0; i < holeCount; i++) {
+    // A hole: a gilded lip round darkness.
+    vec2 q = w - holes[i].xy;
+    float h = length(q), size = holes[i].z, wide = size * 0.16 + 1.0;
+    if (size <= 0.0) continue;
+    base *= 1.0 - 0.35 * exp(-max(h - size - wide, 0.0) * 0.16);
+    float lip = smoothstep(size - px, size + px, h) * (1.0 - smoothstep(size + wide - px, size + wide + px, h));
+    base = mix(base, GOLD * (0.75 + 0.5 * dot(normalize(q + 0.001), -light)), lip);
+    base = mix(vec3(0.05, 0.015, 0.02) * (1.0 + h * 0.2), base, smoothstep(size - px, size + px, h));
   }
   return base;
 }
@@ -368,6 +417,9 @@ void main() {
     vec3 glaze = vec3(0.93, 0.90, 0.85) * lit;
     // The Heart's walls are glazed the colour of oxblood.
     if (vessel == 7) glaze = vec3(0.50, 0.045, 0.06) * lit * 1.15;
+    // The Centrifuge is celadon and the Star is cobalt.
+    if (vessel == 4) glaze = vec3(0.17, 0.36, 0.29) * lit * 1.15;
+    if (vessel == 5) glaze = vec3(0.055, 0.12, 0.36) * lit * 1.2;
     // The glaze picks up the colour of blood lying against it.
     vec4 near = F(w - slope * (d + 5.0));
     float sum = near.a;
@@ -376,6 +428,11 @@ void main() {
     glaze = mix(glaze, tint * lit * 1.3, smoothstep(0.6, 2.2, sum) * 0.42 * (1.0 - smoothstep(0.0, 4.5, d)));
     float gilt = smoothstep(4.55 - px, 4.55 + px, d) * (1.0 - smoothstep(5.75 - px, 5.75 + px, d));
     glaze = mix(glaze, GOLD * (0.42 + 1.0 * lit * lit) * (0.88 + 0.24 * cloud(w * 0.8)), gilt);
+    if (vessel == 5) {
+      vec2 q = w - world * 0.5, way = armWay(q);
+      float warn = dot(way, warned.xy) > 0.9 ? warned.z * (0.7 + 0.3 * sin(time * mix(6.0, 22.0, warned.z))) : 0.0;
+      glaze += vec3(1.0, 0.60, 0.14) * (gilt + 0.25) * warn * smoothstep(84.0, 130.0, dot(q, way));
+    }
     glaze += shine * mix(0.5, 0.9, gilt) * mix(vec3(1.0), vec3(1.0, 0.86, 0.55), gilt);
     float vein = abs(cloud(w * 0.018 + cloud(w * 0.05) * 1.3) - 0.5);
     vec3 table = mix(vec3(0.070, 0.036, 0.041), vec3(0.115, 0.050, 0.056), cloud(w * 0.03 + 4.0));
@@ -396,6 +453,8 @@ void main() {
     vec3 leak = mix(vec3(0.60, 0.50, 0.50), vec3(0.78, 0.46, 0.44), over.r / max(over.a, 0.001));
     c *= mix(vec3(1.0), leak, shade * 0.75);
     float cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
+    // Blood thins to nothing where it runs over the edge of a hole.
+    for (int i = 0; i < holeCount; i++) if (holes[i].z > 0.0) cover *= smoothstep(holes[i].z * 0.45, holes[i].z * 0.95, length(w - holes[i].xy));
     if (cover > 0.0) c = mix(c, liquid(lw, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
     c = mix(mix(c, bare, veil), vec3(0.93, 0.90, 0.855) * (1.0 - 0.3 * smoothstep(-22.0, 0.0, d)), veil * 0.42);
     c *= 1.0 - 0.32 * smoothstep(-5.0, 0.0, d);
@@ -471,7 +530,7 @@ export function makeRenderer(canvas) {
     gl.bindVertexArray(vao);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    buffers = [1, 2, 3, 4, 5, 6].map((loc) => {
+    buffers = [1, 2, 3, 4, 5, 6, 7].map((loc) => {
       const b = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, b);
       gl.enableVertexAttribArray(loc);
@@ -529,7 +588,7 @@ export function makeRenderer(canvas) {
   };
   setup();
 
-  // `arrays` is [x, y, vx, vy, flight, owner]; `back` is how far behind the simulation to draw.
+  // `arrays` is [x, y, vx, vy, flight, owner, cut]; `back` is how far behind the simulation to draw.
   // `title` says how much of the title is there, and how far the match sinks under milky glaze.
   // `works` is the vessel's moving parts, and `view.toWorld` turns a place on screen into one in it.
   // `view.seen` is the part of the world to draw, or nothing for all of it.
@@ -640,6 +699,11 @@ export function makeRenderer(canvas) {
     gl.uniform2fv(look.u.down, works.down);
     gl.uniform1f(look.u.squeeze, works.squeeze);
     gl.uniform1f(look.u.spin, works.spin);
+    gl.uniform2fv(look.u['drum[0]'], works.drum);
+    gl.uniform1i(look.u.holeCount, works.holes.length / 3);
+    if (works.holes.length) gl.uniform3fv(look.u['holes[0]'], works.holes);
+    gl.uniform3fv(look.u.warned, works.warned);
+    gl.uniform3fv(look.u.flushed, works.flushed);
     gl.uniform1i(look.u.stain, 1);
     gl.uniform1i(look.u.ware, 2);
     gl.uniform1f(look.u.gain, gain);

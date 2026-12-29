@@ -23,12 +23,15 @@ pub const FINISHED: u32 = 1
 /// The vessel is tipping and you're choosing a spout, or you're pouring into the next one.
 pub const TIPPING: u32 = 2
 pub const ARRIVING: u32 = 3
+/// In the dish with the jars. Nobody's fighting and no clock is running.
+pub const RESTING: u32 = 4
 
 /// The owner of a drop that has left the vessel.
 pub const GONE: u8 = 9
 /// The least and most you can bring from one duel into the next.
 pub const CARRY_MIN: u32 = 300
-pub const CARRY_MAX: u32 = 620
+/// Only the spring fills you this far. The page keeps anyone else to CARRY_MAX in web/main.js.
+pub const CARRY_MAX: u32 = 760
 
 @repr(C)
 pub struct Heart {
@@ -48,6 +51,8 @@ pub struct Heart {
     active: u32
     /// How far its blood has clotted, up to 1. Clotted blood is harder to knock loose.
     clot: f32
+    /// Seconds until a clot that was just hit can set again.
+    sore: f32
     /// How much of a run-up it has, up to 1. At full tilt it cuts through enemy blood and smashes hearts.
     rush: f32
     /// Running totals: wind-ups lost to a hit, enemy drops knocked loose, own drops the enemy absorbed,
@@ -90,9 +95,14 @@ pub struct Brain {
     away_y: f32
     /// Seconds left of a run at its foe.
     ram: f32
+    /// Where it thinks its foe is and how fast it's going, which is always a little out of date.
+    seen_x: f32
+    seen_y: f32
+    seen_vx: f32
+    seen_vy: f32
 }
 
-/// JavaScript reads the first seven arrays straight out of memory: keep them first and in this order.
+/// JavaScript reads the first eight arrays straight out of memory: keep them first and in this order.
 @repr(C)
 pub struct World {
     x: [f32; 2000]
@@ -105,6 +115,8 @@ pub struct World {
     owner: [u8; 2000]
     /// Distance to the vessel's wall, sampled every two units.
     wall: [f32; 66521]
+    /// Seconds a held drop has been cut off from its heart's pool.
+    cut: [f32; 2000]
     spots: [u8; 3621]
     trails: [f32; 14484]
     pipes: [Pipe; 3]
@@ -138,6 +150,34 @@ pub struct World {
     beat: f32
     beats: u32
     squeeze: f32
+    /// How far round the Centrifuge's drum has turned, and which way each piece of its wall lies.
+    turned: f32
+    drum_way: [f32; 6]
+    /// The arm of the Star that flushes next, how close that is, the one flushing now and how hard.
+    arm: u32
+    warn: f32
+    flushing: u32
+    surge: f32
+    /// Where a big vessel empties, once it's won.
+    holes: [Hole; 2]
+    hole_count: u32
+    /// The jars in the dish, and which one got broken: 0 for neither.
+    jars: [Jar; 2]
+    jar_count: u32
+    broken: u32
+    /// How many of each power-up each heart has, one heart after another.
+    gifts: [u32; 28]
+    /// Whether a clot has a crust that throws shots back, how long it's still doing that, and how long
+    /// until the next one. Then the second hearts each side has left.
+    crust: [u32; 4]
+    parry: [f32; 4]
+    crust_wait: [f32; 4]
+    spares: [u32; 4]
+    /// Shots thrown back and hearts brought back so far, and who did it last.
+    parries: u32
+    parried: u32
+    revivals: u32
+    revived: u32
     gone: u32
     pending: u32
     choice: u32
@@ -145,6 +185,7 @@ pub struct World {
     home_x: f32
     home_y: f32
     turn: u64
+    ticks: u64
     /// Which side's blood a loose drop touched this substep: 0 for none, 255 for several.
     touch: [u8; 2000]
     /// How many enemy drops a jet drop can still knock loose.
@@ -180,7 +221,7 @@ pub struct World {
 pub fn no_heart() -> Heart {
     Heart {
         x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, charge: 0.0, reload: 0.0, clash_wait: 0.0,
-        jet_x: 1.0, jet_y: 0.0, jet_power: 0.0, jet_left: 0, held: 0, active: 0, clot: 0.0, rush: 0.0, spoiled: 0, dealt: 0, fed: 0, strikes: 0,
+        jet_x: 1.0, jet_y: 0.0, jet_power: 0.0, jet_left: 0, held: 0, active: 0, clot: 0.0, sore: 0.0, rush: 0.0, spoiled: 0, dealt: 0, fed: 0, strikes: 0,
     }
 }
 
@@ -189,7 +230,7 @@ pub fn no_input() -> Input { Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y
 pub fn no_brain() -> Brain {
     Brain {
         on: 0, plan: 0, think: 0.0, shot_wait: 1.5, shot_power: 0.5, skill: 0.5, temper: 0, aim_error: 0.0, pinned: 0.0,
-        escape: 0.0, spin: 1.0, goal_x: 160.0, goal_y: 90.0, away_x: 0.0, away_y: 0.0, ram: 0.0,
+        escape: 0.0, spin: 1.0, goal_x: 160.0, goal_y: 90.0, away_x: 0.0, away_y: 0.0, ram: 0.0, seen_x: 0.0, seen_y: 0.0, seen_vx: 0.0, seen_vy: 0.0,
     }
 }
 
@@ -202,13 +243,16 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
     let (wide, high) = vessel_size(vessel, tall)
     let w = World {
         x: [0.0; 2000], y: [0.0; 2000], vx: [0.0; 2000], vy: [0.0; 2000], flight: [0.0; 2000],
-        owner: [0; 2000], wall: [0.0; 66521], spots: [0; 3621], trails: [0.0; 14484], pipes: [no_pipe(); 3], gates: [no_gate(); 4],
+        owner: [0; 2000], wall: [0.0; 66521], cut: [0.0; 2000], spots: [0; 3621], trails: [0.0; 14484], pipes: [no_pipe(); 3], gates: [no_gate(); 4],
         pipe_count: 0, gate_count: 0, wide, high, filled: vessel_drops(vessel),
         field_cols: ((wide + FIELD_PAD * 2.0) / FIELD_PITCH).to_u64() + 1, field_rows: ((high + FIELD_PAD * 2.0) / FIELD_PITCH).to_u64() + 1,
         cell_cols: (wide / NEAR).to_u64() + 1, cell_rows: (high / NEAR).to_u64() + 1,
         trail_cols: (wide / TRAIL_PITCH).to_u64() + 1, trail_rows: (high / TRAIL_PITCH + 0.99).to_u64() + 1,
         view_x: 0.0, view_y: 0.0, view_w: 0.0, view_h: 0.0, vessel, tall, age: 0.0, swing: 0.0, beat: 0.0, beats: 0, squeeze: 0.0,
-        gone: 0, pending: 0, choice: 0, poured: 0.0, home_x: 0.0, home_y: 0.0, turn: 0,
+        turned: 0.0, drum_way: [0.0; 6], arm: 1, warn: 0.0, flushing: 0, surge: 0.0, holes: [no_hole(); 2], hole_count: 0,
+        jars: [no_jar(); 2], jar_count: 0, broken: 0,
+        gifts: [0; 28], crust: [0; 4], parry: [0.0; 4], crust_wait: [0.0; 4], spares: [0; 4], parries: 0, parried: 0, revivals: 0, revived: 0,
+        gone: 0, pending: 0, choice: 0, poured: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0,
         touch: [0; 2000], punch: [0.0; 2000], soak: [0.0; 2000],
         old_x: [0.0; 2000], old_y: [0.0; 2000], cell_start: [0; 6433], cell_drop: [0; 2000],
         hearts: [no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 4], brains: [no_brain(); 4],
@@ -219,9 +263,9 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
     w.build()
     let rivals: u32 = 0
     for p: u64 in 1..SIDES { if lives_in(vessel, p) { rivals += 1 } }
-    let loose: u32 = if vessel == HEART { 360 } else { 200 }
+    let loose: u32 = if vessel == HEART || vessel == CENTRIFUGE { 360 } else if vessel == STAR { 340 } else { 200 }
     let mine: u32 = std.num.min(std.num.max(carried, CARRY_MIN), CARRY_MAX)
-    let each: u32 = (w.filled - loose - mine) / rivals
+    let each: u32 = if rivals > 0 { (w.filled - loose - mine) / rivals } else { 0 }
     let from: u64 = w.place_heart(0, 0, mine, 0)
     let nth: u64 = 1
     for p: u64 in 1..SIDES {
@@ -229,7 +273,10 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
         from = w.place_heart(p, nth, each, from)
         nth += 1
     }
-    if vessel == BASIN { w.scatter_evenly(from) } else { w.scatter(from) }
+    if vessel == DISH {
+        w.filled = mine
+        w.set_out()
+    } else if vessel == BASIN { w.scatter_evenly(from) } else { w.scatter(from) }
     // Whatever this vessel has no room for waits outside.
     for i: u64 in w.filled.to_u64()..DROPS {
         w.owner[i] = GONE
@@ -242,17 +289,17 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
 }
 
 pub fn vessel_size(vessel: u32, tall: u32) -> (f32, f32) {
-    if vessel != HEART { (WIDTH, HEIGHT) } else if tall == 1 { (400.0, 560.0) } else { (560.0, 400.0) }
+    if vessel == CENTRIFUGE || vessel == STAR { (450.0, 450.0) } else if vessel != HEART { (WIDTH, HEIGHT) } else if tall == 1 { (400.0, 560.0) } else { (560.0, 400.0) }
 }
 
-priv fn vessel_drops(vessel: u32) -> u32 { if vessel == HEART { 1800 } else { 1200 } }
+priv fn vessel_drops(vessel: u32) -> u32 { if vessel == HEART || vessel == CENTRIFUGE { 1800 } else if vessel == STAR { 1550 } else { 1200 } }
 
-/// The Heart is a long way round, so it gets longer.
-pub fn round_seconds(vessel: u32) -> f32 { if vessel == HEART { 120.0 } else { ROUND_SECONDS } }
+/// The big vessels are a long way round, so they get longer.
+pub fn round_seconds(vessel: u32) -> f32 { if roams(vessel) { 120.0 } else { ROUND_SECONDS } }
 
 /// True when a place is on screen, so nobody gets shot by someone they can't see.
 pub fn World.in_view(w: World, x: f32, y: f32) -> bool {
-    if w.vessel != HEART { return true }
+    if !roams(w.vessel) { return true }
     let known: bool = w.view_w > 0.0
     let (mx, my) = if known { (w.view_x, w.view_y) } else { (w.hearts[0].x, w.hearts[0].y) }
     let hw: f32 = if known { w.view_w } else { 120.0 }
@@ -271,6 +318,7 @@ pub fn lives_in(vessel: u32, p: u64) -> bool {
         5 => p == 2 || p == 3
         6 => p == 1 || p == 3
         7 => p >= 1
+        8 => false
         _ => p == 1
     }
 }
@@ -284,10 +332,16 @@ priv fn World.start_place(w: World, nth: u64) -> (f32, f32) {
         return if nth >= 2 { (side * 78.0, 54.0) } else { (side * 124.0, -92.0) }
     }
     if w.vessel == STAR {
-        if tall { return if nth == 0 { (28.0, -92.0) } else if nth == 1 { (28.0, 92.0) } else { (-54.0, 0.0) } }
-        return if nth == 0 { (-92.0, -28.0) } else if nth == 1 { (92.0, -28.0) } else { (0.0, 54.0) }
+        // Everyone gets a pool to themselves.
+        let (wx, wy) = arm_way(if nth == 0 { 0 } else { nth + 1 })
+        return (wx * ARM, wy * ARM)
     }
-    if w.vessel == CENTRIFUGE || w.vessel == CRADLE {
+    if w.vessel == CENTRIFUGE {
+        let turn: f32 = nth.to_f32() * 2.0943951 - 1.5707963
+        return (turn.cos() * 140.0, turn.sin() * 140.0)
+    }
+    if w.vessel == DISH { return if tall { (0.0, 56.0) } else { (0.0, 41.0) } }
+    if w.vessel == CRADLE {
         let side: f32 = if nth == 1 { -1.0 } else { 1.0 }
         if tall { return if nth == 0 { (0.0, -96.0) } else { (side * 36.0, 66.0) } }
         return if nth == 0 { (-96.0, 0.0) } else { (66.0, side * 36.0) }

@@ -3,15 +3,15 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
-import { BASIN, HEART_VESSEL, SIDES, VESSELS, newRun, nextUp, portrait } from './run.js';
+import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, SIDES, STAR, VESSELS, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
-const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26 };
-const CARRY_MAX = 620;
+const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37 };
+const CARRY_MAX = 620, BRIM = 760;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
-const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3;
+const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
 // What the forecast says about your shot, from ../duel/forecast.blood.
 const MISS = 0, FEEDS = 1, PAYS = 2, HEART_SHOT = 3;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -33,12 +33,15 @@ async function load() {
   spare = blood.blood_alloc(blood.duel_size(), 16) >>> 0;
   if (!world || !spare) throw new Error('Not enough memory for the match.');
 }
-// The first arrays in the Blood `World` struct, read in place: x, y, vx, vy, flight, owner, then the walls.
+// The first arrays in the Blood `World` struct, read in place: x, y, vx, vy, flight, owner, then the walls,
+// then how long each drop has been cut off.
+const WALLS = 66521;
 function views() {
   const { buffer } = blood.memory;
   if (arrays?.[0].buffer !== buffer) {
     arrays = [0, 1, 2, 3, 4].map((i) => new Float32Array(buffer, world + i * drops * 4, drops));
     arrays.push(new Uint8Array(buffer, world + 5 * drops * 4, drops));
+    arrays.push(new Float32Array(buffer, world + 21 * drops + WALLS * 4, drops));
   }
   return arrays;
 }
@@ -52,9 +55,15 @@ const match = (field) => blood.duel_match(world, field);
 // Who's in this duel, and which of them are still in it. You're always 0.
 let rivals = [1];
 const living = () => rivals.filter((p) => heart(p, HEART.active));
-const strongest = () => rivals.reduce((a, b) => heart(b, HEART.held) > heart(a, HEART.held) ? b : a);
+const strongest = () => !rivals.length ? 1 : rivals.reduce((a, b) => heart(b, HEART.held) > heart(a, HEART.held) ? b : a);
 /// The rival to aim at: the closest one you can see, if you can see any.
 const nearest = () => living().sort((a, b) => onScreen(b) - onScreen(a) || away(a) - away(b))[0] ?? rivals[0];
+/// What a plain press aims at: the nearest rival, or the nearer jar.
+const target = () => {
+  if (rivals.length) return [heart(nearest(), HEART.x), heart(nearest(), HEART.y)];
+  const at = [0, 1].map((k) => [blood.duel_jar(world, k, 0), blood.duel_jar(world, k, 1)]), far = ([x, y]) => Math.hypot(x - heart(0, HEART.x), y - heart(0, HEART.y));
+  return far(at[0]) < far(at[1]) ? at[0] : at[1];
+};
 const away = (p) => Math.hypot(heart(p, HEART.x) - heart(0, HEART.x), heart(p, HEART.y) - heart(0, HEART.y));
 
 // ── Screen ───────────────────────────────────────────────────────────────────────────────────
@@ -62,7 +71,7 @@ const view = { x: 0, y: 0, scale: 1, turned: false, tilt: 0, light: [-0.65, -0.7
 let base = { x: 0, y: 0 }, dpr = 1, sharpness = 2;
 // Some vessels are bigger than the screen, so the picture follows you: `x` and `y` are right of and
 // below the vessel's middle, and the rest is the part of the screen between the scores and your thumbs.
-const camera = { roams: false, x: 0, y: 0, top: 0, foot: 0, side: 0, midX: 0, midY: 0 };
+const camera = { roams: false, x: 0, y: 0, top: 0, foot: 0, side: 0, midX: 0, midY: 0, pull: 0 };
 /// How much of a big vessel fits across the screen's shorter side.
 const CLOSE = 150;
 function resize() {
@@ -79,7 +88,7 @@ function resize() {
   const foot = (thumbs ? 146 : short ? 30 : 50) * dpr;
   Object.assign(camera, { top, foot, side, lift: thumbs ? 0.12 : 0.5, midX: liquid.width / 2, midY: (top + liquid.height - foot) / 2 });
   frame();
-  if ($('spouts').childElementCount) offerSpouts();
+  if ($('spouts').childElementCount) { if ($('spouts').firstChild.classList.contains('label')) offerJars(); else offerSpouts(); }
   if (!renderer || (screen !== 'title' && screen !== 'loading')) return;
   // The title is written into the basin itself, and the page's words go underneath it.
   const kind = view.turned ? 'tall' : short ? 'banner' : 'poster';
@@ -101,7 +110,7 @@ function frame() {
   }
   const close = Math.min(liquid.width, liquid.height) / CLOSE, all = Math.min((liquid.width - side * 2) / (across + 24), (liquid.height - top - foot) / (down + 24));
   // Once the Heart is yours, it pulls back to show you all of it.
-  const back = conquered < 0 || calm.matches ? 0 : Math.min(1, conquered / 300);
+  const back = conquered < 0 || calm.matches ? camera.pull : Math.min(1, conquered / 300);
   view.scale = close * (all / close) ** (back * back * (3 - 2 * back));
   // It stops at the rim, so you never look at more table than you need to.
   const hold = (v, half, before, after) => {
@@ -115,6 +124,9 @@ function frame() {
 /// Moves the camera after you, looking a little way ahead: where you're going, or aiming if you're charging.
 function follow(dt) {
   if (!camera.roams) return;
+  // While a big vessel drains, you see further, to find your way to the holes.
+  const far = screen === 'pour' && match(MATCH.holes) > 0 ? 0.62 : 0;
+  camera.pull += (far - camera.pull) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 2.2));
   const ahead = (x, y, much) => { const [a, b] = view.turned ? [y, -x] : [x, y]; return [a * much, b * much]; };
   const [x, y] = view.turned ? [heart(0, HEART.y) - land.high / 2, land.wide / 2 - heart(0, HEART.x)] : [heart(0, HEART.x) - land.wide / 2, heart(0, HEART.y) - land.high / 2];
   const ax = heart(0, HEART.aimX), ay = heart(0, HEART.aimY), charge = heart(0, HEART.charge);
@@ -217,7 +229,7 @@ function readInput() {
     fire = true;
     const s = sticks.right;
     // A plain press aims at the nearest rival; dragging takes over.
-    aim = Math.hypot(s.x, s.y) > 14 ? turnIn(s.x, s.y) : [heart(nearest(), HEART.x) - hx, heart(nearest(), HEART.y) - hy];
+    aim = Math.hypot(s.x, s.y) > 14 ? turnIn(s.x, s.y) : target().map((v, i) => v - (i ? hy : hx));
   }
   const pad = navigator.getGamepads?.().find((p) => p?.connected && p.axes.length >= 4);
   if (pad) {
@@ -244,31 +256,35 @@ function padMenus() {
   padMenu = on;
 }
 
-// ── A run: Basin, two choices, then the Heart ───────────────────────────────────────────────
-// `play` is a duel. `pour` is everything between two of them.
+// ── A run: Basin, two choices, then the Heart, with a dish of jars after each win ────────────
+// `play` is a duel, `room` is the dish and `pour` is any way from one vessel to the next.
 let screen = 'loading', before = 'play', demo = true, intro = 0, outro = 0;
-let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1;
-const live = () => screen === 'play' || screen === 'pour';
+let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1, prize = null;
+const live = () => screen === 'play' || screen === 'pour' || screen === 'room';
 function show(name) { screen = name; document.body.dataset.screen = name; }
 const newSeed = () => query.has('seed') ? Number(query.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
 function reset(isDemo, pour) {
   demo = isDemo;
   blood.duel_start(world, newSeed(), run.vessel, run.carried, VESSELS[run.vessel].skill, view.turned ? 1 : 0, pour ? 1 : 0, isDemo ? 1 : 0);
+  if (!isDemo) run.gifts.forEach((n, k) => { if (n) blood.duel_give(world, 0, k, n); });
   views();
   const { land: size, field } = survey(world);
   land = size;
   camera.roams = land.wide * land.high > WIDTH * HEIGHT;
+  camera.pull = 0;
   document.body.classList.toggle('roams', camera.roams);
+  document.body.classList.toggle('resting', run.vessel === DISH);
   frame();
   follow(-1);
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
   steady = each((p) => p === 0 ? run.carried : heart(p, HEART.held));
   fear = each(() => 0);
-  floats.length = splashes.length = fallen.length = 0;
-  freeze = trauma = flash = outro = spin = going = 0;
+  floats.length = splashes.length = fallen.length = shards.length = 0;
+  prize = null;
+  freeze = trauma = flash = outro = going = 0;
   conquered = -1;
   renderer.clean();
   buildScores();
@@ -278,6 +294,8 @@ function begin() {
   dropInput();
   run = newRun(query);
   pan = null;
+  $('spouts').replaceChildren();
+  if (run.vessel === DISH) { run.jars = twoJars(run); reset(false, true); show('pour'); return; }
   reset(false, false);
   intro = 2.1;
   ruleAge = 0;
@@ -286,11 +304,16 @@ function begin() {
   show('play');
   document.activeElement?.blur();
 }
-/// The duel is won: the vessel tips, and you swim for a spout.
+/// The duel is won or a jar is broken, so the vessel lets you out. A win leads to the jars. A big vessel
+/// has a second way out that fills you up instead, and the dish leads on to the next duel.
 function tip() {
-  run.carried = heart(0, HEART.held);
-  run.next = nextUp(run);
-  blood.duel_tip(world, run.next.length, view.turned ? 1 : 0);
+  run.carried = Math.min(heart(0, HEART.held), CARRY_MAX);
+  if (run.vessel === DISH) run.exits = nextUp(run).map((to) => ({ to }));
+  else {
+    run.exits = [{ to: DISH }];
+    if (BIG.includes(run.vessel)) run.exits.splice(Math.random() < 0.5 ? 0 : 1, 0, { to: HEART_VESSEL, spring: true });
+  }
+  blood.duel_tip(world, run.exits.length, view.turned ? 1 : 0);
   seen.gone = match(MATCH.gone);
   flow = going = 0;
   gushed = false;
@@ -300,15 +323,24 @@ function tip() {
 }
 /// Follows your blood down the pipe: the old vessel leaves by the top of the screen.
 function leave() {
+  if (match(MATCH.holes)) {
+    // Down a hole, the whole picture closes in on it.
+    const n = match(MATCH.choice) - 1;
+    pan = { t: 0, out: true, hole: [blood.duel_hole(world, n, 0), blood.duel_hole(world, n, 1)] };
+    $('spouts').replaceChildren();
+    return;
+  }
   const n = match(MATCH.choice) - 1, [x] = toScreen(blood.duel_pipe(world, n, 0), blood.duel_pipe(world, n, 1));
   pan = { t: 0, out: true, x: x - view.x + base.x };
   $('spouts').replaceChildren();
 }
 /// Swaps in the next vessel while only the pipe is in view, lined up so the blood never breaks.
 function arrive() {
-  run.vessel = run.next[Math.min(match(MATCH.choice), run.next.length) - 1];
-  run.stage++;
-  run.path.push(run.vessel);
+  const { to, spring } = run.exits[Math.min(match(MATCH.choice), run.exits.length) - 1];
+  run.vessel = to;
+  if (spring) run.carried = BRIM;
+  if (to === DISH) run.jars = twoJars(run);
+  else { run.stage++; run.path.push(to); }
   reset(false, true);
   const [x] = toScreen(heart(0, HEART.x), heart(0, HEART.y));
   pan = { t: 0, out: false, x: (pan?.x ?? x) - (x - view.x + base.x) };
@@ -382,15 +414,17 @@ function teach(input) {
 
 // ── Feel: shake, freeze frames, splashes and numbers, all driven by the match's own counters ─
 let fear = [0, 0, 0, 0];
-let seen, steady, freeze = 0, trauma = 0, flash = 0, beatAt = 0, pulse = 0, sinceBeat = 0, spin = 0;
+let seen, steady, freeze = 0, trauma = 0, flash = 0, beatAt = 0, pulse = 0, sinceBeat = 0;
 const floats = [], splashes = [], fallen = [];
 /// Sends a number or sign up from a heart, above any that only just left it.
 function floatUp(p, what) {
   const fresh = floats.filter((f) => f.p === p && f.age < 0.7).length;
   floats.push({ p, x: heart(p, HEART.x), y: heart(p, HEART.y), lift: 19 + fresh * 12, age: 0, ...what });
 }
+/// Bits of a broken jar, thrown out from where it stood.
+const shards = [];
 const buzz = (ms) => { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); };
-const ear = (x) => Math.max(-1, Math.min(1, (x / WIDTH) * 2 - 1)) * 0.6;
+const ear = (x) => Math.max(-1, Math.min(1, (x / land.wide) * 2 - 1)) * 0.6;
 function feel() {
   const loud = !demo;
   const jets = match(MATCH.jets), hits = match(MATCH.hits), heartHits = match(MATCH.heartHits), clashes = match(MATCH.clashes);
@@ -465,11 +499,37 @@ function feel() {
   Object.assign(seen, { jets, hits, heartHits, clashes, clotted, smashes: match(MATCH.smashes) });
   if (match(MATCH.beats) > seen.beats) {
     seen.beats = match(MATCH.beats);
-    pulse = 1;
-    sinceBeat = 0;
-    trauma = Math.max(trauma, 0.16);
-    if (loud) sound.valve(0.4 + 0.6 * (1 - match(MATCH.time) / 90));
+    if (run.vessel === STAR) {
+      const near = nearArm(match(MATCH.flushing));
+      trauma = Math.max(trauma, 0.2 + 0.6 * near);
+      if (loud) sound.flush(0.35 + 0.65 * near);
+    } else {
+      pulse = 1;
+      sinceBeat = 0;
+      trauma = Math.max(trauma, 0.16);
+      if (loud) sound.valve(0.4 + 0.6 * (1 - match(MATCH.time) / 120));
+    }
   }
+  const warned = match(MATCH.warn) > 0;
+  if (warned && !seen.warned && loud) { const near = nearArm(match(MATCH.arm)); sound.warn(0.3 + 0.7 * near); if (near > 0.6) buzz(40); }
+  seen.warned = warned;
+  if (match(MATCH.parries) > seen.parries) {
+    const p = match(MATCH.parried);
+    splashes.push({ x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0, thrown: true });
+    freeze = Math.max(freeze, 0.05);
+    if (loud) sound.parry(ear(heart(p, HEART.x)));
+  }
+  if (match(MATCH.revivals) > seen.revivals) {
+    const p = match(MATCH.revived), x = heart(p, HEART.x), y = heart(p, HEART.y);
+    splashes.push({ x, y, age: 0 }, { x, y, age: -0.12 });
+    trauma = 1;
+    freeze = 0.18;
+    flash = 1;
+    steady[p] = heart(p, HEART.held);
+    floatUp(p, { text: '', icon: 'heart' });
+    if (loud) { sound.revive(); buzz(140); }
+  }
+  Object.assign(seen, { parries: match(MATCH.parries), revivals: match(MATCH.revivals) });
   // Bigger swings float up as a number, once they've settled.
   for (const p of all) {
     if (!heart(p, HEART.active)) continue;
@@ -483,6 +543,17 @@ function feel() {
       seen.since[p] = 0;
     }
   }
+}
+/// How close you are to an arm of the Star: 1 if you're in it.
+function nearArm(k) {
+  const [wx, wy] = armWay(k), dx = heart(0, HEART.x) - land.wide / 2, dy = heart(0, HEART.y) - land.high / 2;
+  const along = dx * wx + dy * wy, across = Math.abs(dx * wy - dy * wx);
+  return Math.max(0, Math.min(1, 1.3 - Math.max(0, 60 - along) / 120 - Math.max(0, across - 40) / 120));
+}
+/// Which way arm `k` of the Star lies in the vessel. The first points up the screen.
+function armWay(k) {
+  const a = k * 1.2566371 - Math.PI / 2;
+  return view.turned ? [-Math.sin(a), Math.cos(a)] : [Math.cos(a), Math.sin(a)];
 }
 /// A heart that's out cracks and sinks where it was.
 function fall(p) { fallen.push({ p, x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0 }); }
@@ -510,8 +581,16 @@ function heartbeat(dt) {
 const inVessel = (x, y) => blood.duel_wall(world, x, y) < -1;
 
 // ── Drawing on top of the liquid ─────────────────────────────────────────────────────────────
-const load1 = (src) => { const i = new Image(); i.src = `art/${src}.webp`; return i; };
+/// Loads a picture, and tries again a few times if the connection drops. Until it's there, `naturalWidth` is 0.
+const load1 = (src) => {
+  const i = new Image();
+  let tries = 0;
+  i.onerror = () => { if (tries++ < 5) setTimeout(() => { i.src = `art/${src}.webp?${tries}`; }, 700 * tries); };
+  i.src = `art/${src}.webp`;
+  return i;
+};
 const ART = SIDES.map(({ art }) => [load1(art), load1(`${art}-cracked`)]);
+const RELICS = GIFTS.map(({ art }) => load1(art)), JAR = load1('jar');
 
 function outlined(path, fill, size) {
   pen.lineJoin = pen.lineCap = 'round';
@@ -546,7 +625,7 @@ function sign(kind, x, y, r, color) {
   }, { color, solid: true }, r);
   pen.restore();
 }
-const CENTRIFUGE = 4, CRADLE = 6, BEND = 1.15; // The same as BEND in ../duel/currents.blood.
+const BEND = 1.15; // The same as BEND in ../duel/currents.blood.
 const SHOTS = [
   { color: '#a79c96', icon: 'miss' },
   { color: '#ff9c98', icon: 'shield' },
@@ -659,6 +738,13 @@ function drawClot(p, x, y) {
     pen.globalAlpha = 0.25 + 0.65 * clot;
     for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3 + (1 - clot) * 0.7; pen.beginPath(); pen.arc(x, y, r, a - span / 2, a + span / 2); pen.stroke(); }
   }
+  // A crust shows as a gold shell round the clot.
+  if (heart(p, HEART.crust)) for (const [w, c] of [[3, 'rgb(20 8 10 / .7)'], [1.7, '#ffc65a']]) {
+    pen.lineWidth = u * w;
+    pen.strokeStyle = c;
+    pen.globalAlpha = 0.8 + 0.2 * Math.sin(performance.now() / 160);
+    pen.beginPath(); pen.arc(x, y, u * 20.5, 0, 7); pen.stroke();
+  }
   pen.globalAlpha = 1;
 }
 /// Streaks behind a heart with enough of a run-up to smash whoever it hits.
@@ -700,6 +786,102 @@ function drawEdges() {
     pen.fillRect(ex - r, ey - r, r * 2, r * 2);
   }
 }
+/// A gold glow at the edge of the screen when an arm you can't see is about to flush.
+function drawWarning() {
+  const warn = match(MATCH.warn);
+  if (run.vessel !== STAR || warn <= 0 || match(MATCH.phase) !== PLAYING) return;
+  const [wx, wy] = armWay(match(MATCH.arm)), [x, y] = toScreen(land.wide / 2 + wx * 160, land.high / 2 + wy * 160), { midX, midY, top } = camera;
+  const W = marks.width, H = marks.height;
+  if (x > 0 && y > top && x < W && y < H) return;
+  const dx = x - midX, dy = y - midY, k = Math.min(dx > 0 ? (W - midX) / dx : dx < 0 ? -midX / dx : 9, dy > 0 ? (H - midY) / dy : dy < 0 ? (top - midY) / dy : 9);
+  const ex = midX + dx * k, ey = midY + dy * k, r = Math.min(W, H) * 0.2 * (0.8 + 0.2 * Math.sin(performance.now() / 60)), glow = pen.createRadialGradient(ex, ey, 0, ex, ey, r);
+  glow.addColorStop(0, `rgb(255 190 70 / ${0.75 * warn})`);
+  glow.addColorStop(1, 'rgb(255 190 70 / 0)');
+  pen.fillStyle = glow;
+  pen.fillRect(ex - r, ey - r, r * 2, r * 2);
+}
+/// The two jars, with what's in them showing through the glass.
+function drawJars(dt) {
+  if (run.vessel !== DISH) return;
+  const u = view.scale, now = performance.now(), fade = prize ? Math.max(0, 1 - prize.age / 0.5) : 1;
+  for (const k of [0, 1]) {
+    const hurt = blood.duel_jar(world, k, 3), [x, y] = toScreen(blood.duel_jar(world, k, 0), blood.duel_jar(world, k, 1)), size = u * 46;
+    if (prize && (prize.k === k || fade <= 0)) continue;
+    pen.save();
+    pen.globalAlpha = fade;
+    const shade = pen.createRadialGradient(x + u * 4, y + u * 9, u * 6, x + u * 4, y + u * 9, u * 26);
+    shade.addColorStop(0, 'rgb(40 8 10 / .55)');
+    shade.addColorStop(1, 'rgb(40 8 10 / 0)');
+    pen.fillStyle = shade;
+    pen.fillRect(x - u * 30, y - u * 30, u * 64, u * 70);
+    const shiver = Math.max(0, hurt - (seen.hurtBefore?.[k] ?? 0)) > 0 ? 1 : 0;
+    rattled[k] = Math.max(shiver, rattled[k] - dt * 4);
+    pen.translate(x + Math.sin(now / 16) * u * 1.4 * rattled[k], y - u * 2);
+    pen.rotate(Math.sin(now / 21) * 0.06 * rattled[k] + (prize ? prize.age * 0.2 : 0));
+    if (JAR.naturalWidth) pen.drawImage(JAR, -size / 2, -size / 2, size, size);
+    else { pen.fillStyle = '#efe6da'; pen.beginPath(); pen.arc(0, size * 0.03, size * 0.38, 0, 7); pen.fill(); pen.fillStyle = '#3a0208'; pen.beginPath(); pen.arc(0, size * 0.02, size * 0.21, 0, 7); pen.fill(); }
+    const relic = RELICS[run.jars[k]], bob = calm.matches ? 0 : Math.sin(now / 520 + k * 2) * u * 0.8, r = size * 0.36;
+    if (relic?.naturalWidth) pen.drawImage(relic, -r / 2 - size * 0.008, -r / 2 + size * 0.022 + bob, r, r);
+    // Every knock leaves a crack.
+    if (hurt > 0.02) {
+      pen.lineCap = pen.lineJoin = 'round';
+      for (const [w, c] of [[1.1, '#5a0a12'], [0.45, '#ff5a5a']]) {
+        pen.strokeStyle = c;
+        pen.lineWidth = u * w;
+        pen.beginPath();
+        for (let i = 0; i < 5; i++) {
+          let a = i * 1.257 + 0.6 + k, cx = Math.cos(a) * size * 0.23, cy = Math.sin(a) * size * 0.23 + size * 0.02;
+          pen.moveTo(cx, cy);
+          for (let j = 0; j < Math.ceil(hurt * 4); j++) { a += (j % 2 ? 0.7 : -0.6); cx += Math.cos(a) * size * 0.05; cy += Math.sin(a) * size * 0.05; pen.lineTo(cx, cy); }
+        }
+        pen.stroke();
+      }
+    }
+    pen.restore();
+    (seen.hurtBefore ??= [0, 0])[k] = hurt;
+  }
+  if (!prize) return;
+  // What was inside hangs in the air for a moment, then goes to your heart.
+  const [hx, hy] = toScreen(heart(0, HEART.x), heart(0, HEART.y)), [jx, jy] = toScreen(prize.x, prize.y), go = Math.min(1, Math.max(0, (prize.age - 0.75) / 0.45)), ease = go * go * (3 - 2 * go);
+  if (go >= 1) return;
+  const grow = Math.min(1, prize.age / 0.22), size = u * 34 * (1 + 0.35 * Math.sin(grow * Math.PI)) * grow * (1 - 0.6 * ease), x = jx + (hx - jx) * ease, y = jy - u * 6 * (1 - ease) + (hy - jy) * ease;
+  const glow = pen.createRadialGradient(x, y, 0, x, y, size);
+  glow.addColorStop(0, 'rgb(255 214 120 / .85)');
+  glow.addColorStop(1, 'rgb(255 190 80 / 0)');
+  pen.fillStyle = glow;
+  pen.fillRect(x - size, y - size, size * 2, size * 2);
+  const relic = RELICS[prize.kind];
+  if (relic.naturalWidth) pen.drawImage(relic, x - size / 2, y - size / 2, size, size);
+}
+const rattled = [0, 0];
+/// Somewhere on the jar's picture to cut a piece from: mostly china, with a little of the dark glass.
+function chip() {
+  for (let n = 0; ; n++) {
+    const cx = 0.5 + Math.random() * 2.2, cy = 0.9 + Math.random() * 1.9;
+    if (n > 20 || Math.hypot(cx + 0.5 - 1.97, cy + 0.5 - 2.09) > 1.15 || Math.random() < 0.04) return { cx, cy };
+  }
+}
+/// Pieces of the jar, cut out of its picture, tumbling away.
+function drawShards(dt) {
+  const u = view.scale, cut = JAR.naturalWidth / 4;
+  for (const s of shards) {
+    s.age += dt;
+    const t = s.age / 0.9;
+    if (t >= 1 || !cut) continue;
+    const [x, y] = toScreen(s.x, s.y), out = (1 - Math.exp(-s.age * 4.5)) * s.far * u, r = u * 12 * s.size;
+    pen.save();
+    pen.globalAlpha = Math.min(1, (1 - t) * 2.5);
+    pen.translate(x + Math.cos(s.way) * out, y + Math.sin(s.way) * out + t * t * u * 6);
+    pen.rotate(s.turn * s.age * 7 + s.way);
+    pen.beginPath();
+    pen.moveTo(-r * 0.5, -r * 0.35); pen.lineTo(r * 0.25, -r * 0.5); pen.lineTo(r * 0.5, r * 0.15); pen.lineTo(-r * 0.1, r * 0.5);
+    pen.closePath();
+    pen.clip();
+    pen.drawImage(JAR, s.cx * cut, s.cy * cut, cut, cut, -r / 2, -r / 2, r, r);
+    pen.restore();
+  }
+  while (shards[0]?.age > 0.9) shards.shift();
+}
 /// Before the round starts, everything goes dark except your heart.
 function spotlight() {
   if (demo || intro <= 0.6 || run.stage > 0) return;
@@ -722,9 +904,12 @@ function spotlight() {
 /// The parts of the vessel that move, for the renderer.
 function works() {
   const list = (n, count, get) => Array.from({ length: n }, (_, i) => Array.from({ length: count }, (_, f) => get(world, i, f)));
-  const gates = list(match(MATCH.gates), 5, blood.duel_gate);
+  const gates = list(match(MATCH.gates), 5, blood.duel_gate), turned = match(MATCH.turned), drains = list(match(MATCH.holes), 3, blood.duel_hole).flat();
   return {
-    vessel: run.vessel, squeeze: match(MATCH.squeeze), spin, down: view.turned ? [-1, 0] : [0, 1],
+    drum: [0, 1, 2].flatMap((k) => [Math.cos(turned + k * 2.0943951), Math.sin(turned + k * 2.0943951)]),
+    holes: run.vessel === DRAIN ? [WIDTH / 2, HEIGHT / 2, 7.4] : drains,
+    warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
+    vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -773,7 +958,7 @@ function drawMarks(back, dt) {
   for (const s of splashes) {
     s.age += dt;
     const t = s.age / 0.45, [x, y] = toScreen(s.x, s.y);
-    if (t >= 1) continue;
+    if (t >= 1 || t < 0) continue;
     pen.globalAlpha = (1 - t) * 0.95;
     pen.lineCap = 'butt';
     if (s.broken) {
@@ -781,6 +966,11 @@ function drawMarks(back, dt) {
       pen.strokeStyle = '#ffd9d2';
       pen.lineWidth = u * 2 * (1 - t);
       for (let i = 0; i < 6; i++) { const a = i * 1.047 + t; pen.beginPath(); pen.arc(x, y, u * (13 + 15 * t), a, a + 0.6 * (1 - t)); pen.stroke(); }
+    } else if (s.thrown) {
+      // The crust bursts outwards and takes the shot with it.
+      pen.strokeStyle = '#ffc65a';
+      pen.lineWidth = u * 3 * (1 - t);
+      for (let i = 0; i < 6; i++) { const a = i * 1.047; pen.beginPath(); pen.arc(x, y, u * (21 + 24 * t), a - 0.4, a + 0.4); pen.stroke(); }
     } else if (s.smash) {
       // Torn blood sprays back over whoever landed it.
       pen.strokeStyle = '#ffc65a';
@@ -813,8 +1003,11 @@ function drawMarks(back, dt) {
   }
   pen.globalAlpha = 1;
   drawEdges();
+  drawWarning();
+  drawJars(dt);
   for (const p of rivals) drawHeart(p, back);
   drawHeart(0, back);
+  drawShards(dt);
   if (!demo) for (const f of floats) {
     f.age += dt;
     const t = f.age / 1.2;
@@ -838,6 +1031,15 @@ function drawMarks(back, dt) {
   while (floats[0]?.age > 1.2) floats.shift();
   while (splashes[0]?.age > 0.45) splashes.shift();
   while (fallen[0]?.age > 0.8) fallen.shift();
+  if (pan?.hole) {
+    // The picture closes in on the hole you went down.
+    const [x, y] = toScreen(...pan.hole), far = Math.hypot(marks.width, marks.height), t = Math.min(1, pan.t);
+    pen.fillStyle = '#130a0b';
+    pen.beginPath();
+    pen.rect(0, 0, marks.width, marks.height);
+    pen.arc(x, y, far * (1 - t) ** 2.2, 0, 7, true);
+    pen.fill();
+  }
   if (!live() || pan) return;
   spotlight();
   drawPads();
@@ -853,6 +1055,30 @@ function drawMarks(back, dt) {
   }
 }
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+function relic(k, n, text) {
+  const li = document.createElement('li'), img = new Image();
+  img.src = `art/${GIFTS[k].art}.webp`;
+  img.alt = li.title = text;
+  if (n > 1) li.className = 'twice';
+  li.append(img);
+  return li;
+}
+/// The power-ups you're carrying, with a mark on any you have twice, and what your rivals have.
+function showGifts() {
+  $('gifts').replaceChildren(...run.gifts.flatMap((n, k) => {
+    if (!n) return [];
+    const li = relic(k, n, `${GIFTS[k].name}${n > 1 ? ' ×2' : ''}: ${GIFTS[k].does[n - 1]}`);
+    if (prize?.kind === k) li.classList.add('new');
+    return [li];
+  }));
+  $('theirs').replaceChildren(...rivals.flatMap((p) => GIFTS.flatMap((_, k) => {
+    const n = demo ? 0 : blood.duel_gift(world, p, k);
+    if (!n) return [];
+    const li = relic(k, n, `${SIDES[p].name} has ${GIFTS[k].name}${n > 1 ? ' ×2' : ''}`);
+    li.style.setProperty('--ring', SIDES[p].ring);
+    return [li];
+  })));
+}
 /// One heart and number for each rival, one length of the vial for everyone, and the run so far.
 function buildScores() {
   const crown = document.querySelector('.you .crown');
@@ -880,34 +1106,82 @@ function buildScores() {
     li.title = run.path[n] === undefined ? 'Still to come' : VESSELS[run.path[n]].name;
     return li;
   }));
+  showGifts();
 }
 /// A sign over each spout: what the next vessel looks like, and who's waiting in it.
 function offerSpouts() {
-  const u = view.scale / dpr, apart = view.turned ? 42 : 62, two = run.next.length > 1;
-  $('spouts').replaceChildren(...run.next.map((v, n) => {
-    const el = document.createElement('button'), name = document.createElement('b'), rule = document.createElement('small');
+  const u = view.scale / dpr, apart = view.turned ? 42 : 62, two = run.exits.length > 1, floor = match(MATCH.holes) > 0;
+  $('spouts').replaceChildren(...run.exits.map(({ to: v, spring }, n) => {
+    if (spring || v === DISH) {
+      const [art, name, rule] = spring ? ['spring', 'The spring', `Fills you to ${BRIM}, which leaves them less. No jar`] : ['jar', 'The jars', 'Break one and keep what’s in it'];
+      const picture = new Image(), el = card(n, name, rule);
+      picture.src = spring ? 'art/spring.svg' : `art/${art}.webp`;
+      picture.alt = '';
+      el.classList.add('way');
+      el.prepend(picture);
+      if (floor) { el.classList.add('hole'); el.style.width = `${Math.min(170, innerWidth * 0.36)}px`; return el; }
+      const [x, y] = fromMiddle(0, view.turned ? -58 : -30);
+      Object.assign(el.style, { left: `${x / dpr}px`, top: `${y / dpr}px`, width: `${(view.turned ? 84 : 96) * u}px` });
+      return el;
+    }
     blood.duel_start(spare, 1, v, run.carried, 50, view.turned ? 1 : 0, 0, 0);
     views();
-    const { land: size, field } = survey(spare);
+    const { land: size } = survey(spare);
     const who = SIDES.map((_, p) => p).filter((p) => blood.duel_heart(spare, p, HEART.active)).map((p) => ({ x: blood.duel_heart(spare, p, HEART.x), y: blood.duel_heart(spare, p, HEART.y), img: ART[p][0] }));
-    const picture = portrait(field, size, who, view.turned, 2 * dpr);
-    name.textContent = VESSELS[v].name;
-    rule.textContent = VESSELS[v].rule;
-    el.type = 'button';
-    el.className = 'spout';
+    const picture = portrait((x, y) => blood.duel_wall(spare, x, y), size, who, view.turned, 2 * dpr), el = card(n, VESSELS[v].name, VESSELS[v].rule);
     const [x, y] = fromMiddle(two ? (n ? apart : -apart) : 0, view.turned ? -78 : -36);
     el.style.left = `${x / dpr}px`;
     el.style.top = `${y / dpr}px`;
     el.style.width = `${(view.turned ? 76 : 112) * u}px`;
-    el.append(picture, name, rule);
-    el.onclick = () => { going = n + 1; for (const other of $('spouts').children) other.classList.toggle('picked', other === el); };
+    el.prepend(picture);
+    return el;
+  }));
+  placeSigns();
+}
+/// A sign you can tap to be taken there.
+function card(n, title, text) {
+  const el = document.createElement('button'), name = document.createElement('b'), rule = document.createElement('small');
+  name.textContent = title;
+  rule.textContent = text;
+  el.type = 'button';
+  el.className = 'spout';
+  el.append(name, rule);
+  el.onclick = () => { going = n + 1; for (const other of $('spouts').children) other.classList.toggle('picked', other === el); };
+  return el;
+}
+/// Signs over holes in the floor stay with them. While a hole is off screen, its sign waits at the edge
+/// and points the way.
+function placeSigns() {
+  if (!match(MATCH.holes)) return;
+  [...$('spouts').children].forEach((el, n) => {
+    const at = toScreen(blood.duel_hole(world, n, 0), blood.duel_hole(world, n, 1)).map((v) => v / dpr), w = el.offsetWidth / 2, h = el.offsetHeight / 2;
+    const lift = (20 * view.scale) / dpr + h + 12, low = innerHeight - (view.turned && touchy.matches ? 172 : 66) - h, high = camera.top / dpr + h + 6;
+    const x = Math.max(w + 28, Math.min(innerWidth - w - 28, at[0])), y = Math.max(high, Math.min(low, at[1] - lift)), off = Math.hypot(x - at[0], y + lift - at[1]) > 30;
+    el.classList.toggle('far', off);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    const way = Math.atan2(at[1] - y, at[0] - x);
+    el.style.setProperty('--way', `${way}rad`);
+    el.style.setProperty('--reach', `${Math.min(w / Math.abs(Math.cos(way)), h / Math.abs(Math.sin(way))) + 13}px`);
+  });
+}
+/// A sign over each jar: what's in it, and what it does for you now.
+function offerJars() {
+  const u = view.scale / dpr;
+  going = 0;
+  $('spouts').replaceChildren(...run.jars.map((kind, n) => {
+    const { name, does } = GIFTS[kind], had = run.gifts[kind], el = card(n, name, does[had]);
+    el.classList.add('label');
+    if (had) el.classList.add('twice');
+    const [x, y] = fromMiddle((n ? 1 : -1) * (view.turned ? 42 : 62), view.turned ? -49 : -38);
+    Object.assign(el.style, { left: `${x / dpr}px`, top: `${y / dpr}px`, width: `${(view.turned ? 80 : 92) * u}px` });
     return el;
   }));
 }
 function hud() {
   const you = heart(0, HEART.held), top = strongest(), them = heart(top, HEART.held), left = Math.ceil(match(MATCH.time)), phase = match(MATCH.phase);
   // While you're between vessels, it says what you're taking with you.
-  put($('held-you'), String(phase === TIPPING ? Math.min(run.carried, CARRY_MAX) : you));
+  put($('held-you'), String(phase === TIPPING ? run.carried : you));
   put($('clock'), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
   const lead = you - them, fighting = phase === PLAYING;
   $('clock').classList.toggle('late', fighting && left <= 20 && lead < 0);
@@ -935,7 +1209,8 @@ function hud() {
   if (playing && intro > 0) call = intro > 0.6 ? '' : 'Bleed';
   else if (playing && outro > 0) call = match(MATCH.winner) === 1 ? (run.vessel === HEART_VESSEL ? '' : 'Yours') : match(MATCH.time) > 0 ? 'Drained' : 'Time';
   else if (playing && left <= 3 && left > 0) call = String(left);
-  else if (screen === 'pour' && phase === ARRIVING && !pan?.out) { call = VESSELS[run.vessel].name; small = true; }
+  else if (screen === 'room' && prize && prize.age < 1.9) { call = GIFTS[prize.kind].name; small = true; }
+  else if (screen === 'pour' && phase === ARRIVING && run.vessel !== DISH && !pan?.out) { call = VESSELS[run.vessel].name; small = true; }
   if (call) put($('call'), call);
   $('call').classList.toggle('show', !!call);
   if (call) $('call').classList.toggle('small', small);
@@ -946,12 +1221,14 @@ function hud() {
     else if (left <= 20 && lead < 0) { hint = `${-lead} behind. Hit now, you hit harder when losing`; urgent = true; }
     else hint = LESSONS[lesson]?.text() ?? (ruleAge < 9 ? VESSELS[run.vessel].rule : '');
   } else if (screen === 'pour' && !pan) {
-    if (phase === TIPPING && match(MATCH.choice) === 0) hint = run.next.length > 1 ? 'Swim down the spout you want' : 'Swim down to the Heart';
+    if (phase === TIPPING && match(MATCH.choice) === 0) hint = match(MATCH.holes) ? 'It’s draining. Swim to the hole you want' : run.exits.length > 1 ? 'Swim down the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
     else if (phase === ARRIVING) hint = VESSELS[run.vessel].rule;
   }
+  if (screen === 'room') hint = prize ? GIFTS[prize.kind].does[run.gifts[prize.kind] - 1] : VESSELS[DISH].rule;
   document.body.classList.toggle('filling', screen === 'pour' && (phase === ARRIVING || !!pan));
   // Signs turn see-through while your heart is behind them.
   if ($('spouts').childElementCount) {
+    placeSigns();
     const [x, y] = toScreen(heart(0, HEART.x), heart(0, HEART.y));
     for (const el of $('spouts').children) { const r = el.getBoundingClientRect(); el.classList.toggle('over', x / dpr > r.left - 14 && x / dpr < r.right + 14 && y / dpr > r.top - 14 && y / dpr < r.bottom + 14); }
   }
@@ -970,6 +1247,7 @@ function step() {
     teach(i);
   }
   if (screen === 'pour') { between(); return; }
+  if (screen === 'room') { rest(); return; }
   ruleAge += STEP;
   blood.duel_frame(world);
   feel();
@@ -988,6 +1266,41 @@ function step() {
   outro -= STEP;
   if (outro <= 0) { outro = 0; finish(); }
 }
+/// One step in the dish: you break a jar, get what's in it, and the dish tips.
+function rest() {
+  const i = readInput();
+  if (Math.hypot(i.ix, i.iy) > 0.3 || i.fire) going = 0;
+  if (going && !prize) {
+    // You tapped a sign, so your heart takes a run at that jar by itself.
+    const dx = blood.duel_jar(world, going - 1, 0) - heart(0, HEART.x), dy = blood.duel_jar(world, going - 1, 1) - heart(0, HEART.y), d = Math.hypot(dx, dy) || 1;
+    Object.assign(i, { ix: dx / d, iy: dy / d });
+  }
+  blood.duel_input(world, i.ix, i.iy, i.ax, i.ay, i.fire);
+  blood.duel_frame(world);
+  feel();
+  const hurt = blood.duel_jar(world, 0, 3) + blood.duel_jar(world, 1, 3), broken = match(MATCH.broken);
+  if (hurt > seen.hurt && !broken) { sound.clink(Math.min(1, hurt)); trauma = Math.max(trauma, 0.2); }
+  seen.hurt = hurt;
+  if (broken && !prize) {
+    const k = broken - 1, kind = run.jars[k], x = match(MATCH.clashX), y = match(MATCH.clashY);
+    prize = { k, kind, x, y, age: 0 };
+    run.gifts[kind]++;
+    blood.duel_give(world, 0, kind, run.gifts[kind]);
+    for (let n = 0; n < 26; n++) shards.push({ x, y, age: 0, way: Math.random() * 6.283, far: 22 + Math.random() * 60, turn: Math.random() * 2 - 1, size: 0.5 + Math.random(), ...chip() });
+    splashes.push({ x, y, age: 0 });
+    trauma = 1;
+    freeze = 0.12;
+    flash = 0.8;
+    $('spouts').replaceChildren();
+    sound.shatter();
+    buzz(90);
+  }
+  if (!prize) return;
+  const was = prize.age;
+  prize.age += STEP;
+  if (was < 1.2 && prize.age >= 1.2) { showGifts(); sound.gift(); pulse = 1; sinceBeat = 0; }
+  if (prize.age > 2.4) tip();
+}
 let flow = 0, gushed = false;
 /// One step of the pour: you swim for a spout, fall down it, and fill the next vessel.
 function between() {
@@ -999,6 +1312,8 @@ function between() {
     if (going) blood.duel_go(world, going);
   }
   blood.duel_frame(world);
+  // You keep whatever you soak up on the way to a hole.
+  if (phase === TIPPING && match(MATCH.holes) && match(MATCH.choice) === 0) run.carried = heart(0, HEART.held);
   // The slurping follows how much blood is on its way out of one vessel or into the next.
   const gone = match(MATCH.gone), was = flow;
   flow += (Math.min(1, Math.abs(gone - seen.gone) / 8) - flow) * 0.12;
@@ -1007,10 +1322,11 @@ function between() {
   const dry = gushed && flow < 0.12 && flow < was;
   if (dry) gushed = false;
   sound.pour(flow, dry);
-  if (phase === TIPPING && !pan && match(MATCH.poured) > 0.3) leave();
-  if (phase === ARRIVING && match(MATCH.phase) === PLAYING) {
+  if (phase === TIPPING && !pan && match(MATCH.poured) > (match(MATCH.holes) ? 0.5 : 0.3)) leave();
+  if (phase === ARRIVING && match(MATCH.phase) !== ARRIVING) {
     steady[0] = heart(0, HEART.held);
     sound.pour(0);
+    if (run.vessel === DISH) { pan = null; show('room'); offerJars(); return; }
     intro = 0.6;
     ruleAge = 0;
     pan = null;
@@ -1030,6 +1346,7 @@ function slide(dt) {
   const tall = spread()[1] * view.scale, rim = 24 * view.scale;
   if (pan.out) {
     if (pan.t >= 1) { arrive(); return slide(0); }
+    if (pan.hole) return [0, 0];
     return [0, -(base.y + tall + rim) * pan.t ** 2];
   }
   const left = Math.max(0, 1 - pan.t) ** 3;
@@ -1049,7 +1366,6 @@ function loop(now) {
     else owed = Math.min(owed + dt * (outro > 0 ? 0.35 : 1), STEP * 4);
     while (owed >= STEP) { owed -= STEP; if (!(screen === 'title' && calm.matches)) step(); }
     heartbeat(dt);
-    spin += match(MATCH.swing) * dt * 1.1;
     trauma = Math.max(0, trauma - dt * 1.7);
     flash = Math.max(0, flash - dt * 5);
   }

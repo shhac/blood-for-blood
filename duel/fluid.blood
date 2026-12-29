@@ -80,7 +80,8 @@ priv fn World.pull(mut w: World, dt: f32) {
         let o: u64 = w.owner[i].to_u64()
         let (push_x, push_y) = w.current(w.x[i], w.y[i])
         // Your own blood stays with you while the vessel tips, until you've picked a spout.
-        let give: f32 = if keeping && o == 1 { 0.2 } else { 1.0 }
+        // The Centrifuge would otherwise drag every pool off its heart, which gets swept along anyway.
+        let give: f32 = if keeping && o == 1 { 0.2 } else if w.vessel == CENTRIFUGE && o > 0 { 0.25 } else { 1.0 }
         w.vx[i] += push_x * dt * give
         w.vy[i] += push_y * dt * give
         if o > 0 && w.hearts[o - 1].active == 1 {
@@ -97,14 +98,15 @@ priv fn World.pull(mut w: World, dt: f32) {
             let slow: f32 = 1.0 - 1.6 * dt
             w.vx[i] *= slow
             w.vy[i] *= slow
-            if w.soak[i] >= 0.0 && w.phase == PLAYING {
+            if w.soak[i] >= 0.0 && (w.phase == PLAYING || w.phase == RESTING) {
                 for p: u64 in 0..SIDES {
                     let h: Heart = w.hearts[p]
                     if h.active == 0 { continue }
                     let dx: f32 = h.x - w.x[i]
                     let dy: f32 = h.y - w.y[i]
                     let d: f32 = length(dx, dy) + 0.001
-                    if d < SOAK_PULL_RANGE && (!winding || d < room[p] || w.clear(w.x[i], w.y[i], h.x, h.y, 0.0)) {
+                    let thirst: f32 = w.thirst(p)
+                    if d < SOAK_PULL_RANGE * thirst && (!winding || d < room[p] || w.clear(w.x[i], w.y[i], h.x, h.y, 0.0)) {
                         w.vx[i] += dx / d * 95.0 * dt
                         w.vy[i] += dy / d * 95.0 * dt
                     }

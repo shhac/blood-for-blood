@@ -1,0 +1,83 @@
+/// The dish between duels: two sealed jars, and time to choose one. Ram it or shoot it and it breaks.
+namespace duel
+
+pub const JAR_SIZE: f32 = 17.0
+/// How much blood is in a jar with the power-up.
+pub const JAR_DROPS: u64 = 40
+/// How fast you have to run into a jar to break it, and how many jet drops it takes otherwise.
+const CRACKS_AT: f32 = 58.0
+const JAR_HOLDS: f32 = 14.0
+/// What a slower knock does to it.
+const KNOCK: f32 = 0.34
+
+pub fn World.set_out(mut w: World) {
+    for k: u64 in 0..2 {
+        let side: f32 = if k == 0 { -1.0 } else { 1.0 }
+        let (x, y) = if w.tall == 1 { w.framed(side * 42.0, -22.0) } else { w.framed(side * 62.0, -12.0) }
+        w.jars[k] = Jar { x, y, size: JAR_SIZE, hurt: 0.0, whole: 1 }
+    }
+    w.jar_count = 2
+}
+
+pub fn World.rest_step(mut w: World, dt: f32) {
+    w.trigger(0, dt)
+    w.set_clot(0, dt)
+    let was_x: f32 = w.hearts[0].vx
+    let was_y: f32 = w.hearts[0].vy
+    w.steer(0, dt)
+    w.flow(dt)
+    w.land_jets(dt)
+    w.soak_up(dt)
+    if w.broken == 0 { w.knock_jars(was_x, was_y) }
+    w.count_held()
+}
+
+priv fn World.knock_jars(mut w: World, vx: f32, vy: f32) {
+    for k: u64 in 0..w.jar_count.to_u64() {
+        let j: Jar = w.jars[k]
+        let h: Heart = w.hearts[0]
+        let dx: f32 = j.x - h.x
+        let dy: f32 = j.y - h.y
+        let d: f32 = length(dx, dy) + 0.001
+        let hard: f32 = (vx * dx + vy * dy) / d
+        if d < j.size + HEART_RADIUS + 1.5 && hard > 18.0 && h.clash_wait <= 0.0 {
+            w.jars[k].hurt += if hard > CRACKS_AT { 1.0 } else { KNOCK }
+            w.hearts[0].clash_wait = 0.3
+            w.hearts[0].vx = 0.0 - dx / d * hard * 0.5
+            w.hearts[0].vy = 0.0 - dy / d * hard * 0.5
+        }
+        for i: u64 in 0..DROPS {
+            if w.flight[i] <= 0.0 || w.owner[i] != 1 || w.soak[i] <= 0.0 || length(w.x[i] - j.x, w.y[i] - j.y) > j.size + 4.0 { continue }
+            w.soak[i] = 0.0
+            w.jars[k].hurt += 1.0 / JAR_HOLDS
+        }
+        if w.jars[k].hurt >= 0.99 {
+            w.shatter(k)
+            return
+        }
+    }
+}
+
+/// One jar bursts and the other is put away.
+priv fn World.shatter(mut w: World, k: u64) {
+    w.broken = k.to_u32() + 1
+    w.jars[0].whole = 0
+    w.jars[1].whole = 0
+    let j: Jar = w.jars[k]
+    w.clash_x = j.x
+    w.clash_y = j.y
+    let left: u64 = JAR_DROPS
+    for i: u64 in 0..DROPS {
+        if left == 0 { break }
+        if w.owner[i] != GONE { continue }
+        let turn: f32 = w.random(0.0, 6.28318)
+        let r: f32 = w.random(0.0, j.size * 0.8)
+        let speed: f32 = w.random(30.0, 120.0)
+        w.x[i] = j.x + turn.cos() * r
+        w.y[i] = j.y + turn.sin() * r
+        w.owner[i] = 0
+        w.spray(i, turn.cos() * speed, turn.sin() * speed)
+        w.filled += 1
+        left -= 1
+    }
+}

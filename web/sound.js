@@ -190,6 +190,25 @@ export function makeSound() {
       thump(ctx.currentTime, 95, 26, 0.55, 0.9);
       sip(240, 620, 0.26, 0.42, 15);
     },
+    // A knock on a jar, higher the closer it is to breaking.
+    clink(hurt) { if (ready()) for (const [f, k, long] of [[900, 0.22, 0.14], [1720, 0.14, 0.10], [2900, 0.07, 0.06]]) thump(ctx.currentTime, f * (1 + hurt * 0.25), f, long, k, 'triangle'); },
+    // A jar going: a crack, a gulp, then pieces skittering away.
+    shatter() {
+      if (!ready()) return;
+      const at = ctx.currentTime;
+      thump(at, 210, 40, 0.3, 0.8);
+      wet(5200, 1800, 0.16, 0.6, 0.7);
+      wet(700, 160, 0.4, 0.5, 1.2);
+      for (let i = 0; i < 14; i++) { const f = 1500 + Math.random() * 3600; thump(at + 0.02 + Math.random() ** 2 * 0.55, f, f * 0.96, 0.05 + Math.random() * 0.12, 0.05 + Math.random() * 0.08, 'triangle'); }
+    },
+    // A power-up settling in your heart.
+    gift() { if (ready()) { const t = ctx.currentTime; [294, 440, 587, 880].forEach((f, i) => thump(t + i * 0.07, f, f * 0.99, 0.9 - i * 0.1, 0.22)); thump(t, 78, 40, 0.25, 0.6); } },
+    parry(pan) { if (ready()) { for (const f of [620, 1240, 2010]) thump(ctx.currentTime, f, f * 0.98, 0.3, 0.16, 'triangle'); wet(2400, 900, 0.2, 0.4, 2, pan); } },
+    // Your second heart: two huge beats out of nothing.
+    revive() { if (ready()) for (const t of [0, 0.26]) { thump(ctx.currentTime + t, 110, 32, 0.45, 1); thump(ctx.currentTime + t, 330, 110, 0.14, 0.5, 'triangle'); } },
+    // An arm of the Star filling up, then letting go.
+    warn(near) { if (ready()) for (let i = 0; i < 6; i++) thump(ctx.currentTime + 2.3 * (1 - (1 - i / 6) ** 1.6), 150 + i * 26, 120 + i * 26, 0.14, 0.32 * near, 'triangle'); },
+    flush(near) { if (ready()) { wet(260, 1100, 0.9, 0.8 * near, 0.8); wet(140, 420, 1.1, 0.6 * near, 1.5); thump(ctx.currentTime, 88, 30, 0.6, 0.8 * near); sip(220, 700, 0.5, 0.35 * near, 13); } },
     // Blood setting: a small dry tick.
     clot() { if (ready()) { thump(ctx.currentTime, 620, 410, 0.05, 0.10, 'triangle'); thump(ctx.currentTime + 0.05, 900, 700, 0.04, 0.06, 'triangle'); } },
     bell(won) {

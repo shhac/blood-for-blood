@@ -19,7 +19,7 @@ pub fn duel_start(mut w: duel.World, seed: u32, vessel: u32, carried: u32, skill
     for p: u64 in 1..duel.SIDES {
         if w.hearts[p].active == 1 { w.add_rival(p, if demo == 1 { DEMO_SKILL } else { std.num.min(skill, 100).to_f32() / 100.0 }) }
     }
-    if demo == 1 { w.add_rival(0, DEMO_SKILL) }
+    if demo == 1 { w.add_rival(0, DEMO_SKILL) } else { w.arm_rivals() }
     if pour == 1 { w.pour_in() }
 }
 
@@ -89,6 +89,38 @@ pub fn duel_gate(w: duel.World, i: u32, field: u32) -> f32 {
     }
 }
 
+/// Hole `i` in the floor: its place and size.
+@export("duel_hole")
+pub fn duel_hole(w: duel.World, i: u32, field: u32) -> f32 {
+    let h = w.holes[i.to_u64()]
+    match field {
+        0 => h.x
+        1 => h.y
+        _ => h.size
+    }
+}
+
+/// Jar `i`: its place, size, how close it is to breaking and whether it's still there.
+@export("duel_jar")
+pub fn duel_jar(w: duel.World, i: u32, field: u32) -> f32 {
+    let j = w.jars[i.to_u64()]
+    match field {
+        0 => j.x
+        1 => j.y
+        2 => j.size
+        3 => j.hurt
+        _ => j.whole.to_f32()
+    }
+}
+
+/// Gives a side a power-up, numbered as in gifts.blood, once or twice over.
+@export("duel_give")
+pub fn duel_give(mut w: duel.World, side: u32, kind: u32, n: u32) { w.give(side.to_u64(), kind.to_u64(), n) }
+
+/// How many of a power-up a side has.
+@export("duel_gift")
+pub fn duel_gift(w: duel.World, side: u32, kind: u32) -> u32 { w.gift(side.to_u64(), kind.to_u64()).to_u32() }
+
 @export("duel_input")
 pub fn duel_input(mut w: duel.World, move_x: f32, move_y: f32, aim_x: f32, aim_y: f32, fire: u32) {
     w.inputs[0] = duel.Input { move_x, move_y, aim_x, aim_y, fire }
@@ -100,7 +132,7 @@ pub fn duel_frame(mut w: duel.World) {
 }
 
 /// Heart fields by number: x, y, vx, vy, charge, held, active, aim x, aim y, clash wait, then
-/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups. Last, how far its blood has clotted and how much of a run-up it has.
+/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups. Then how far its blood has clotted and how much of a run-up it has. Last, whether its clot has a crust, and how many second hearts it has left.
 @export("duel_heart")
 pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
     let p: u64 = side.to_u64()
@@ -121,7 +153,9 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
         12 => h.strikes.to_f32()
         13 => h.spoiled.to_f32()
         14 => h.clot
-        _ => h.rush
+        15 => h.rush
+        16 => w.crust[p].to_f32()
+        _ => w.spares[p].to_f32()
     }
 }
 
@@ -129,7 +163,9 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
 /// then the forecast for your shot: quality, depth, drops knocked loose, cost. After that, the vessel:
 /// its swing, the walls' squeeze, beats so far, pipes and valves in use, drops gone, the spout you
 /// took, seconds since, and whether drops are still pouring in. Last, smashes so far, who landed the
-/// latest and what it took, and how many drops there are in all.
+/// latest and what it took, and how many drops there are in all. After those: how far the drum has
+/// turned, the Star's next arm and its warning, the arm being flushed and how hard, holes open, the jar
+/// that broke, shots thrown back and by whom, and hearts brought back and whose.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -159,7 +195,18 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         23 => w.smashes.to_f32()
         24 => w.smasher.to_f32()
         25 => w.torn.to_f32()
-        _ => w.filled.to_f32()
+        26 => w.filled.to_f32()
+        27 => w.turned
+        28 => w.arm.to_f32()
+        29 => w.warn
+        30 => w.flushing.to_f32()
+        31 => w.surge
+        32 => w.hole_count.to_f32()
+        33 => w.broken.to_f32()
+        34 => w.parries.to_f32()
+        35 => w.parried.to_f32()
+        36 => w.revivals.to_f32()
+        _ => w.revived.to_f32()
     }
 }
 
@@ -171,6 +218,8 @@ pub fn root(flag: u32) -> f32 {
     duel_start(mut w, duel_drops(), 7, 400, 50, 1, 1, 0)
     let odd: f32 = duel_wall(w, 0.0, 0.0) * duel_pipe(w, 2, 0) * duel_gate(w, 0, 4) * duel_land(w, 0)
     duel_view(mut w, 0.0, 0.0, 0.0, 0.0)
+    duel_give(mut w, 0, 0, 0)
+    odd *= duel_hole(w, 0, 2) + duel_jar(w, 0, 2)
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)
     duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)

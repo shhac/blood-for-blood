@@ -4,6 +4,9 @@ namespace duel
 const TIP_OPEN: f32 = 0.5
 const DROPS_A_STEP: u32 = 4
 const SHUT: f32 = -14.0
+/// How wide the holes in the floor of a big vessel open, and how long that takes.
+const HOLE_WIDE: f32 = 15.0
+const HOLE_OPENS: f32 = 0.9
 
 /// Ends a duel for good and tips the vessel over one spout or two. The losers' blood runs out with
 /// everything else.
@@ -19,6 +22,10 @@ pub fn World.tip(mut w: World, spouts: u32) {
         w.hearts[p].jet_left = 0
     }
     for i: u64 in 0..DROPS { w.flight[i] = 0.0 }
+    if roams(w.vessel) {
+        w.open_holes()
+        return
+    }
     // The spouts sit either side of the middle, starting somewhere everyone can reach.
     let apart: f32 = if spouts < 2 { 0.0 } else if w.tall == 1 { 42.0 } else { 62.0 }
     let from: f32 = if w.vessel == HOURGLASS && w.tall == 1 { 78.0 } else if spouts < 2 { 0.0 } else { 16.0 }
@@ -29,7 +36,82 @@ pub fn World.tip(mut w: World, spouts: u32) {
     w.pipe_count = std.num.min(spouts, 2)
 }
 
+/// A big vessel doesn't tip: two holes open a long way apart, both about as far from you.
+priv fn World.open_holes(mut w: World) {
+    let (u, v) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
+    let flip: f32 = if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 }
+    let (arm, _along, _across) = nearest_arm(u, v)
+    let r: f32 = length(u, v) + 0.001
+    for k: u64 in 0..2 {
+        let side: f32 = if k == 0 { flip } else { 0.0 - flip }
+        let (hu, hv) = if w.vessel == STAR {
+            let (wx, wy) = arm_way((arm + (if side > 0.0 { 1 } else { ARMS - 1 })) % ARMS)
+            (wx * ARM, wy * ARM)
+        } else {
+            // A quarter of the way round the ring, one each way.
+            (0.0 - v / r * side * 150.0, u / r * side * 150.0)
+        }
+        let (x, y) = w.framed(hu, hv)
+        w.holes[k] = Hole { x, y, size: 0.0 }
+        w.hearts[k + 1].x = x
+        w.hearts[k + 1].y = y
+    }
+    w.hole_count = 2
+    w.pipe_count = 0
+    w.warn = 0.0
+    w.surge = 0.0
+    w.survey(1)
+    w.survey(2)
+}
+
+/// Everything runs to the holes while you pick one. Loose blood you touch on the way is yours to keep.
+priv fn World.drain_step(mut w: World, dt: f32) {
+    w.age += dt
+    w.turn += 1
+    let size: f32 = HOLE_WIDE * std.f32.clamp(w.age / HOLE_OPENS, 0.0, 1.0)
+    w.holes[0].size = size
+    w.holes[1].size = size
+    w.swing *= 1.0 - dt * 0.8
+    w.turn_drum(w.swing * dt * 0.55)
+    // The drum's doorways move, so the way to the holes does too.
+    if w.turn % 6 == 0 { w.survey((w.turn / 6) % 3) }
+    if w.choice == 0 {
+        let h: Heart = w.hearts[0]
+        let near: u64 = if w.walk(1, h.x, h.y) < w.walk(2, h.x, h.y) { 0 } else { 1 }
+        let ease: f32 = std.f32.clamp((w.age - 9.0) / 3.0, 0.0, 1.0)
+        if ease > 0.0 {
+            let (go_x, go_y) = w.to_spout(near)
+            w.inputs[0].move_x += (go_x * 1.4 - w.inputs[0].move_x) * ease
+            w.inputs[0].move_y += (go_y * 1.4 - w.inputs[0].move_y) * ease
+        }
+        w.steer(0, dt)
+        for k: u64 in 0..2 { if w.age > HOLE_OPENS && length(w.hearts[0].x - w.holes[k].x, w.hearts[0].y - w.holes[k].y) < HOLE_WIDE * 0.75 { w.choice = k.to_u32() + 1 } }
+    } else {
+        // Over the lip: it circles the middle of the hole while its blood runs in after it.
+        w.poured += dt
+        let hole: Hole = w.holes[(w.choice - 1).to_u64()]
+        let far: f32 = HOLE_WIDE * 0.75 * std.f32.max(1.0 - w.poured * 1.6, 0.0)
+        let turn: f32 = w.poured * 9.0
+        w.hearts[0].x += (hole.x + turn.cos() * far - w.hearts[0].x) * std.f32.min(dt * 14.0, 1.0)
+        w.hearts[0].y += (hole.y + turn.sin() * far - w.hearts[0].y) * std.f32.min(dt * 14.0, 1.0)
+        w.hearts[0].vx = 0.0
+        w.hearts[0].vy = 0.0
+    }
+    w.flow(dt)
+    for i: u64 in 0..DROPS {
+        if w.owner[i] == GONE { continue }
+        if w.owner[i] == 0 && w.touch[i] == 1 && w.choice == 0 { w.owner[i] = 1 }
+        if w.owner[i] == 1 && w.choice == 0 { continue }
+        for k: u64 in 0..2 { if length(w.x[i] - w.holes[k].x, w.y[i] - w.holes[k].y) < size * 0.8 { w.lose(i) } }
+    }
+    w.count_held()
+}
+
 pub fn World.tip_step(mut w: World, dt: f32) {
+    if w.hole_count > 0 {
+        w.drain_step(dt)
+        return
+    }
     w.age += dt
     let wide: f32 = SHUT + (PIPE_WIDTH - SHUT) * std.f32.clamp(w.age / TIP_OPEN, 0.0, 1.0)
     w.pipes[0].width = wide
@@ -67,6 +149,7 @@ pub fn World.tip_step(mut w: World, dt: f32) {
 /// Which way to swim to leave by spout 0 or 1: over to it, then down.
 pub fn World.to_spout(w: World, side: u64) -> (f32, f32) {
     let h: Heart = w.hearts[0]
+    if w.hole_count > 0 { return w.route(0, w.holes[side].x, w.holes[side].y) }
     let p: Pipe = w.pipes[side]
     let (right, below) = w.on_screen(h.x, h.y)
     let (spout, from) = w.on_screen(p.x, p.y)
@@ -132,5 +215,5 @@ pub fn World.arrive_step(mut w: World, dt: f32) {
     if w.pipes[0].width > SHUT { return }
     w.pipe_count = 0
     w.age = 0.0
-    w.phase = PLAYING
+    w.phase = if w.vessel == DISH { RESTING } else { PLAYING }
 }

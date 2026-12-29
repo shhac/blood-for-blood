@@ -20,7 +20,7 @@ priv fn World.spot_near(w: World, x: f32, y: f32) -> u64 {
 priv fn World.hop(w: World, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
     let dx: f32 = (bx - ax) / 3.0
     let dy: f32 = (by - ay) / 3.0
-    w.shell(ax + dx, ay + dy) < 0.0 && w.shell(ax + dx * 2.0, ay + dy * 2.0) < 0.0
+    w.solid(ax + dx, ay + dy) < 0.0 && w.solid(ax + dx * 2.0, ay + dy * 2.0) < 0.0
 }
 
 /// Works out how far every spot is from heart `p`, going round walls.
@@ -31,7 +31,7 @@ pub fn World.survey(mut w: World, p: u64) {
     let seed: u64 = w.spot_near(h.x, h.y)
     for i: u64 in [seed, seed + 1, seed + w.trail_cols, seed + w.trail_cols + 1] {
         let (x, y) = w.spot_place(i)
-        if w.shell(x, y) < -4.0 && w.hop(h.x, h.y, x, y) { w.trails[base + i] = length(x - h.x, y - h.y) }
+        if w.solid(x, y) < -4.0 && w.hop(h.x, h.y, x, y) { w.trails[base + i] = length(x - h.x, y - h.y) }
     }
     for _pass: u64 in 0..16 {
         let changed: bool = false
@@ -71,7 +71,7 @@ priv fn World.shorten(mut w: World, base: u64, i: u64, forward: bool) -> bool {
 pub fn World.chart(mut w: World) {
     for i: u64 in 0..w.trail_cols * w.trail_rows {
         let (x, y) = w.spot_place(i)
-        w.spots[i] = if w.shell(x, y) < -4.0 { 1 } else { 0 }
+        w.spots[i] = if w.solid(x, y) < -4.0 { 1 } else { 0 }
     }
     for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { w.survey(p) } }
 }
@@ -118,6 +118,31 @@ pub fn World.homeward(w: World, p: u64, x: f32, y: f32) -> (f32, f32) {
     ((sx - x) / d, (sy - y) / d)
 }
 
+/// Which way leads down to the nearer hole. The two holes borrow the maps of sides 2 and 3, who are
+/// out by then.
+pub fn World.downstream(w: World, x: f32, y: f32) -> (f32, f32) {
+    let c: u64 = std.f32.clamp(x / TRAIL_PITCH + 0.5, 1.0, w.trail_cols.to_f32() - 2.0).to_u64()
+    let r: u64 = std.f32.clamp(y / TRAIL_PITCH + 0.5, 1.0, w.trail_rows.to_f32() - 2.0).to_u64()
+    let best: f32 = FAR
+    let found: u64 = r * w.trail_cols + c
+    for side: u64 in 1..3 {
+        for a: u64 in (r - 1)..(r + 2) {
+            for b: u64 in (c - 1)..(c + 2) {
+                let i: u64 = a * w.trail_cols + b
+                let far: f32 = w.trails[side * TRAIL_SPOTS + i]
+                if far < best {
+                    best = far
+                    found = i
+                }
+            }
+        }
+    }
+    if best >= FAR { return (0.0, 0.0) }
+    let (sx, sy) = w.spot_place(found)
+    let d: f32 = length(sx - x, sy - y) + 0.001
+    ((sx - x) / d, (sy - y) / d)
+}
+
 /// Which way heart `p` should swim to reach a place.
 pub fn World.route(w: World, p: u64, x: f32, y: f32) -> (f32, f32) {
     let h: Heart = w.hearts[p]
@@ -145,7 +170,7 @@ priv fn World.sees(w: World, p: u64, x: f32, y: f32) -> bool {
     let d: f32 = length(x - h.x, y - h.y)
     let t: f32 = 0.0
     while t < d {
-        let room: f32 = 0.0 - w.shell(h.x + (x - h.x) * t / d, h.y + (y - h.y) * t / d) - 5.0
+        let room: f32 = 0.0 - w.solid(h.x + (x - h.x) * t / d, h.y + (y - h.y) * t / d) - 5.0
         if room < 0.0 && t > 5.0 { return false }
         t += std.f32.max(room, 1.5)
     }

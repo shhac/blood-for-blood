@@ -3,7 +3,9 @@ namespace duel
 
 /// How fast a shot curves in the Centrifuge at full spin, in radians a second.
 pub const BEND: f32 = 1.15
-const SPIN_SECONDS: f32 = 17.0
+const SPIN_SECONDS: f32 = 20.0
+/// How fast the drum turns at full spin, in radians a second.
+const DRUM_TURNS: f32 = 0.55
 const TURN_SECONDS: f32 = 16.0
 const ROCK_SECONDS: f32 = 9.0
 /// How strongly the Drain swallows blood a heart is still holding.
@@ -11,13 +13,22 @@ const SWALLOW_HELD: f32 = 0.02
 /// How hard an open valve of the Heart drags on the chamber behind it.
 const SWEEP: f32 = 230.0
 const PULL_DOWN: f32 = 260.0
+/// The Star flushes one arm at a time: this long apart to begin with, after this much warning.
+const FLUSH_SECONDS: f32 = 7.0
+const WARN_SECONDS: f32 = 2.4
+const FLUSH_LASTS: f32 = 1.3
+const FLUSH: f32 = 720.0
 
 /// Moves the vessel's own clockwork on: spin, tilt, valves and the walls of the Heart.
 pub fn World.work(mut w: World, dt: f32) {
     w.age += dt
     match w.vessel {
         2 => { w.swing = swing(w.age, TURN_SECONDS, 3.0) }
-        4 => { w.swing = swing(w.age, SPIN_SECONDS, 3.0) }
+        4 => {
+            w.swing = swing(w.age, SPIN_SECONDS, 3.0)
+            w.turn_drum(w.swing * DRUM_TURNS * dt)
+        }
+        5 => { w.flush_arms(dt) }
         6 => { w.swing = (w.age * 6.28318 / ROCK_SECONDS).sin() }
         7 => { w.beat_valves(dt) }
         _ => {}
@@ -51,6 +62,23 @@ priv fn World.beat_valves(mut w: World, dt: f32) {
     w.squeeze = 2.6 * std.f32.exp(0.0 - since * 14.0)
 }
 
+/// Warns, then flushes an arm of the Star, and moves on two arms so the next is never next door. It
+/// quickens as time runs out.
+priv fn World.flush_arms(mut w: World, dt: f32) {
+    if w.phase != PLAYING { return }
+    let late: f32 = 1.0 - w.time_left / round_seconds(w.vessel)
+    w.beat += dt
+    w.warn = std.f32.clamp((w.beat - (FLUSH_SECONDS - 2.0 * late - WARN_SECONDS)) / WARN_SECONDS, 0.0, 1.0)
+    w.surge = std.f32.max(w.surge - dt / FLUSH_LASTS, 0.0)
+    if w.warn < 1.0 { return }
+    w.flushing = w.arm
+    w.arm = (w.arm + 2) % ARMS.to_u32()
+    w.surge = 1.0
+    w.warn = 0.0
+    w.beat = 0.0
+    w.beats += 1
+}
+
 /// How far a pair of valves is open through one beat: quick to open, held, then shut.
 fn opening(beat: f32) -> f32 {
     std.f32.min(std.f32.clamp(beat / 0.07, 0.0, 1.0), std.f32.clamp((0.40 - beat) / 0.10, 0.0, 1.0))
@@ -58,9 +86,9 @@ fn opening(beat: f32) -> f32 {
 
 /// The push of the vessel on something floating at a place, as acceleration.
 pub fn World.current(w: World, x: f32, y: f32) -> (f32, f32) {
-    let cx: f32 = x - WIDTH * 0.5
-    let cy: f32 = y - HEIGHT * 0.5
-    if w.phase == TIPPING { return w.tipping(x, y) }
+    let cx: f32 = x - w.wide * 0.5
+    let cy: f32 = y - w.high * 0.5
+    if w.phase == TIPPING { return if w.hole_count > 0 { w.emptying(x, y) } else { w.tipping(x, y) } }
     match w.vessel {
         1 => {
             // Down the hole, turning as it goes.
@@ -75,21 +103,30 @@ pub fn World.current(w: World, x: f32, y: f32) -> (f32, f32) {
             (w.swing * (38.0 + 200.0 * neck), 0.0 - cy * neck * 3.0)
         }
         4 => {
-            // Out to the rim, and round with it.
-            let ox: f32 = cx / 156.0
-            let oy: f32 = cy / 87.0
-            let far: f32 = length(ox, oy)
-            let nx: f32 = cx / (156.0 * 156.0)
-            let ny: f32 = cy / (87.0 * 87.0)
-            let n: f32 = length(nx, ny) + 0.000001
-            let round: f32 = 130.0 * w.swing * far
-            let out: f32 = 85.0 * w.swing.abs() * far
-            (nx / n * out - ny / n * round, ny / n * out + nx / n * round)
+            // Out to the rim, and round with it, faster the further out. Inside the drum it's calm.
+            let r: f32 = length(cx, cy) + 0.001
+            let far: f32 = std.f32.max((r - DRUM) / (RING - DRUM), 0.0)
+            let round: f32 = if far > 0.0 { (90.0 + 190.0 * far) * w.swing } else { 0.0 }
+            let out: f32 = 20.0 + 70.0 * w.swing.abs() * far
+            (cx / r * out - cy / r * round, cy / r * out + cx / r * round)
         }
         5 => {
-            // A slow seep into the points.
+            // Blood seeps out along the arms, until one of them is flushed back into the middle.
+            let (u, v) = w.on_screen(x, y)
+            let (arm, along, across) = nearest_arm(u, v)
+            let (wx, wy) = arm_way(arm)
+            let (out_x, out_y) = w.turned(wx, wy)
+            if w.surge > 0.0 && arm.to_u32() == w.flushing && along > 44.0 {
+                let hard: f32 = FLUSH * std.f32.min(w.surge * 3.0, 1.0)
+                let (side_x, side_y) = w.turned(0.0 - wy, wx)
+                return (0.0 - out_x * hard - side_x * across * 6.0, 0.0 - out_y * hard - side_y * across * 6.0)
+            }
             let r: f32 = length(cx, cy) + 0.001
-            (cx / r * 26.0, cy / r * 26.0)
+            if along < 70.0 { (cx / r * 40.0, cy / r * 40.0) } else {
+                // It settles in the pool at the end, not against the far wall.
+                let seep: f32 = std.f32.clamp((ARM - along) / 24.0, -1.0, 1.0) * 34.0
+                (out_x * seep, out_y * seep)
+            }
         }
         6 => (w.swing * 130.0, 0.0)
         7 => {
@@ -131,6 +168,19 @@ priv fn World.tipping(w: World, x: f32, y: f32) -> (f32, f32) {
     let low: f32 = if boxed { 1.6 } else { std.f32.clamp(below / w.half_height() + 0.35, 0.0, 1.0) }
     let across: f32 = std.f32.clamp((spout - right) / 14.0, -1.0, 1.0) * low
     w.turned(across * PULL_DOWN * 1.1, PULL_DOWN)
+}
+
+/// Everything runs to whichever hole is the shorter way round, and circles it on the way down.
+priv fn World.emptying(w: World, x: f32, y: f32) -> (f32, f32) {
+    for k: u64 in 0..w.hole_count.to_u64() {
+        let h: Hole = w.holes[k]
+        let dx: f32 = h.x - x
+        let dy: f32 = h.y - y
+        let d: f32 = length(dx, dy) + 0.001
+        if d < 46.0 { return ((dx - dy * 0.45) / d * 330.0, (dy + dx * 0.45) / d * 330.0) }
+    }
+    let (ux, uy) = w.downstream(x, y)
+    (ux * 190.0, uy * 190.0)
 }
 
 /// Takes away blood that has gone down the hole of the Drain.

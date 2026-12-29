@@ -111,6 +111,7 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
         knock += loose
         spent += loose * each
     }
+    if knock > 0.0 { knock += cost * w.splinters(p, power).to_f32() }
     let gain: f32 = knock - fed
     let quality: u32 = if knock < 3.0 && fed <= 0.0 { MISS } else if struck { HEART_SHOT } else if gain > cost * 1.2 { PAYS } else { FEEDS }
     Forecast { quality, depth, knock, cost }

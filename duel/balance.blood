@@ -6,7 +6,7 @@ namespace duel.balance
 pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
     let args = std.os.args()
     if args.len() < 4 {
-        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim|vessel) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT] [CARRIED] [STYLE]\n")?
+        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim|vessel) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT] [CARRIED] [STYLE] [GIFTS]\n")?
         return
     }
     let kind: u32 = std.num.parse_u64(args[1])?.to_u32()
@@ -20,7 +20,9 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.
     } else if args[0] == "vessel" {
         let carried: u32 = if args.len() > 5 { std.num.parse_u64(args[5])?.to_u32() } else { 450 }
         let style: u32 = if args.len() > 6 { std.num.parse_u64(args[6])?.to_u32() } else { 4 }
-        vessels(kind, first, rounds, skill, carried, style)
+        // One digit for each power-up, in the order of gifts.blood.
+        let gifts: u64 = if args.len() > 7 { std.num.parse_u64(args[7])? } else { 0 }
+        vessels(kind, first, rounds, skill, carried, style, gifts)
     } else {
         "solo style $kind skill ${(skill * 100.0).to_u64()} ${wins_with(kind, first, rounds, skill)}\n"
     }
@@ -293,7 +295,7 @@ priv fn duel.World.casually(mut w: duel.World, mut person: Person, f: u64) -> du
         // Nobody fires at what they can't see or through a wall.
         let fx: f32 = w.hearts[person.foe].x
         let fy: f32 = w.hearts[person.foe].y
-        if w.vessel == duel.HEART && (!w.in_view(fx, fy) || !w.clear(me.x, me.y, fx, fy, 1.0)) { person.hold = 0 }
+        if duel.roams(w.vessel) && (!w.in_view(fx, fy) || !w.clear(me.x, me.y, fx, fy, 1.0)) { person.hold = 0 }
     }
     let input = duel.no_input()
     let g: f32 = duel.length(person.goal_x - me.x, person.goal_y - me.y)
@@ -333,7 +335,7 @@ priv fn ram(w: duel.World, plain: duel.Input, foe: u64, style: u32, f: u64) -> d
 
 /// How a player fares in one vessel, and what each side ends up holding. Style 4 is casual, 0 never
 /// touches anything, 1 only swims, 3 stands still but keeps firing, and 2 and 5 smash.
-priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, style: u32) -> str {
+priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, style: u32, gifts: u64) -> str {
     let won: [u64; 5] = [0; 5]
     let held: [u64; 4] = [0; 4]
     let early: u64 = 0
@@ -350,6 +352,12 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, 
     for s: u64 in first..(first + rounds) {
         let w = duel.World.start(s + 900, vessel, carried, 0)
         for p: u64 in 1..duel.SIDES { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
+        w.arm_rivals()
+        let left: u64 = gifts
+        for k: u64 in 0..duel.GIFTS {
+            w.give(0, duel.GIFTS - 1 - k, (left % 10).to_u32())
+            left /= 10
+        }
         let person = someone()
         let f: u64 = 0
         while w.phase == duel.PLAYING {

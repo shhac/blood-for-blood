@@ -18,7 +18,7 @@ pub fn World.add_rival(mut w: World, p: u64, skill: f32) {
     w.brains[p].on = 1
     w.brains[p].skill = skill
     w.brains[p].temper = if p == 2 { HOT } else if p == 3 { SLOW } else { WARY }
-    w.brains[p].aim_error = 0.34 - 0.24 * skill
+    w.brains[p].aim_error = 0.40 - 0.18 * skill
     w.brains[p].shot_wait = w.random(1.2, 2.2)
     w.brains[p].spin = if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 }
 }
@@ -67,12 +67,19 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     let d: f32 = length(dx, dy) + 0.001
     let ux: f32 = dx / d
     let uy: f32 = dy / d
+    // It sees its foe a fifth of a second late or so, which is what makes a late dodge work.
+    let eye: f32 = 3.2 + 2.6 * b.skill
+    let keep_up: f32 = if length(b.seen_x - foe.x, b.seen_y - foe.y) > 90.0 { 1.0 } else { eye * dt }
+    b.seen_x += (foe.x - b.seen_x) * keep_up
+    b.seen_y += (foe.y - b.seen_y) * keep_up
+    b.seen_vx += (foe.vx - b.seen_vx) * keep_up
+    b.seen_vy += (foe.vy - b.seen_vy) * keep_up
     // Pegs only matter when they cover the foe's whole pool. Anywhere else, a wall is a wall.
     let open: bool = !w.winding() || (if w.vessel == SIEVE { w.sight(me.x, me.y, ux, uy, d, 1.0) > d - 40.0 } else { w.clear(me.x, me.y, foe.x, foe.y, 2.0) })
 
-    // Weak shots only feed a clot, so it takes full ones from close up. Only in the Heart, where
-    // there's room to hide, and only against someone sitting on a lead.
-    let siege: bool = foe.clot > 0.6 && foe.held > me.held + 80 && w.vessel == HEART
+    // Weak shots only feed a clot, so it takes full ones from close up. Only in the big vessels,
+    // where there's room to hide, and only against someone sitting on a lead.
+    let siege: bool = foe.clot > 0.6 && foe.held > me.held + 80 && roams(w.vessel)
 
     let (ix, iy) = w.inside(me.x, me.y, if w.winding() { 16.0 } else { 34.0 })
     let off_wall_x: f32 = ix - me.x
@@ -201,8 +208,8 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
             input.aim_y = 0.0 - ux * b.spin
         } else {
             let lead: f32 = d / (215.0 + 175.0 * b.shot_power) * 0.8
-            let tx: f32 = dx + (foe.vx - me.vx * 0.3) * lead
-            let ty: f32 = dy + (foe.vy - me.vy * 0.3) * lead
+            let tx: f32 = b.seen_x - me.x + b.seen_vx * (lead + 0.5 / eye) - me.vx * 0.3 * lead
+            let ty: f32 = b.seen_y - me.y + b.seen_vy * (lead + 0.5 / eye) - me.vy * 0.3 * lead
             // Leads a shot that the Centrifuge is going to bend.
             let off: f32 = b.away_x - w.bend_at(d, 215.0 + 175.0 * b.shot_power)
             input.aim_x = tx - ty * off

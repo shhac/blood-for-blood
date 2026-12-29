@@ -353,7 +353,7 @@ test "the vessel tips, you leave by the spout you swim to, and your blood follow
         for tall: u32 in 0..2 {
             let w = World.start(8, vessel, 400, tall)
             w.tip(2)
-            for _n: u64 in 0..600 {
+            for _n: u64 in 0..1000 {
                 if w.choice != 0 { break }
                 let (go_x, go_y) = w.to_spout(1)
                 w.inputs[0].move_x = go_x
@@ -361,7 +361,7 @@ test "the vessel tips, you leave by the spout you swim to, and your blood follow
                 w.play(1)
             }
             assert w.choice == 2
-            w.play(90)
+            w.play(if roams(vessel) { 130 } else { 90 })
             assert w.hearts[0].held < 80
         }
     }
@@ -372,7 +372,7 @@ test "nobody gets stuck while the vessel tips, even swimming the wrong way" {
         for way: u64 in 0..5 {
             let w = World.start(12, vessel, 500, (way % 2).to_u32())
             w.tip(1 + (way % 2).to_u32())
-            for _n: u64 in 0..600 {
+            for _n: u64 in 0..1000 {
                 if w.choice != 0 { break }
                 w.inputs[0].move_x = if way == 0 { -1.0 } else if way == 1 { 1.0 } else { 0.0 }
                 w.inputs[0].move_y = if way == 2 { -1.0 } else if way == 3 { 1.0 } else { 0.0 }
@@ -397,6 +397,15 @@ test "you pour into the next vessel with everything you carried" {
             assert w.leaks() == 0
         }
     }
+}
+
+test "the spring fills you up, and leaves the rivals less" {
+    let plain = World.start(9, HEART, 620, 0)
+    let w = World.start(9, HEART, 760, 0)
+    assert w.hearts[0].held == 760 && w.hearts[1].held + 40 < plain.hearts[1].held
+    w.pour_in()
+    w.play(240)
+    assert w.phase == PLAYING && w.hearts[0].held > 700 && w.leaks() == 0
 }
 
 test "loose blood goes down the Drain" {
@@ -428,7 +437,151 @@ test "only places on screen count as seen in a vessel bigger than it" {
     w.view_w = 100.0
     w.view_h = 70.0
     assert w.in_view(w.hearts[3].x, w.hearts[3].y)
-    assert World.start(6, STAR, 400, 0).in_view(0.0, 0.0)
+    assert World.start(6, SIEVE, 400, 0).in_view(0.0, 0.0)
+}
+
+test "the drum's walls block the way and its doorways don't" {
+    let w = World.start(6, CENTRIFUGE, 400, 0)
+    w.turn_drum(1.0)
+    let cx: f32 = w.wide * 0.5
+    for k: u64 in 0..3 {
+        let wall: f32 = 1.0 + k.to_f32() * 2.0943951
+        let door: f32 = wall + 1.0471976
+        assert w.wall_at(cx + wall.cos() * DRUM, cx + wall.sin() * DRUM) > 4.0
+        assert w.wall_at(cx + door.cos() * DRUM, cx + door.sin() * DRUM) < 0.0 - HEART_RADIUS * 2.0
+    }
+}
+
+test "the Star warns, then flushes an arm into the middle" {
+    let w = World.start(6, STAR, 400, 0)
+    let (wx, wy) = arm_way(w.arm.to_u64())
+    let (x, y) = w.framed(wx * ARM, wy * ARM)
+    let out: u64 = 0
+    for i: u64 in 0..DROPS { if w.owner[i] == 0 && length(w.x[i] - x, w.y[i] - y) < 46.0 { out += 1 } }
+    let warned: bool = false
+    while w.surge == 0.0 {
+        w.play(1)
+        if w.warn > 0.5 { warned = true }
+    }
+    assert warned && out > 10
+    w.play(70)
+    let left: u64 = 0
+    for i: u64 in 0..DROPS { if w.owner[i] == 0 && length(w.x[i] - x, w.y[i] - y) < 46.0 { left += 1 } }
+    assert left * 3 < out
+}
+
+test "a run at a jar breaks it, and a nudge doesn't" {
+    for tall: u32 in 0..2 {
+        let w = World.start(6, DISH, 400, tall)
+        w.pour_in()
+        while w.phase == ARRIVING { w.play(1) }
+        assert w.phase == RESTING && w.hearts[0].active == 1
+        w.play(200)
+        assert w.broken == 0 && w.phase == RESTING
+        for _n: u64 in 0..120 {
+            w.inputs[0].move_x = (w.jars[1].x - w.hearts[0].x) / 60.0
+            w.inputs[0].move_y = (w.jars[1].y - w.hearts[0].y) / 60.0
+            w.play(1)
+        }
+        assert w.broken == 2
+        w.play(200)
+        assert w.hearts[0].held > 400 && w.leaks() == 0
+    }
+}
+
+test "shooting a jar breaks it too" {
+    let w = World.start(6, DISH, 400, 0)
+    w.phase = RESTING
+    w.inputs[0] = Input { move_x: 0.0, move_y: 0.0, aim_x: w.jars[0].x - w.hearts[0].x, aim_y: w.jars[0].y - w.hearts[0].y, fire: 1 }
+    w.play(50)
+    w.inputs[0].fire = 0
+    w.play(40)
+    assert w.broken == 1
+}
+
+/// A full shot at a rival 75 away, with one power-up on one side.
+priv fn shot_with(shooter: u32, kind: u64, n: u32, clot: f32) -> World {
+    let w = World.basin(6)
+    w.play(60)
+    w.bring_rival(75.0)
+    w.give(if shooter == 1 { 0 } else { 1 }, kind, n)
+    w.inputs[0] = Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y: 0.0, fire: 0 }
+    w.hearts[0].charge = 1.0
+    if clot < 1.0 { w.inputs[1].move_y = 0.2 }
+    w.hearts[1].clot = clot
+    w.play(50)
+    w
+}
+
+test "each power-up does its job, and twice does it better" {
+    let plain = shot_with(1, RAM, 0, 0.0)
+    let one = shot_with(1, SPLINTER, 1, 0.0)
+    let two = shot_with(1, SPLINTER, 2, 0.0)
+    assert one.hearts[0].dealt > plain.hearts[0].dealt + 10
+    assert two.hearts[0].dealt > one.hearts[0].dealt + 10
+    assert shot_with(1, LEECH, 1, 0.0).hearts[0].held > plain.hearts[0].held + 5
+    assert shot_with(1, LEECH, 2, 0.0).hearts[0].held > shot_with(1, LEECH, 1, 0.0).hearts[0].held
+    assert shot_with(1, BACKDRAFT, 1, 0.0).hearts[0].x < plain.hearts[0].x - 8.0
+    assert shot_with(1, BACKDRAFT, 2, 0.0).hearts[0].x < shot_with(1, BACKDRAFT, 1, 0.0).hearts[0].x
+    let crust = shot_with(2, SCAB, 1, 1.0)
+    assert crust.parries == 1 && crust.hearts[0].dealt < 5
+    let w = World.basin(4)
+    let slow: f32 = w.rush_seconds(0)
+    w.give(0, RAM, 9)
+    assert w.rush_seconds(0) < slow && w.smash_share(0) > w.smash_share(1)
+    assert w.gift(0, RAM) == 2.0
+    w.give(0, THIRST, 1)
+    assert w.thirst(0) > w.thirst(1)
+}
+
+test "blood cut off from its pool turns loose, unless it gets back in time" {
+    let w = World.basin(9)
+    w.play(30)
+    let moved: u64 = 0
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != 1 || moved == 40 { continue }
+        w.x[i] = 20.0 + (moved % 8).to_f32() * 3.0
+        w.y[i] = 150.0 + (moved / 8).to_f32() * 3.0
+        moved += 1
+    }
+    w.cut_loose(1.5)
+    w.count_held()
+    assert w.hearts[0].held == 500
+    let once: World = w
+    once.cut_loose(1.0)
+    once.count_held()
+    assert once.hearts[0].held == 460 && once.hearts[1].held == 500
+}
+
+test "rivals bring a power-up of their own, but not to the Basin" {
+    let basin = World.basin(9)
+    basin.arm_rivals()
+    let heart = World.start(9, HEART, 600, 0)
+    heart.arm_rivals()
+    for p: u64 in 1..SIDES {
+        assert basin.gift(p, signature(p)) == 0.0 && heart.gift(p, signature(p)) == 1.0
+    }
+}
+
+test "being swept along isn't a run-up" {
+    let w = World.start(9, CENTRIFUGE, 500, 0)
+    for p: u64 in 1..SIDES { w.hearts[p].active = 0 }
+    for _n: u64 in 0..400 {
+        w.frame()
+        assert w.hearts[0].rush < 0.01
+    }
+}
+
+test "a second heart saves you once" {
+    let w = World.basin(9)
+    w.give(0, SECOND, 1)
+    for _n: u64 in 0..2 {
+        for i: u64 in 0..DROPS { if w.owner[i] == 1 { w.owner[i] = 0 } }
+        w.count_held()
+        w.play(1)
+        if _n == 0 { assert w.hearts[0].held > 100 && w.phase == PLAYING }
+    }
+    assert w.revivals == 1 && w.phase == FINISHED && w.winner == 2
 }
 
 test "browser entry points run" { assert duel.wasm.root(7) == 500.0 }
