@@ -10,13 +10,63 @@ pub fn duel_drops() -> u32 { duel.DROPS.to_u32() }
 
 const DEMO_SKILL: f32 = 0.8
 
-/// Starts a match in the Basin against a rival of `skill` percent. With `demo` set, the CPU plays
-/// both sides.
+/// Starts a duel in a vessel against rivals of `skill` percent, bringing `carried` drops. `tall` says
+/// the screen is upright. With `pour` set your blood runs in from above first, and with `demo` set
+/// the CPU plays every side.
 @export("duel_start")
-pub fn duel_start(mut w: duel.World, seed: u32, skill: u32, demo: u32) {
-    w = duel.World.basin(seed.to_u64())
-    w.add_rival(1, if demo == 1 { DEMO_SKILL } else { std.num.min(skill, 100).to_f32() / 100.0 })
+pub fn duel_start(mut w: duel.World, seed: u32, vessel: u32, carried: u32, skill: u32, tall: u32, pour: u32, demo: u32) {
+    w = duel.World.start(seed.to_u64(), vessel, carried, tall)
+    for p: u64 in 1..duel.SIDES {
+        if w.hearts[p].active == 1 { w.add_rival(p, if demo == 1 { DEMO_SKILL } else { std.num.min(skill, 100).to_f32() / 100.0 }) }
+    }
     if demo == 1 { w.add_rival(0, DEMO_SKILL) }
+    if pour == 1 { w.pour_in() }
+}
+
+/// Tips the vessel once a duel is over, over one spout or two. The screen may have turned since the
+/// duel began.
+@export("duel_tip")
+pub fn duel_tip(mut w: duel.World, spouts: u32, tall: u32) {
+    w.tall = tall
+    w.tip(spouts)
+}
+
+/// Swims you to spout 1 or 2, for people who tap its sign instead.
+@export("duel_go")
+pub fn duel_go(mut w: duel.World, spout: u32) {
+    if w.phase != duel.TIPPING || spout == 0 || spout > 2 { return }
+    let (x, y) = w.to_spout((spout - 1).to_u64())
+    w.inputs[0].move_x = x
+    w.inputs[0].move_y = y
+}
+
+/// Distance to the nearest wall: negative inside the vessel.
+@export("duel_wall")
+pub fn duel_wall(w: duel.World, x: f32, y: f32) -> f32 { w.wall_at(x, y) }
+
+/// Pipe `i`'s place, way and width, for the renderer.
+@export("duel_pipe")
+pub fn duel_pipe(w: duel.World, i: u32, field: u32) -> f32 {
+    let p = w.pipes[i.to_u64()]
+    match field {
+        0 => p.x
+        1 => p.y
+        2 => p.way
+        _ => p.width
+    }
+}
+
+/// Valve `i`'s two hinges and how far it's open.
+@export("duel_gate")
+pub fn duel_gate(w: duel.World, i: u32, field: u32) -> f32 {
+    let g = w.gates[i.to_u64()]
+    match field {
+        0 => g.ax
+        1 => g.ay
+        2 => g.bx
+        3 => g.by
+        _ => g.open
+    }
 }
 
 @export("duel_input")
@@ -54,7 +104,9 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
 }
 
 /// Match fields by number: time left, phase, winner, running totals for effects and sound,
-/// then the forecast for your shot: quality, depth, drops knocked loose, cost.
+/// then the forecast for your shot: quality, depth, drops knocked loose, cost. After that, the vessel:
+/// its swing, the walls' squeeze, beats so far, pipes and valves in use, drops gone, the spout you
+/// took, seconds since, and whether drops are still pouring in.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -71,7 +123,16 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         10 => w.aim.quality.to_f32()
         11 => w.aim.depth
         12 => w.aim.knock
-        _ => w.aim.cost
+        13 => w.aim.cost
+        14 => w.swing
+        15 => w.squeeze
+        16 => w.beats.to_f32()
+        17 => w.pipe_count.to_f32()
+        18 => w.gate_count.to_f32()
+        19 => w.gone.to_f32()
+        20 => w.choice.to_f32()
+        21 => w.poured
+        _ => w.pending.to_f32()
     }
 }
 
@@ -80,8 +141,12 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
 pub fn root(flag: u32) -> f32 {
     if flag != 7 { return 0.0 }
     let w = duel.World.basin(duel_size().to_u64())
-    duel_start(mut w, duel_drops(), 50, 0)
+    duel_start(mut w, duel_drops(), 7, 400, 50, 1, 1, 0)
+    let odd: f32 = duel_wall(w, 0.0, 0.0) * duel_pipe(w, 2, 0) * duel_gate(w, 0, 4)
+    duel_tip(mut w, 2, 0)
+    duel_go(mut w, 1)
+    duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)
     duel_input(mut w, 1.0, 0.0, 1.0, 0.0, 1)
     duel_frame(mut w)
-    duel_heart(w, 0, 5) + duel_match(w, 7)
+    duel_heart(w, 0, 5) + duel_match(w, 7) + odd
 }

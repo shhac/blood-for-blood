@@ -21,13 +21,14 @@ pub fn cell_of(x: f32, y: f32) -> u64 {
 /// Sorts drops into grid cells: `cell_drop[cell_start[c]..cell_start[c + 1]]` is cell `c`.
 priv fn World.fill_grid(mut w: World) {
     for c: u64 in 0..1675 { w.cell_start[c] = 0 }
-    for i: u64 in 0..DROPS { w.cell_start[cell_of(w.x[i], w.y[i])] += 1 }
+    for i: u64 in 0..DROPS { if w.owner[i] != GONE { w.cell_start[cell_of(w.x[i], w.y[i])] += 1 } }
     let sum: u32 = 0
     for c: u64 in 0..1675 {
         sum += w.cell_start[c]
         w.cell_start[c] = sum
     }
     for i: u64 in 0..DROPS {
+        if w.owner[i] == GONE { continue }
         let c: u64 = cell_of(w.x[i], w.y[i])
         w.cell_start[c] -= 1
         w.cell_drop[w.cell_start[c].to_u64()] = i.to_u32()
@@ -62,35 +63,46 @@ pub fn World.neighbours(w: World, x: f32, y: f32, range: f32, mut found: [u32; 6
 
 /// Pulls held blood towards its heart, and lets loose blood drift and slow down.
 priv fn World.pull(mut w: World, dt: f32) {
+    let bend: f32 = if w.vessel == CENTRIFUGE { BEND * w.swing * dt } else { 0.0 }
+    let winding: bool = w.winding()
+    let keeping: bool = w.phase == TIPPING && w.choice == 0
     for i: u64 in 0..DROPS {
+        if w.owner[i] == GONE { continue }
         if w.flight[i] > 0.0 {
             let slow: f32 = 1.0 - 0.7 * dt
-            w.vx[i] *= slow
-            w.vy[i] *= slow
+            let vx: f32 = w.vx[i] * slow
+            w.vx[i] = vx - w.vy[i] * bend
+            w.vy[i] = w.vy[i] * slow + vx * bend
             continue
         }
         let o: u64 = w.owner[i].to_u64()
-        if o > 0 {
+        let (push_x, push_y) = w.current(w.x[i], w.y[i])
+        // Your own blood stays with you while the vessel tips, until you've picked a spout.
+        let give: f32 = if keeping && o == 1 { 0.2 } else { 1.0 }
+        w.vx[i] += push_x * dt * give
+        w.vy[i] += push_y * dt * give
+        if o > 0 && w.hearts[o - 1].active == 1 {
             let h: Heart = w.hearts[o - 1]
             let dx: f32 = h.x - w.x[i]
             let dy: f32 = h.y - w.y[i]
             let d: f32 = length(dx, dy) + 0.001
             let a: f32 = std.f32.min(d * 9.0, 300.0)
             let follow: f32 = 3.2 * dt
-            w.vx[i] += dx / d * a * dt + (h.vx - w.vx[i]) * follow
-            w.vy[i] += dy / d * a * dt + (h.vy - w.vy[i]) * follow
+            let (ux, uy) = if winding && !w.clear(w.x[i], w.y[i], h.x, h.y, 0.0) { w.homeward(o - 1, w.x[i], w.y[i]) } else { (dx / d, dy / d) }
+            w.vx[i] += ux * a * dt + (h.vx - w.vx[i]) * follow
+            w.vy[i] += uy * a * dt + (h.vy - w.vy[i]) * follow
         } else {
             let slow: f32 = 1.0 - 1.6 * dt
             w.vx[i] *= slow
             w.vy[i] *= slow
-            if w.soak[i] >= 0.0 {
+            if w.soak[i] >= 0.0 && w.phase == PLAYING {
                 for p: u64 in 0..SIDES {
                     let h: Heart = w.hearts[p]
                     if h.active == 0 { continue }
                     let dx: f32 = h.x - w.x[i]
                     let dy: f32 = h.y - w.y[i]
                     let d: f32 = length(dx, dy) + 0.001
-                    if d < SOAK_PULL_RANGE {
+                    if d < SOAK_PULL_RANGE && (!winding || w.clear(w.x[i], w.y[i], h.x, h.y, 0.0)) {
                         w.vx[i] += dx / d * 95.0 * dt
                         w.vy[i] += dy / d * 95.0 * dt
                     }
@@ -105,7 +117,7 @@ priv fn World.relax(mut w: World) {
     let near: [u32; 64] = [0; 64]
     for i: u64 in 0..DROPS {
         w.touch[i] = 0
-        if w.flight[i] > 0.0 { continue }
+        if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }
         let xi: f32 = w.x[i]
         let yi: f32 = w.y[i]
         let mine: u8 = w.owner[i]
@@ -155,14 +167,16 @@ pub fn World.flow(mut w: World, dt: f32) {
     for i: u64 in 0..DROPS {
         w.old_x[i] = w.x[i]
         w.old_y[i] = w.y[i]
-        let (x, y) = inside_basin(w.x[i] + w.vx[i] * dt, w.y[i] + w.vy[i] * dt, DROP_MARGIN)
+        if w.owner[i] == GONE { continue }
+        let (x, y) = w.inside(w.x[i] + w.vx[i] * dt, w.y[i] + w.vy[i] * dt, DROP_MARGIN)
         w.x[i] = x
         w.y[i] = y
     }
     w.fill_grid()
     w.relax()
     for i: u64 in 0..DROPS {
-        let (x, y) = inside_basin(w.x[i], w.y[i], DROP_MARGIN)
+        if w.owner[i] == GONE { continue }
+        let (x, y) = w.inside(w.x[i], w.y[i], DROP_MARGIN)
         w.x[i] = x
         w.y[i] = y
         let vx: f32 = (x - w.old_x[i]) / dt

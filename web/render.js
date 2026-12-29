@@ -2,6 +2,8 @@
 // into glossy blood lying in a porcelain basin.
 export const WIDTH = 320, HEIGHT = 180;
 const FIELD_SCALE = 3;
+// The grid of distances to the wall that ../duel/vessel.blood fills in: its size, and how it lies.
+export const WALL = { cols: 181, rows: 111, pad: 20, pitch: 2 };
 
 const SPLAT_VS = `#version 300 es
 layout(location=0) in vec2 corner;
@@ -9,8 +11,9 @@ layout(location=1) in float px; layout(location=2) in float py;
 layout(location=3) in float vx; layout(location=4) in float vy;
 layout(location=5) in float flight; layout(location=6) in float owner;
 uniform float back, mist;
-out vec2 uv; flat out vec4 kind;
+out vec2 uv; flat out vec4 kind; flat out vec3 other;
 void main() {
+  if (owner > 4.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
   vec2 v = vec2(vx, vy);
   float speed = length(v);
   bool flying = flight > 0.0;
@@ -30,16 +33,21 @@ void main() {
   vec2 off = along * corner.x * size * stretch + vec2(-along.y, along.x) * corner.y * size / sqrt(stretch);
   vec2 p = vec2(px, py) - v * back - lag + off;
   uv = corner;
-  kind = vec4(owner == 1.0, owner == 2.0, owner == 0.0 || owner > 2.0, shade);
+  // Yours, black bile, loose and all of them together; then yellow bile, phlegm and the shade.
+  kind = vec4(owner == 1.0, owner == 2.0, owner == 0.0, 1.0);
+  other = vec3(owner == 3.0, owner == 4.0, shade);
   gl_Position = vec4(p / vec2(${WIDTH}.0, ${HEIGHT}.0) * 2.0 - 1.0, 0.0, 1.0);
 }`;
 const SPLAT_FS = `#version 300 es
 precision highp float;
-in vec2 uv; flat in vec4 kind; out vec4 color;
+in vec2 uv; flat in vec4 kind; flat in vec3 other;
+layout(location=0) out vec4 color; layout(location=1) out vec4 rest;
 uniform float gain;
 void main() {
   float k = max(1.0 - dot(uv, uv), 0.0);
-  color = kind * k * k * k * gain;
+  k = k * k * k * gain;
+  color = kind * k;
+  rest = vec4(other * k, k);
 }`;
 
 const FULL_VS = `#version 300 es
@@ -48,12 +56,16 @@ void main() { gl_Position = vec4(corner, 0.0, 1.0); }`;
 
 const STAIN_FS = `#version 300 es
 precision highp float;
-uniform sampler2D field; uniform float gain; uniform vec2 size; uniform float fade;
+uniform sampler2D field, rest; uniform float gain; uniform vec2 size; uniform float fade; uniform bool title;
 out vec4 color;
 void main() {
   if (fade > 0.0) { color = vec4(1.0 / 255.0); return; }
   vec4 f = texture(field, gl_FragCoord.xy / size) / gain;
-  color = vec4(smoothstep(0.55, 1.6, f.rgb) * 0.42, 1.0);
+  vec2 o = title ? vec2(0.0) : texture(rest, gl_FragCoord.xy / size).rg / gain;
+  // One channel for each side. Loose blood dries like a thin smear of yours.
+  vec4 s = smoothstep(0.55, 1.6, vec4(f.rg, o)) * 0.42;
+  s.r = max(s.r, smoothstep(0.55, 1.6, f.b) * 0.17);
+  color = s;
 }`;
 
 // The title is a height map written by title.js. It wells up, breathes and drains away.
@@ -68,7 +80,7 @@ void main() {
   vec3 f = texture(letters, w).rgb;
   float patchy = 0.5 + 0.25 * sin(p.x * 0.21 + p.y * 0.08) + 0.25 * sin(p.y * 0.19 - p.x * 0.06);
   f = max(f - (1.0 - amount) * (2.0 + 2.6 * patchy), 0.0);
-  color = vec4(f, (f.r + f.g + f.b) * 0.5) * gain;
+  color = vec4(f, f.r + f.g + f.b) * gain;
 }`;
 
 const NOISE = `float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -115,23 +127,46 @@ void main() {
 
 const LOOK_FS = `#version 300 es
 precision highp float;
-uniform sampler2D field, stain, ware;
+uniform sampler2D field, rest, stain, ware, shape;
 uniform vec2 origin; uniform mat2 toWorld; uniform vec2 light; uniform float gain, px, flash, time, veil; uniform bool floating;
-uniform vec4 hearts[2]; // x, y, seconds since the last beat, strength
+uniform vec4 hearts[4]; // x, y, seconds since the last beat, strength
+uniform int vessel, pipeCount, gateCount;
+uniform vec4 pipes[3]; // x, y, way, width
+uniform vec4 gates[4]; uniform float gap[4]; // two hinges, and how far open
+uniform vec2 down; uniform float squeeze, spin;
 out vec4 color;
 const vec2 BASIN = vec2(${WIDTH}.0, ${HEIGHT}.0);
 const float EDGE = 0.62;
 const vec3 GOLD = vec3(0.83, 0.60, 0.25);
 
+// Past the edge of the world the last row carries on, which is what fills a pipe.
 vec4 F(vec2 w) { return texture(field, clamp(w / BASIN, 0.0, 1.0)) / gain; }
-float total(vec2 w) { vec4 f = F(w); return f.r + f.g + f.b; }
+vec3 R(vec2 w, float t) { return floating ? vec3(0.0, 0.0, 0.5 * t) : texture(rest, clamp(w / BASIN, 0.0, 1.0)).rgb / gain; }
+float total(vec2 w) { return F(w).a; }
 float bulge(float t) { float u = clamp((t - EDGE) / 2.5, 0.0, 1.0); return sqrt(u * (2.0 - u)); }
+float blend(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+float line(vec2 p, vec2 a, vec2 b) {
+  vec2 q = p - a, d = b - a;
+  return length(q - d * clamp(dot(q, d) / (dot(d, d) + 0.0001), 0.0, 1.0));
+}
+// The same sum as World.wall_at in ../duel/vessel.blood.
 float wall(vec2 w) {
-  vec2 q = abs(w - BASIN * 0.5) - (BASIN * 0.5 - 46.0);
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 46.0;
+  vec2 g = (w + ${WALL.pad}.0) / ${WALL.pitch}.0, c = clamp(g, vec2(0.0), vec2(${WALL.cols - 1}.0, ${WALL.rows - 1}.0));
+  float d = texture(shape, (c + 0.5) / vec2(${WALL.cols}.0, ${WALL.rows}.0)).r;
+  d += length(g - c) * ${WALL.pitch}.0 * smoothstep(0.0, 12.0, d) + squeeze;
+  for (int i = 0; i < pipeCount; i++) {
+    vec4 p = pipes[i];
+    d = blend(d, length(w - p.xy - down * max(dot(w - p.xy, down) * p.z, 0.0) * p.z) - p.w, 12.0);
+  }
+  for (int i = 0; i < gateCount; i++) {
+    vec4 h = gates[i];
+    vec2 leaf = (h.zw - h.xy) * 0.5 * (1.0 - gap[i]);
+    d = max(d, 5.0 - min(line(w, h.xy, h.xy + leaf), line(w, h.zw, h.zw - leaf)));
+  }
+  return d;
 }
 vec2 wallSlope(vec2 w) {
-  return vec2(wall(w + vec2(0.5, 0.0)) - wall(w - vec2(0.5, 0.0)), wall(w + vec2(0.0, 0.5)) - wall(w - vec2(0.0, 0.5)));
+  return 0.5 * vec2(wall(w + vec2(1.0, 0.0)) - wall(w - vec2(1.0, 0.0)), wall(w + vec2(0.0, 1.0)) - wall(w - vec2(0.0, 1.0)));
 }
 ${NOISE}float box(vec2 p, vec2 b, float soft) {
   vec2 d = abs(p) - b;
@@ -154,6 +189,38 @@ vec3 room(vec3 r) {
   return vec3(1.0, 0.97, 0.93) * (pane * 0.85 + glow * 0.16) + vec3(1.0, 0.62, 0.36) * lamp * 0.30;
 }
 
+vec2 ring(vec2 q, float r) {
+  float x = length(q) - r;
+  return normalize(q + 0.001) * x * exp(-x * x * 1.6);
+}
+vec2 groove(vec2 q, vec2 across, float at) {
+  float x = dot(q, across) - at;
+  return across * x * exp(-x * x * 1.6);
+}
+// Patterns pressed into the china, which hint at what each vessel does.
+vec2 grooves(vec2 w) {
+  vec2 q = w - BASIN * 0.5;
+  if (vessel == 1) return ring(q, 24.0) + ring(q, 46.0) + ring(q, 49.5) + ring(q, 72.0);
+  if (vessel == 2) { q.x = abs(q.x); vec2 g = ring(q - vec2(82.0, 0.0), 40.0) + ring(q - vec2(82.0, 0.0), 43.5); return w.x < BASIN.x * 0.5 ? vec2(-g.x, g.y) : g; }
+  if (vessel == 3) return vec2(0.0);
+  if (vessel == 4) {
+    // Vanes that turn with the spin, under rings that don't.
+    vec2 o = q / vec2(156.0, 87.0);
+    float r = length(o), a = atan(o.y, o.x) + r * 1.5 - spin, x = (fract(a * 9.0 / 6.28318) - 0.5) * r * 62.0;
+    vec2 vane = vec2(-o.y, o.x) / max(r, 0.01) * x * exp(-x * x * 0.5) * smoothstep(0.16, 0.3, r) * 1.3;
+    float rim = (r - 0.18) * 100.0;
+    return vane + normalize(o + 0.001) * rim * exp(-rim * rim * 1.2);
+  }
+  if (vessel == 5) {
+    float a = (floor(atan(q.y, q.x) / 1.0471976) + 0.5) * 1.0471976;
+    vec2 ray = normalize(vec2(cos(a) * 148.0, sin(a) * 80.0));
+    return groove(q, vec2(-ray.y, ray.x), 0.0) * smoothstep(20.0, 34.0, length(q)) * 1.4 + ring(q, 17.0);
+  }
+  if (vessel == 6) return groove(q, vec2(0.0, 1.0), 26.0) + groove(q, vec2(0.0, 1.0), -26.0) + groove(q, vec2(1.0, 0.0), 0.0);
+  if (vessel == 7) return vec2(0.0);
+  return ring(q, 30.0) + ring(q, 33.5);
+}
+
 vec3 porcelain(vec2 w, float d) {
   vec2 c = (w - BASIN * 0.5) / BASIN;
   vec3 base = mix(vec3(0.885, 0.85, 0.80), vec3(0.965, 0.945, 0.91), 0.5 - dot(c, light) * 0.9);
@@ -161,12 +228,8 @@ vec3 porcelain(vec2 w, float d) {
   float curve = smoothstep(-26.0, 0.0, d);
   base *= 1.0 + curve * curve * dot(wallSlope(w), light) * -0.42;
   base *= 1.0 - 0.10 * curve;
-  // Pressed rings around the centre.
-  float r = length(w - BASIN * 0.5);
-  for (int i = 0; i < 2; i++) {
-    float ring = r - (i == 0 ? 30.0 : 33.5);
-    base *= 1.0 - 0.10 * dot(normalize(w - BASIN * 0.5 + 0.001), light) * ring * exp(-ring * ring * 1.6);
-  }
+  base *= 1.0 - 0.10 * dot(grooves(w), light);
+  if (vessel == 7) base = mix(base, base * vec3(1.0, 0.80, 0.78), 0.35 + 0.5 * curve);
   vec4 glaze = texture(ware, w / BASIN);
   float k = glaze.a * 6.0;
   float seam = 1.0 - smoothstep(0.45, 0.45 + max(px, 0.25), k);
@@ -175,17 +238,25 @@ vec3 porcelain(vec2 w, float d) {
   // Old blood dries darker at its edge, and fresh smears stay wet enough to shine.
   // Its edge wanders a little, as liquid does when it creeps over a glaze.
   vec2 uv = clamp((w + (glaze.rg - 0.5) * 3.4) / BASIN, 0.0, 1.0);
-  vec3 s = texture(stain, uv).rgb;
+  vec4 s = texture(stain, uv);
   vec2 e = vec2(0.9) / BASIN;
-  vec3 gx = texture(stain, uv + vec2(e.x, 0)).rgb - texture(stain, uv - vec2(e.x, 0)).rgb;
-  vec3 gy = texture(stain, uv + vec2(0, e.y)).rgb - texture(stain, uv - vec2(0, e.y)).rgb;
-  vec3 ring = clamp(sqrt(gx * gx + gy * gy) * 1.4, 0.0, 0.35) * smoothstep(0.02, 0.12, s);
+  vec4 gx = texture(stain, uv + vec2(e.x, 0)) - texture(stain, uv - vec2(e.x, 0));
+  vec4 gy = texture(stain, uv + vec2(0, e.y)) - texture(stain, uv - vec2(0, e.y));
+  vec4 edge = clamp(sqrt(gx * gx + gy * gy) * 1.4, 0.0, 0.35) * smoothstep(0.02, 0.12, s);
   s *= 0.74 + 0.52 * glaze.b;
-  base = mix(base, base * vec3(0.80, 0.27, 0.25), clamp(s.r + ring.r, 0.0, 1.0));
-  base = mix(base, base * vec3(0.42, 0.38, 0.46), clamp(s.g + ring.g, 0.0, 1.0));
-  base = mix(base, base * vec3(0.88, 0.60, 0.57), clamp(s.b * 0.8 + ring.b * 0.7, 0.0, 1.0));
-  float wet = smoothstep(0.30, 0.42, max(s.r, s.g));
+  base = mix(base, base * vec3(0.80, 0.27, 0.25), clamp(s.r + edge.r, 0.0, 1.0));
+  base = mix(base, base * vec3(0.42, 0.38, 0.46), clamp(s.g + edge.g, 0.0, 1.0));
+  base = mix(base, base * vec3(0.90, 0.66, 0.24), clamp(s.b + edge.b, 0.0, 1.0));
+  base = mix(base, base * vec3(0.44, 0.68, 0.78), clamp(s.a + edge.a, 0.0, 1.0));
+  float wet = smoothstep(0.30, 0.42, max(max(s.r, s.g), max(s.b, s.a)));
   base += wet * 0.05 * smoothstep(0.50, 0.70, glaze.b);
+  if (vessel == 1) {
+    // The hole: a gilded lip round darkness.
+    float h = length(w - BASIN * 0.5);
+    float lip = smoothstep(7.4 - px, 7.4 + px, h) * (1.0 - smoothstep(9.6 - px, 9.6 + px, h));
+    base = mix(base, GOLD * (0.75 + 0.5 * dot(normalize(w - BASIN * 0.5 + 0.001), -light)), lip);
+    base = mix(vec3(0.05, 0.015, 0.02) * (1.0 + h * 0.2), base, smoothstep(7.4 - px, 7.4 + px, h));
+  }
   return base;
 }
 
@@ -197,12 +268,16 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   vec2 swell = vec2(bulge(total(w + vec2(8.0, 0.0))) - bulge(total(w - vec2(8.0, 0.0))), bulge(total(w + vec2(0.0, 8.0))) - bulge(total(w - vec2(0.0, 8.0))));
   vec2 ruffle = vec2(right - left, down - up);
   float deep = bulge(t);
+  vec3 o = R(w, t);
   vec3 share = pow(f.rgb / max(t, 0.001), vec3(5.0));
-  share /= share.r + share.g + share.b + 1e-5;
+  vec2 extra = pow(o.rg / max(t, 0.001), vec2(5.0));
+  float all = share.r + share.g + share.b + extra.x + extra.y + 1e-5;
+  share /= all;
+  extra /= all;
   // Every drop has its own shade, so the pools show streaks that fold and stretch as they flow.
-  float streak = clamp((f.a / max(t, 0.001) - 0.5) * 3.4, -1.0, 1.0);
+  float streak = clamp((o.b / max(t, 0.001) - 0.5) * 3.4, -1.0, 1.0);
   vec2 tilt = -lip * 1.7 - swell * 0.42 - ruffle * 0.18 * deep;
-  tilt += (ripple(w, hearts[0]) * share.r + ripple(w, hearts[1]) * share.g) * deep;
+  tilt += (ripple(w, hearts[0]) * share.r + ripple(w, hearts[1]) * share.g + ripple(w, hearts[2]) * extra.x + ripple(w, hearts[3]) * extra.y) * deep;
   vec3 n = normalize(vec3(tilt, 1.0));
 
   vec3 crimson = mix(vec3(0.88, 0.075, 0.09), vec3(0.50, 0.004, 0.028), deep);
@@ -215,18 +290,21 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   oil = mix(vec3(0.42, 0.30, 0.78), oil * vec3(0.62, 0.62, 0.95), 0.55);
   ink += oil * (0.022 + 0.24 * pow(1.0 - n.z, 0.9) + 0.040 * max(streak, 0.0)) * smoothstep(0.1, 0.8, deep);
   vec3 loose = mix(vec3(0.90, 0.55, 0.50), vec3(0.64, 0.23, 0.23), deep) * (1.0 + streak * 0.07);
-  vec3 body = crimson * share.r + ink * share.g + loose * share.b;
+  // Yellow bile is syrupy and lit from within. Phlegm is cold and a little milky.
+  vec3 bile = mix(vec3(0.98, 0.74, 0.20), vec3(0.70, 0.36, 0.015), deep) * (1.0 + streak * 0.10 * deep);
+  vec3 phlegm = mix(vec3(0.56, 0.80, 0.86), vec3(0.05, 0.30, 0.46), deep) * (1.0 + streak * 0.14 * deep);
+  vec3 body = crimson * share.r + ink * share.g + loose * share.b + bile * extra.x + phlegm * extra.y;
 
   // Where two sides press together, the front line goes dark.
-  float a = max(f.r, max(f.g, f.b));
-  float second = t - a - min(f.r, min(f.g, f.b));
+  float a = max(max(f.r, max(f.g, f.b)), max(o.r, o.g));
+  float second = t - a;
   body *= 1.0 - 0.6 * smoothstep(0.5, 1.0, second / max(a, 0.001));
 
   vec3 l = normalize(vec3(light, 0.85));
   body *= 0.48 + 0.72 * max(dot(n, l), 0.0);
   // Light passes through thin edges on the far side and glows.
   float through = (1.0 - deep) * smoothstep(0.0, 0.8, dot(n.xy, -light));
-  body += (vec3(0.75, 0.09, 0.06) * share.r + vec3(0.16, 0.09, 0.30) * share.g + vec3(0.50, 0.22, 0.18) * share.b) * through * 0.75;
+  body += (vec3(0.75, 0.09, 0.06) * share.r + vec3(0.16, 0.09, 0.30) * share.g + vec3(0.50, 0.22, 0.18) * share.b + vec3(0.80, 0.46, 0.06) * extra.x + vec3(0.16, 0.42, 0.50) * extra.y) * through * 0.75;
   vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
   float fresnel = 0.55 + 0.45 * pow(1.0 - n.z, 1.5);
   body += room(r) * fresnel;
@@ -243,8 +321,8 @@ void main() {
     // Only the title: its liquid, and the shadow it drops on whatever is below.
     if (d > 0.0) discard;
     vec4 f = F(w), over = F(w + light * 3.4);
-    float t = f.r + f.g + f.b, cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
-    float shade = smoothstep(0.1, 1.6, over.r + over.g + over.b) * 0.42;
+    float t = f.a, cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
+    float shade = smoothstep(0.1, 1.6, over.a) * 0.42;
     if (max(cover, shade) < 0.004) discard;
     c = cover > 0.0 ? liquid(w, f, t) : vec3(0.0);
     color = vec4(mix(vec3(0.16, 0.05, 0.06) * shade, c, cover), mix(shade, 1.0, cover));
@@ -260,10 +338,13 @@ void main() {
     float lit = 0.52 + 0.5 * max(dot(n, l), 0.0);
     float shine = pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 70.0);
     vec3 glaze = vec3(0.93, 0.90, 0.85) * lit;
+    // The Heart's walls are glazed the colour of oxblood.
+    if (vessel == 7) glaze = vec3(0.50, 0.045, 0.06) * lit * 1.15;
     // The glaze picks up the colour of blood lying against it.
     vec4 near = F(w - slope * (d + 5.0));
-    float sum = near.r + near.g + near.b;
-    vec3 tint = (near.r * vec3(0.72, 0.05, 0.06) + near.g * vec3(0.10, 0.07, 0.16) + near.b * vec3(0.78, 0.42, 0.40)) / max(sum, 0.001);
+    float sum = near.a;
+    vec3 nearer = R(w - slope * (d + 5.0), sum);
+    vec3 tint = (near.r * vec3(0.72, 0.05, 0.06) + near.g * vec3(0.10, 0.07, 0.16) + near.b * vec3(0.78, 0.42, 0.40) + nearer.r * vec3(0.80, 0.50, 0.08) + nearer.g * vec3(0.16, 0.42, 0.54)) / max(sum, 0.001);
     glaze = mix(glaze, tint * lit * 1.3, smoothstep(0.6, 2.2, sum) * 0.42 * (1.0 - smoothstep(0.0, 4.5, d)));
     float gilt = smoothstep(4.55 - px, 4.55 + px, d) * (1.0 - smoothstep(5.75 - px, 5.75 + px, d));
     glaze = mix(glaze, GOLD * (0.42 + 1.0 * lit * lit) * (0.88 + 0.24 * cloud(w * 0.8)), gilt);
@@ -278,11 +359,11 @@ void main() {
     c = porcelain(w, d);
     vec3 bare = c;
     vec4 f = F(w);
-    float t = f.r + f.g + f.b;
+    float t = f.a;
     // Blood sits above the glaze: a soft shadow, with a little red light leaking through it.
     vec4 over = F(w + light * 2.6);
-    float shade = smoothstep(0.35, 1.5, over.r + over.g + over.b);
-    vec3 leak = mix(vec3(0.60, 0.50, 0.50), vec3(0.78, 0.46, 0.44), over.r / max(over.r + over.g + over.b, 0.001));
+    float shade = smoothstep(0.35, 1.5, over.a);
+    vec3 leak = mix(vec3(0.60, 0.50, 0.50), vec3(0.78, 0.46, 0.44), over.r / max(over.a, 0.001));
     c *= mix(vec3(1.0), leak, shade * 0.75);
     float cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
     if (cover > 0.0) c = mix(c, liquid(w, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
@@ -318,18 +399,23 @@ export function makeRenderer(canvas) {
   };
 
   const fw = WIDTH * FIELD_SCALE, fh = HEIGHT * FIELD_SCALE;
-  const target = (internal, type, w, h) => {
-    const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, gl.RGBA, type, null);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    const fb = gl.createFramebuffer();
+  const smooth = () => { for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); };
+  const target = (internal, type, w, h, layers = 1) => {
+    const fb = gl.createFramebuffer(), all = [], at = [];
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return { tex, fb, w, h, ok: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE };
+    for (let i = 0; i < layers; i++) {
+      all.push(gl.createTexture());
+      at.push(gl.COLOR_ATTACHMENT0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, all[i]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, gl.RGBA, type, null);
+      smooth();
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, at[i], gl.TEXTURE_2D, all[i], 0);
+    }
+    gl.drawBuffers(at);
+    return { tex: all[0], rest: all[1], fb, w, h, ok: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE };
   };
 
-  let splat, look, mark, ink, letters, page, over, field, stain, ware, gain, quad, buffers, vao, plain;
+  let splat, look, mark, ink, letters, page, over, field, shape, walls, stain, ware, gain, quad, buffers, vao, plain;
   const setup = () => {
     splat = program(SPLAT_VS, SPLAT_FS);
     look = program(FULL_VS, LOOK_FS);
@@ -337,9 +423,9 @@ export function makeRenderer(canvas) {
     ink = program(FULL_VS, INK_FS);
     // Half floats keep the surface smooth. Without them, squeeze the same range into 8 bits.
     const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
-    field = float ? target(gl.RGBA16F, gl.HALF_FLOAT, fw, fh) : { ok: false };
+    field = float ? target(gl.RGBA16F, gl.HALF_FLOAT, fw, fh, 2) : { ok: false };
     gain = 1;
-    if (!field.ok) { field = target(gl.RGBA8, gl.UNSIGNED_BYTE, fw, fh); gain = 0.2; }
+    if (!field.ok) { field = target(gl.RGBA8, gl.UNSIGNED_BYTE, fw, fh, 2); gain = 0.2; }
     over = target(gain === 1 ? gl.RGBA16F : gl.RGBA8, gain === 1 ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, fw, fh);
     stain = target(gl.RGBA8, gl.UNSIGNED_BYTE, WIDTH * 2, HEIGHT * 2);
     quad = gl.createBuffer();
@@ -369,7 +455,16 @@ export function makeRenderer(canvas) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, letters);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, page.w, page.h, 0, gl.RGBA, gl.FLOAT, page.data);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    smooth();
+  };
+  /// Takes a new vessel's grid of distances to its wall.
+  const build = (next) => {
+    walls = next.slice();
+    shape ??= gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, shape);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, WALL.cols, WALL.rows, 0, gl.RED, gl.FLOAT, walls);
+    smooth();
   };
   const glazeOnce = () => {
     const p = program(FULL_VS, WARE_FS);
@@ -386,7 +481,7 @@ export function makeRenderer(canvas) {
   glazeOnce();
   let lost = false, tick = 0;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
-  canvas.addEventListener('webglcontextrestored', () => { setup(); glazeOnce(); if (page) write(page); lost = false; });
+  canvas.addEventListener('webglcontextrestored', () => { setup(); glazeOnce(); if (page) write(page); shape = null; if (walls) build(walls); lost = false; });
 
   const clean = () => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
@@ -397,7 +492,8 @@ export function makeRenderer(canvas) {
 
   // `arrays` is [x, y, vx, vy, flight, owner]; `back` is how far behind the simulation to draw.
   // `title` says how much of the title is there, and how far the match sinks under milky glaze.
-  const draw = (arrays, back, view, flash, still, hearts, title) => {
+  // `works` is the vessel's moving parts, and `view.toWorld` turns a place on screen into one in it.
+  const draw = (arrays, back, view, flash, still, hearts, title, works) => {
     if (lost) return;
     arrays.forEach((a, i) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[i]);
@@ -420,6 +516,8 @@ export function makeRenderer(canvas) {
     }
 
     gl.bindVertexArray(plain);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, field.rest);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, field.tex);
     if (!still) {
@@ -427,6 +525,8 @@ export function makeRenderer(canvas) {
       gl.viewport(0, 0, stain.w, stain.h);
       gl.useProgram(mark.p);
       gl.uniform1i(mark.u.field, 0);
+      gl.uniform1i(mark.u.rest, 3);
+      gl.uniform1i(mark.u.title, 0);
       gl.uniform1f(mark.u.gain, gain);
       gl.uniform2f(mark.u.size, stain.w, stain.h);
       if (tick++ % 6 === 0) {
@@ -458,6 +558,7 @@ export function makeRenderer(canvas) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
         gl.viewport(0, 0, stain.w, stain.h);
         gl.useProgram(mark.p);
+        gl.uniform1i(mark.u.title, 1);
         gl.enable(gl.BLEND);
         gl.blendEquation(gl.MAX);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -475,6 +576,18 @@ export function makeRenderer(canvas) {
     gl.uniform1i(look.u.field, 0);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, ware.tex);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, shape);
+    gl.uniform1i(look.u.rest, 3);
+    gl.uniform1i(look.u.shape, 4);
+    gl.uniform1i(look.u.vessel, works.vessel);
+    gl.uniform1i(look.u.pipeCount, works.pipes.length / 4);
+    if (works.pipes.length) gl.uniform4fv(look.u['pipes[0]'], works.pipes);
+    gl.uniform1i(look.u.gateCount, works.gap.length);
+    if (works.gap.length) { gl.uniform4fv(look.u['gates[0]'], works.gates); gl.uniform1fv(look.u['gap[0]'], works.gap); }
+    gl.uniform2fv(look.u.down, works.down);
+    gl.uniform1f(look.u.squeeze, works.squeeze);
+    gl.uniform1f(look.u.spin, works.spin);
     gl.uniform1i(look.u.stain, 1);
     gl.uniform1i(look.u.ware, 2);
     gl.uniform1f(look.u.gain, gain);
@@ -483,16 +596,10 @@ export function makeRenderer(canvas) {
     gl.uniform4fv(look.u['hearts[0]'], hearts);
     gl.uniform1f(look.u.px, 0.75 / view.scale);
     // gl_FragCoord counts up from the bottom; screen and world both count down from the top.
-    const k = 1 / view.scale, H = canvas.height;
-    if (view.turned) {
-      gl.uniformMatrix2fv(look.u.toWorld, false, [0, k, k, 0]);
-      gl.uniform2f(look.u.origin, WIDTH - (H - view.y) * k, -view.x * k);
-      gl.uniform2f(look.u.light, 0.76, -0.65);
-    } else {
-      gl.uniformMatrix2fv(look.u.toWorld, false, [k, 0, 0, -k]);
-      gl.uniform2f(look.u.origin, -view.x * k, (H - view.y) * k);
-      gl.uniform2f(look.u.light, -0.65, -0.76);
-    }
+    const H = canvas.height, [ox, oy] = view.toWorld(0, H), [ax, ay] = view.toWorld(1, H), [bx, by] = view.toWorld(0, H - 1);
+    gl.uniformMatrix2fv(look.u.toWorld, false, [ax - ox, ay - oy, bx - ox, by - oy]);
+    gl.uniform2f(look.u.origin, ox, oy);
+    gl.uniform2fv(look.u.light, view.light);
     gl.uniform1f(look.u.veil, title.veil);
     gl.uniform1i(look.u.floating, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -507,5 +614,5 @@ export function makeRenderer(canvas) {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disable(gl.BLEND);
   };
-  return { draw, clean, write };
+  return { draw, clean, write, build };
 }

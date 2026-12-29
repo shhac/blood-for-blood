@@ -1,0 +1,127 @@
+/// Between duels: the vessel tips, your blood runs down one of two spouts, and pours into the next.
+namespace duel
+
+const TIP_OPEN: f32 = 0.5
+const DROPS_A_STEP: u32 = 4
+const SHUT: f32 = -14.0
+
+/// Ends a duel for good and tips the vessel over one spout or two. The losers' blood runs out with
+/// everything else.
+pub fn World.tip(mut w: World, spouts: u32) {
+    w.phase = TIPPING
+    w.choice = 0
+    w.poured = 0.0
+    w.age = 0.0
+    w.jets = 0
+    for p: u64 in 1..SIDES { w.hearts[p].active = 0 }
+    for p: u64 in 0..SIDES {
+        w.hearts[p].charge = 0.0
+        w.hearts[p].jet_left = 0
+    }
+    for i: u64 in 0..DROPS { w.flight[i] = 0.0 }
+    // The spouts sit either side of the middle, starting somewhere everyone can reach.
+    let apart: f32 = if spouts < 2 { 0.0 } else if w.tall == 1 { 42.0 } else { 62.0 }
+    let from: f32 = if w.vessel == HOURGLASS && w.tall == 1 { 78.0 } else { 16.0 }
+    let (lx, ly) = w.framed(0.0 - apart, from)
+    let (rx, ry) = w.framed(apart, from)
+    w.pipes[0] = Pipe { x: lx, y: ly, way: 1.0, width: SHUT }
+    w.pipes[1] = Pipe { x: rx, y: ry, way: 1.0, width: SHUT }
+    w.pipe_count = std.num.min(spouts, 2)
+}
+
+pub fn World.tip_step(mut w: World, dt: f32) {
+    w.age += dt
+    let wide: f32 = SHUT + (PIPE_WIDTH - SHUT) * std.f32.clamp(w.age / TIP_OPEN, 0.0, 1.0)
+    w.pipes[0].width = wide
+    w.pipes[1].width = wide
+    let h: Heart = w.hearts[0]
+    let (right, below) = w.on_screen(h.x, h.y)
+    if w.choice == 0 {
+        w.steer(0, dt)
+        if below > w.half_height() - 4.0 { w.choice = if right < 0.0 || w.pipe_count < 2 { 1 } else { 2 } }
+    } else {
+        // Past the lip there's no way back.
+        w.poured += dt
+        let (x, y) = w.framed(right, below + 150.0 * dt)
+        w.hearts[0].x = x
+        w.hearts[0].y = y
+    }
+    w.flow(dt)
+    for i: u64 in 0..DROPS {
+        if w.owner[i] == GONE { continue }
+        let (_side, deep) = w.on_screen(w.x[i], w.y[i])
+        if deep > w.half_height() + 3.0 { w.lose(i) }
+    }
+    w.count_held()
+}
+
+/// Which way to swim to leave by spout 0 or 1: over to it, then down.
+pub fn World.to_spout(w: World, side: u64) -> (f32, f32) {
+    let h: Heart = w.hearts[0]
+    let p: Pipe = w.pipes[side]
+    let (right, below) = w.on_screen(h.x, h.y)
+    let (spout, from) = w.on_screen(p.x, p.y)
+    if below > from - 8.0 && (right - spout).abs() < 30.0 {
+        let (x, y) = w.framed((spout - right) * 0.1, 1.0)
+        return (x - WIDTH * 0.5, y - HEIGHT * 0.5)
+    }
+    w.route(0, p.x, p.y)
+}
+
+/// Opens the pipe above your place and sends your heart down it, with your blood queued behind.
+pub fn World.pour_in(mut w: World) {
+    let h: Heart = w.hearts[0]
+    let held: u32 = h.held
+    for i: u64 in 0..DROPS { if w.owner[i] == 1 { w.lose(i) } }
+    w.phase = ARRIVING
+    w.pending = held
+    w.home_x = h.x
+    w.home_y = h.y
+    let (right, _below) = w.on_screen(h.x, h.y)
+    w.pipes[0] = Pipe { x: h.x, y: h.y, way: -1.0, width: PIPE_WIDTH }
+    w.pipe_count = 1
+    let (x, y) = w.framed(right, 0.0 - w.half_height() - 8.0)
+    w.hearts[0].x = x
+    w.hearts[0].y = y
+    w.count_held()
+}
+
+pub fn World.arrive_step(mut w: World, dt: f32) {
+    w.age += dt
+    let h: Heart = w.hearts[0]
+    let dx: f32 = w.home_x - h.x
+    let dy: f32 = w.home_y - h.y
+    let d: f32 = length(dx, dy) + 0.001
+    let speed: f32 = std.f32.min(190.0, d * 6.0)
+    w.hearts[0].vx = dx / d * speed
+    w.hearts[0].vy = dy / d * speed
+    w.hearts[0].x = h.x + w.hearts[0].vx * dt
+    w.hearts[0].y = h.y + w.hearts[0].vy * dt
+    let (right, _below) = w.on_screen(w.home_x, w.home_y)
+    let (down_x, down_y) = w.down()
+    let sent: u32 = 0
+    for i: u64 in 0..DROPS {
+        if w.pending == 0 || sent >= DROPS_A_STEP { break }
+        if w.owner[i] != GONE { continue }
+        let (x, y) = w.framed(right + w.random(-11.0, 11.0), 1.5 - w.half_height() + w.random(0.0, 3.0))
+        w.x[i] = x
+        w.y[i] = y
+        w.vx[i] = down_x * 230.0
+        w.vy[i] = down_y * 230.0
+        w.owner[i] = 1
+        w.pending -= 1
+        w.gone -= 1
+        sent += 1
+    }
+    w.flow(dt)
+    w.count_held()
+    if w.pending > 0 {
+        w.age = 0.0
+        return
+    }
+    if w.age > 0.35 { w.pipes[0].width -= dt * 75.0 }
+    if w.pipes[0].width > SHUT { return }
+    w.pipe_count = 0
+    w.age = 0.0
+    w.phase = PLAYING
+}

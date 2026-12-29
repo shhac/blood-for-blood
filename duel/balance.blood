@@ -6,7 +6,7 @@ namespace duel.balance
 pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
     let args = std.os.args()
     if args.len() < 4 {
-        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT]\n")?
+        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim|vessel) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT] [CARRIED]\n")?
         return
     }
     let kind: u32 = std.num.parse_u64(args[1])?.to_u32()
@@ -16,7 +16,10 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.
     let line = if args[0] == "duel" { duels(first, rounds, skill) } else if args[0] == "escape" {
         escapes(kind, first, rounds)
     } else if args[0] == "aim" {
-        aims(first, rounds)
+        aims(kind, first, rounds)
+    } else if args[0] == "vessel" {
+        let carried: u32 = if args.len() > 5 { std.num.parse_u64(args[5])?.to_u32() } else { 450 }
+        vessels(kind, first, rounds, skill, carried)
     } else {
         "solo style $kind skill ${(skill * 100.0).to_u64()} ${wins_with(kind, first, rounds, skill)}\n"
     }
@@ -67,7 +70,7 @@ priv fn duels(first: u64, rounds: u64, skill: f32) -> str {
 }
 
 /// Fires shots of every kind in the middle of real matches and compares the forecast with the result.
-priv fn aims(first: u64, rounds: u64) -> str {
+priv fn aims(vessel: u32, first: u64, rounds: u64) -> str {
     let shots: [i64; 4] = [0; 4]
     let paid: [i64; 4] = [0; 4]
     let struck: [i64; 4] = [0; 4]
@@ -75,18 +78,18 @@ priv fn aims(first: u64, rounds: u64) -> str {
     let guess: [i64; 4] = [0; 4]
     let real: [i64; 4] = [0; 4]
     for s: u64 in first..(first + rounds) {
-        let w = duel.World.basin(s + 2000)
-        w.add_rival(0, 0.6)
-        w.add_rival(1, 0.6)
+        let w = duel.World.start(s + 2000, vessel, 500, 0)
+        for p: u64 in 0..duel.SIDES { if w.hearts[p].active == 1 { w.add_rival(p, 0.6) } }
         while w.time_left > 5.0 && w.phase == duel.PLAYING {
             let wait: u64 = w.random(60.0, 140.0).to_u64()
             for _n: u64 in 0..wait { w.frame() }
-            if w.hearts[0].held < 120 || w.hearts[1].held < 60 || w.phase != duel.PLAYING { continue }
+            if w.hearts[0].held < 120 || w.phase != duel.PLAYING { continue }
+            let .Some(foe) = w.nearest_besides(0) else { continue }
             if w.hearts[0].jet_left > 0 { continue }
             let power: f32 = w.random(0.05, 1.0)
             let off: f32 = w.random(-0.5, 0.5)
-            let dx: f32 = w.hearts[1].x - w.hearts[0].x
-            let dy: f32 = w.hearts[1].y - w.hearts[0].y
+            let dx: f32 = w.hearts[foe].x - w.hearts[0].x
+            let dy: f32 = w.hearts[foe].y - w.hearts[0].y
             let input = duel.Input { move_x: 0.0, move_y: 0.0, aim_x: dx - dy * off, aim_y: dy + dx * off, fire: 0 }
             let plan = w.forecast(0, input.aim_x, input.aim_y, power)
             let dealt: u32 = w.hearts[0].dealt
@@ -212,12 +215,7 @@ priv fn wins_with(style: u32, first: u64, rounds: u64, skill: f32) -> str {
         let w = duel.World.basin(s + 900)
         w.add_rival(1, skill)
         let f: u64 = 0
-        let seen_x: [f32; 16] = [242.0; 16]
-        let seen_y: [f32; 16] = [90.0; 16]
-        let wobble: f32 = 0.0
-        let hold: u64 = 50
-        let goal_x: f32 = 78.0
-        let goal_y: f32 = 90.0
+        let person = someone()
         while w.phase == duel.PLAYING {
             let me = w.hearts[0]
             let dx: f32 = w.hearts[1].x - me.x
@@ -248,30 +246,7 @@ priv fn wins_with(style: u32, first: u64, rounds: u64, skill: f32) -> str {
                 input.aim_y = dy
                 input.fire = if f % 75 < 56 { 1 } else { 0 }
             }
-            if style == 4 {
-                let ox: f32 = seen_x[f % 16] - me.x
-                let oy: f32 = seen_y[f % 16] - me.y
-                seen_x[f % 16] = w.hearts[1].x
-                seen_y[f % 16] = w.hearts[1].y
-                if f % 100 == 0 {
-                    wobble = w.random(-0.22, 0.22)
-                    hold = w.random(25.0, 56.0).to_u64()
-                    if me.held < 150 || d > 165.0 { hold = 0 }
-                }
-                if f % 20 == 0 {
-                    let (gx, gy, _worth) = w.loose_goal(0, 1)
-                    goal_x = gx
-                    goal_y = gy
-                }
-                let gx: f32 = goal_x - me.x
-                let gy: f32 = goal_y - me.y
-                let g: f32 = std.f32.max(duel.length(gx, gy), 14.0)
-                input.move_x = gx / g
-                input.move_y = gy / g
-                input.aim_x = ox - oy * wobble
-                input.aim_y = oy + ox * wobble
-                input.fire = if f % 100 < hold { 1 } else { 0 }
-            }
+            if style == 4 { input = w.casually(mut person, f) }
             w.inputs[0] = input
             w.frame()
             f += 1
@@ -281,4 +256,88 @@ priv fn wins_with(style: u32, first: u64, rounds: u64, skill: f32) -> str {
         theirs += w.hearts[1].held.to_u64()
     }
     "won $won of $rounds, held ${ours / rounds} to ${theirs / rounds}"
+}
+
+/// Someone playing casually: they swim for blood and shoot at whoever is nearest, but react a quarter
+/// of a second late, aim loosely, never dodge and give the hole in the Drain a wide berth.
+priv struct Person {
+    seen_x: [f32; 16]
+    seen_y: [f32; 16]
+    wobble: f32
+    hold: u64
+    foe: u64
+    goal_x: f32
+    goal_y: f32
+}
+
+priv fn someone() -> Person { Person { seen_x: [242.0; 16], seen_y: [90.0; 16], wobble: 0.0, hold: 50, foe: 1, goal_x: 78.0, goal_y: 90.0 } }
+
+priv fn duel.World.casually(mut w: duel.World, mut person: Person, f: u64) -> duel.Input {
+    let me = w.hearts[0]
+    if f % 20 == 0 {
+        if w.nearest_besides(0) is .Some(q) { person.foe = q }
+        let (gx, gy, _worth) = w.loose_goal(0, person.foe)
+        person.goal_x = gx
+        person.goal_y = gy
+    }
+    let ox: f32 = person.seen_x[f % 16] - me.x
+    let oy: f32 = person.seen_y[f % 16] - me.y
+    person.seen_x[f % 16] = w.hearts[person.foe].x
+    person.seen_y[f % 16] = w.hearts[person.foe].y
+    let d: f32 = duel.length(w.hearts[person.foe].x - me.x, w.hearts[person.foe].y - me.y)
+    if f % 100 == 0 {
+        person.wobble = w.random(-0.22, 0.22)
+        person.hold = w.random(25.0, 56.0).to_u64()
+        if me.held < 150 || d > 165.0 { person.hold = 0 }
+    }
+    let input = duel.no_input()
+    let g: f32 = duel.length(person.goal_x - me.x, person.goal_y - me.y)
+    let (gx, gy) = w.route(0, person.goal_x, person.goal_y)
+    let ease: f32 = std.f32.min(g / 14.0, 1.0)
+    input.move_x = gx * ease
+    input.move_y = gy * ease
+    if w.vessel == duel.DRAIN {
+        let hx: f32 = me.x - 160.0
+        let hy: f32 = me.y - 90.0
+        let h: f32 = duel.length(hx, hy) + 0.001
+        let fear: f32 = std.f32.clamp((50.0 - h) / 24.0, 0.0, 1.2)
+        input.move_x += hx / h * fear
+        input.move_y += hy / h * fear
+    }
+    input.aim_x = ox - oy * person.wobble
+    input.aim_y = oy + ox * person.wobble
+    input.fire = if f % 100 < person.hold { 1 } else { 0 }
+    input
+}
+
+/// How a casual player fares in one vessel, and what each side ends up holding.
+priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32) -> str {
+    let won: [u64; 5] = [0; 5]
+    let held: [u64; 4] = [0; 4]
+    let early: u64 = 0
+    let out: u64 = 0
+    let hits: u64 = 0
+    let jets: u64 = 0
+    let gone: u64 = 0
+    let seconds: f32 = 0.0
+    for s: u64 in first..(first + rounds) {
+        let w = duel.World.start(s + 900, vessel, carried, 0)
+        for p: u64 in 1..duel.SIDES { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
+        let person = someone()
+        let f: u64 = 0
+        while w.phase == duel.PLAYING {
+            w.inputs[0] = w.casually(mut person, f)
+            w.frame()
+            f += 1
+        }
+        won[w.winner.to_u64()] += 1
+        if w.time_left > 0.0 { early += 1 }
+        if w.hearts[0].active == 0 { out += 1 }
+        for p: u64 in 0..duel.SIDES { held[p] += w.hearts[p].held.to_u64() }
+        hits += w.hits.to_u64()
+        jets += w.jets.to_u64()
+        gone += w.gone.to_u64()
+        seconds += duel.ROUND_SECONDS - w.time_left
+    }
+    "vessel $vessel skill ${(skill * 100.0).to_u64()} carried $carried: won ${won[1]} of $rounds (black ${won[2]}, yellow ${won[3]}, phlegm ${won[4]}), ended early $early, you drained $out, held ${held[0] / rounds} / ${held[1] / rounds} ${held[2] / rounds} ${held[3] / rounds}, seconds ${(seconds / rounds.to_f32()).to_u64()}, jets ${jets / rounds}, hits ${hits / rounds}, gone ${gone / rounds}\n"
 }

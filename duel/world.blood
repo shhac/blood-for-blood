@@ -18,6 +18,15 @@ pub const DROP_AREA: f32 = 10.0
 
 pub const PLAYING: u32 = 0
 pub const FINISHED: u32 = 1
+/// The vessel is tipping and you're choosing a spout, or you're pouring into the next one.
+pub const TIPPING: u32 = 2
+pub const ARRIVING: u32 = 3
+
+/// The owner of a drop that has left the vessel.
+pub const GONE: u8 = 9
+/// The least and most you can bring from one duel into the next.
+pub const CARRY_MIN: u32 = 300
+pub const CARRY_MAX: u32 = 620
 
 @repr(C)
 pub struct Heart {
@@ -64,6 +73,7 @@ pub struct Brain {
     shot_power: f32
     /// 0 for a pushover, 1 for a shark: steadier aim, quicker shots and earlier dodges.
     skill: f32
+    temper: u32
     aim_error: f32
     pinned: f32
     escape: f32
@@ -74,7 +84,7 @@ pub struct Brain {
     away_y: f32
 }
 
-/// JavaScript reads the first six arrays straight out of memory: keep them first and in this order.
+/// JavaScript reads the first seven arrays straight out of memory: keep them first and in this order.
 @repr(C)
 pub struct World {
     x: [f32; 1200]
@@ -85,6 +95,32 @@ pub struct World {
     flight: [f32; 1200]
     /// 0 for loose blood, otherwise the side number, 1 to 4.
     owner: [u8; 1200]
+    /// Distance to the vessel's wall, sampled every two units.
+    wall: [f32; 20091]
+    spots: [u8; 984]
+    trails: [f32; 3936]
+    pipes: [Pipe; 3]
+    gates: [Gate; 4]
+    pipe_count: u32
+    gate_count: u32
+    vessel: u32
+    /// 1 when the screen is upright and the world lies on its side.
+    tall: u32
+    /// Seconds since the vessel started working, or since it began to tip or fill.
+    age: f32
+    /// How hard the vessel is spinning, running or rocking right now, from -1 to 1.
+    swing: f32
+    /// The Heart's own beat: where it is in the cycle, beats so far, and how far the walls have drawn in.
+    beat: f32
+    beats: u32
+    squeeze: f32
+    gone: u32
+    pending: u32
+    choice: u32
+    poured: f32
+    home_x: f32
+    home_y: f32
+    turn: u64
     /// Which side's blood a loose drop touched this substep: 0 for none, 255 for several.
     touch: [u8; 1200]
     /// How many enemy drops a jet drop can still knock loose.
@@ -124,26 +160,89 @@ pub fn no_input() -> Input { Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y
 
 pub fn no_brain() -> Brain {
     Brain {
-        on: 0, plan: 0, think: 0.0, shot_wait: 1.5, shot_power: 0.5, skill: 0.5, aim_error: 0.0, pinned: 0.0,
+        on: 0, plan: 0, think: 0.0, shot_wait: 1.5, shot_power: 0.5, skill: 0.5, temper: 0, aim_error: 0.0, pinned: 0.0,
         escape: 0.0, spin: 1.0, goal_x: 160.0, goal_y: 90.0, away_x: 0.0, away_y: 0.0,
     }
 }
 
-/// The Basin: two hearts facing each other, with loose blood scattered evenly for both.
-pub fn World.basin(seed: u64) -> World {
+/// The first duel: two hearts facing each other, with loose blood scattered evenly for both.
+pub fn World.basin(seed: u64) -> World { World.start(seed, BASIN, START_HELD.to_u32(), 0) }
+
+/// Sets up a duel in any vessel. You start with `carried` drops, and the rivals share what's left:
+/// whatever you don't bring, they get.
+pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
     let w = World {
         x: [0.0; 1200], y: [0.0; 1200], vx: [0.0; 1200], vy: [0.0; 1200], flight: [0.0; 1200],
-        owner: [0; 1200], touch: [0; 1200], punch: [0.0; 1200], soak: [0.0; 1200],
+        owner: [0; 1200], wall: [0.0; 20091], spots: [0; 984], trails: [0.0; 3936], pipes: [no_pipe(); 3], gates: [no_gate(); 4],
+        pipe_count: 0, gate_count: 0, vessel, tall, age: 0.0, swing: 0.0, beat: 0.0, beats: 0, squeeze: 0.0,
+        gone: 0, pending: 0, choice: 0, poured: 0.0, home_x: 0.0, home_y: 0.0, turn: 0,
+        touch: [0; 1200], punch: [0.0; 1200], soak: [0.0; 1200],
         old_x: [0.0; 1200], old_y: [0.0; 1200], cell_start: [0; 1675], cell_drop: [0; 1200],
         hearts: [no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 4], brains: [no_brain(); 4],
         rng: std.rand.splitmix_mix(seed + 1), time_left: ROUND_SECONDS, phase: PLAYING, winner: 0,
         jets: 0, hits: 0, heart_hits: 0, absorbed: 0, clashes: 0, clash_x: 0.0, clash_y: 0.0,
         aim: no_forecast(),
     }
-    w.place_heart(0, 78.0, 90.0)
-    w.place_heart(1, 242.0, 90.0)
-    // Loose blood comes in point-mirrored pairs, so neither side starts closer to more of it.
-    let i: u64 = 2 * START_HELD
+    w.build()
+    let rivals: u32 = 0
+    for p: u64 in 1..SIDES { if lives_in(vessel, p) { rivals += 1 } }
+    let loose: u32 = if vessel == HEART { 120 } else { 200 }
+    let mine: u32 = std.num.min(std.num.max(carried, CARRY_MIN), CARRY_MAX)
+    let each: u32 = (DROPS.to_u32() - loose - mine) / rivals
+    let from: u64 = w.place_heart(0, 0, mine, 0)
+    let nth: u64 = 1
+    for p: u64 in 1..SIDES {
+        if !lives_in(vessel, p) { continue }
+        from = w.place_heart(p, nth, each, from)
+        nth += 1
+    }
+    if vessel == BASIN { w.scatter_evenly(from) } else { w.scatter(from) }
+    w.count_held()
+    w.chart()
+    w
+}
+
+/// Which rivals wait in which vessel: 1 black bile, 2 yellow bile, 3 phlegm. You meet each of them
+/// alone before they turn up together.
+pub fn lives_in(vessel: u32, p: u64) -> bool {
+    match vessel {
+        1 => p == 2
+        2 => p == 3
+        3 => p == 1
+        4 => p == 1 || p == 2
+        5 => p == 2 || p == 3
+        6 => p == 1 || p == 3
+        7 => p >= 1
+        _ => p == 1
+    }
+}
+
+/// Where the `nth` heart starts, with you as number 0, as right and down from the middle of the screen.
+priv fn World.start_place(w: World, nth: u64) -> (f32, f32) {
+    let tall: bool = w.tall == 1
+    if w.vessel == HEART {
+        let low: bool = nth >= 2
+        let side: f32 = if nth % 2 == 0 { -1.0 } else { 1.0 }
+        if tall { return if low { (side * 36.0, 34.0) } else { (side * 44.0, -72.0) } }
+        return if low { (side * 48.0, 32.0) } else { (side * 74.0, -40.0) }
+    }
+    if w.vessel == STAR {
+        if tall { return if nth == 0 { (28.0, -92.0) } else if nth == 1 { (28.0, 92.0) } else { (-54.0, 0.0) } }
+        return if nth == 0 { (-92.0, -28.0) } else if nth == 1 { (92.0, -28.0) } else { (0.0, 54.0) }
+    }
+    if w.vessel == CENTRIFUGE || w.vessel == CRADLE {
+        let side: f32 = if nth == 1 { -1.0 } else { 1.0 }
+        if tall { return if nth == 0 { (0.0, -96.0) } else { (side * 36.0, 66.0) } }
+        return if nth == 0 { (-96.0, 0.0) } else { (66.0, side * 36.0) }
+    }
+    let far: f32 = if w.vessel == DRAIN { 96.0 } else { 82.0 }
+    let side: f32 = if nth == 0 { -1.0 } else { 1.0 }
+    if w.vessel == BASIN && tall { (0.0, 0.0 - side * far) } else if tall { (0.0, side * far) } else { (side * far, 0.0) }
+}
+
+/// Loose blood in point-mirrored pairs, so neither side starts closer to more of it.
+priv fn World.scatter_evenly(mut w: World, first: u64) {
+    let i: u64 = first
     while i + 1 < DROPS {
         let lx: f32 = w.random(130.0, 190.0)
         let ly: f32 = w.random(12.0, 168.0)
@@ -153,25 +252,48 @@ pub fn World.basin(seed: u64) -> World {
         w.y[i + 1] = HEIGHT - ly
         i += 2
     }
-    w.count_held()
-    w
 }
 
-/// Puts a heart down with `START_HELD` drops packed around it in a sunflower spiral.
-priv fn World.place_heart(mut w: World, p: u64, x: f32, y: f32) {
+/// Loose blood anywhere that isn't in a wall, in someone's pool or on its way down a hole.
+priv fn World.scatter(mut w: World, first: u64) {
+    for i: u64 in first..DROPS {
+        for _try: u64 in 0..80 {
+            let x: f32 = w.random(4.0, WIDTH - 4.0)
+            let y: f32 = w.random(4.0, HEIGHT - 4.0)
+            w.x[i] = x
+            w.y[i] = y
+            if w.wall_at(x, y) > -4.0 { continue }
+            if w.vessel == DRAIN && length(x - WIDTH * 0.5, y - HEIGHT * 0.5) < 62.0 { continue }
+            let free: bool = true
+            for p: u64 in 0..SIDES {
+                let h: Heart = w.hearts[p]
+                if h.active == 1 && length(x - h.x, y - h.y) < (h.held.to_f32() * DROP_AREA / 3.14159).sqrt() + 4.0 { free = false }
+            }
+            if free { break }
+        }
+    }
+}
+
+/// Puts a heart down with its drops packed around it in a sunflower spiral, and returns the next
+/// unused drop.
+priv fn World.place_heart(mut w: World, p: u64, nth: u64, count: u32, first: u64) -> u64 {
+    let (right, below) = w.start_place(nth)
+    let (x, y) = w.framed(right, below)
     w.hearts[p].x = x
     w.hearts[p].y = y
     w.hearts[p].active = 1
+    w.hearts[p].held = count
     let toward: f32 = if x < WIDTH * 0.5 { 1.0 } else { -1.0 }
     w.inputs[p].aim_x = toward
-    for k: u64 in 0..START_HELD {
+    for k: u64 in 0..count.to_u64() {
         let r: f32 = (k.to_f32() * DROP_AREA / 3.14159).sqrt()
         let turn: f32 = k.to_f32() * 2.399963
-        let i: u64 = p * START_HELD + k
-        w.x[i] = x + toward * r * turn.cos()
-        w.y[i] = y + toward * r * turn.sin()
-        w.owner[i] = (p + 1).to_u8()
+        let (dx, dy) = w.inside(x + toward * r * turn.cos(), y + toward * r * turn.sin(), 1.6)
+        w.x[first + k] = dx
+        w.y[first + k] = dy
+        w.owner[first + k] = (p + 1).to_u8()
     }
+    first + count.to_u64()
 }
 
 pub fn World.random(mut w: World, lo: f32, hi: f32) -> f32 {
@@ -185,7 +307,7 @@ pub fn World.random(mut w: World, lo: f32, hi: f32) -> f32 {
 pub fn World.count_held(mut w: World) {
     let held: [u32; 5] = [0; 5]
     for i: u64 in 0..DROPS {
-        if w.flight[i] <= 0.0 { held[w.owner[i].to_u64()] += 1 }
+        if w.flight[i] <= 0.0 && w.owner[i] != GONE { held[w.owner[i].to_u64()] += 1 }
     }
     for p: u64 in 0..SIDES { w.hearts[p].held = held[p + 1] }
 }
@@ -202,20 +324,3 @@ pub fn agility(held: u32) -> f32 {
 }
 
 pub fn length(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
-
-/// Pushes a point back inside the rounded basin, `margin` away from its wall.
-pub fn inside_basin(x: f32, y: f32, margin: f32) -> (f32, f32) {
-    let mx: f32 = WIDTH * 0.5
-    let my: f32 = HEIGHT * 0.5
-    let r: f32 = CORNER - margin
-    let sx: f32 = if x < mx { -1.0 } else { 1.0 }
-    let sy: f32 = if y < my { -1.0 } else { 1.0 }
-    let dx: f32 = (x - mx).abs() - (mx - CORNER)
-    let dy: f32 = (y - my).abs() - (my - CORNER)
-    if dx > 0.0 && dy > 0.0 {
-        let d: f32 = length(dx, dy)
-        if d <= r { return (x, y) }
-        return (mx + sx * (mx - CORNER + dx * r / d), my + sy * (my - CORNER + dy * r / d))
-    }
-    (std.f32.clamp(x, margin, WIDTH - margin), std.f32.clamp(y, margin, HEIGHT - margin))
-}

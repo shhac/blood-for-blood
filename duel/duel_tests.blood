@@ -152,7 +152,7 @@ priv fn slid(y: f32) -> f32 {
     let w = World.basin(13)
     for i: u64 in 0..DROPS {
         if w.owner[i] == 1 {
-            let (_x, inside) = inside_basin(160.0, w.y[i] + y - 90.0, 2.0)
+            let (_x, inside) = w.inside(160.0, w.y[i] + y - 90.0, 2.0)
             w.y[i] = inside
         }
     }
@@ -187,6 +187,113 @@ test "the forecast knows a miss from a good shot" {
     w.hearts[1].x -= 75.0
     assert w.forecast(0, 1.0, 0.0, 1.0).quality >= PAYS
     assert w.forecast(0, 1.0, 0.0, 0.05).quality == FEEDS
+}
+
+/// Every drop that hasn't left is inside the walls, give or take the grid's rounding.
+priv fn World.leaks(w: World) -> u64 {
+    let n: u64 = 0
+    for i: u64 in 0..DROPS { if w.owner[i] != GONE && w.wall_at(w.x[i], w.y[i]) > 0.6 { n += 1 } }
+    n
+}
+
+priv fn World.everyone(mut w: World, skill: f32) {
+    for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
+}
+
+test "blood stays inside every vessel, whichever way up it is" {
+    for vessel: u32 in 0..8 {
+        for tall: u32 in 0..2 {
+            let w = World.start(21 + vessel.to_u64(), vessel, 450, tall)
+            assert w.leaks() == 0
+            w.everyone(0.7)
+            for _n: u64 in 0..15 {
+                w.play(60)
+                assert w.leaks() == 0
+                let kept: u64 = 0
+                for i: u64 in 0..DROPS { if w.owner[i] != GONE { kept += 1 } }
+                assert kept + w.gone.to_u64() == DROPS
+                for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { assert w.wall_at(w.hearts[p].x, w.hearts[p].y) < -3.0 } }
+            }
+            assert w.gone == 0 || vessel == DRAIN
+        }
+    }
+}
+
+test "what you don't bring, the rivals get" {
+    let poor = World.start(5, HEART, 300, 0)
+    let rich = World.start(5, HEART, 600, 0)
+    assert poor.hearts[0].held == 300 && rich.hearts[0].held == 600
+    assert poor.hearts[1].held == 260 && rich.hearts[1].held == 160
+    assert World.start(5, HEART, 20, 0).hearts[0].held == CARRY_MIN
+}
+
+test "a shut valve blocks the way and an open one doesn't" {
+    let w = World.start(6, HEART, 400, 0)
+    let g: Gate = w.gates[0]
+    let mx: f32 = (g.ax + g.bx) * 0.5
+    let my: f32 = (g.ay + g.by) * 0.5
+    assert w.wall_at(mx, my) > 0.0
+    w.gates[0].open = 1.0
+    assert w.wall_at(mx, my) < 0.0 - HEART_RADIUS
+}
+
+test "a rival finds its way through the neck of the Hourglass" {
+    let w = World.start(7, HOURGLASS, 400, 0)
+    w.hearts[3].y = 40.0
+    w.hearts[0].y = 130.0
+    w.chart()
+    for f: u64 in 0..420 {
+        let (go_x, go_y) = w.route(3, w.hearts[0].x, w.hearts[0].y)
+        w.inputs[3].move_x = go_x
+        w.inputs[3].move_y = go_y
+        if f % 4 == 0 { w.survey(3) }
+        w.play(1)
+        if w.hearts[3].x < 130.0 { return }
+    }
+    assert w.hearts[3].x < 130.0
+}
+
+test "the vessel tips, you leave by the spout you swim to, and your blood follows" {
+    for vessel: u32 in 0..7 {
+        for tall: u32 in 0..2 {
+            let w = World.start(8, vessel, 400, tall)
+            w.tip(2)
+            for _n: u64 in 0..600 {
+                if w.choice != 0 { break }
+                let (go_x, go_y) = w.to_spout(1)
+                w.inputs[0].move_x = go_x
+                w.inputs[0].move_y = go_y
+                w.play(1)
+            }
+            assert w.choice == 2
+            w.play(90)
+            assert w.hearts[0].held < 80
+        }
+    }
+}
+
+test "you pour into the next vessel with everything you carried" {
+    for vessel: u32 in 1..8 {
+        for tall: u32 in 0..2 {
+            let w = World.start(9, vessel, 430, tall)
+            w.pour_in()
+            assert w.hearts[0].held == 0
+            for _n: u64 in 0..240 { if w.phase == ARRIVING { w.play(1) } }
+            assert w.phase == PLAYING
+            assert w.gone == 0
+            w.play(20)
+            assert w.hearts[0].held > 400
+            assert w.leaks() == 0
+        }
+    }
+}
+
+test "loose blood goes down the Drain" {
+    let w = World.start(10, DRAIN, 500, 0)
+    w.x[1199] = 170.0
+    w.y[1199] = 92.0
+    w.play(120)
+    assert w.gone > 0
 }
 
 test "browser entry points run" { assert duel.wasm.root(7) == 500.0 }

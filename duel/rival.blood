@@ -7,10 +7,17 @@ pub const ESCAPE_SNAP: u32 = 2
 pub const ESCAPE_BLAST: u32 = 3
 pub const ESCAPE_SLIDE: u32 = 4
 
+/// The rivals are the other three humours, and each has its temper. Black bile is wary and goes for
+/// whoever leads. Yellow bile picks on the nearest and gets in close. Phlegm would rather gather.
+pub const WARY: u32 = 0
+pub const HOT: u32 = 1
+pub const SLOW: u32 = 2
+
 /// Puts the CPU in charge of a side, with `skill` from 0 to 1.
 pub fn World.add_rival(mut w: World, p: u64, skill: f32) {
     w.brains[p].on = 1
     w.brains[p].skill = skill
+    w.brains[p].temper = if p == 2 { HOT } else if p == 3 { SLOW } else { WARY }
     w.brains[p].aim_error = 0.34 - 0.24 * skill
     w.brains[p].shot_wait = w.random(1.2, 2.2)
     w.brains[p].spin = if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 }
@@ -30,25 +37,42 @@ pub fn World.leader_besides(w: World, p: u64) -> Option<u64> {
     found
 }
 
+/// The living opponent with the shortest way round to `p`.
+pub fn World.nearest_besides(w: World, p: u64) -> Option<u64> {
+    let best: f32 = 1.0e9
+    let found: Option<u64> = .None
+    for q: u64 in 0..SIDES {
+        if q == p || w.hearts[q].active == 0 { continue }
+        let d: f32 = w.walk(p, w.hearts[q].x, w.hearts[q].y)
+        if d < best {
+            best = d
+            found = .Some(q)
+        }
+    }
+    found
+}
+
 pub fn World.think(mut w: World, p: u64, dt: f32) {
-    let .Some(q) = w.leader_besides(p) else {
+    let b: Brain = w.brains[p]
+    let .Some(q) = (if b.temper == WARY { w.leader_besides(p) } else { w.nearest_besides(p) }) else {
         w.inputs[p] = no_input()
         return
     }
     let me: Heart = w.hearts[p]
     let foe: Heart = w.hearts[q]
-    let b: Brain = w.brains[p]
     let dx: f32 = foe.x - me.x
     let dy: f32 = foe.y - me.y
     let d: f32 = length(dx, dy) + 0.001
     let ux: f32 = dx / d
     let uy: f32 = dy / d
+    // Pegs only matter when they cover the foe's whole pool. Anywhere else, a wall is a wall.
+    let open: bool = !w.winding() || (if w.vessel == SIEVE { w.sight(me.x, me.y, ux, uy, d, 1.0) > d - 40.0 } else { w.clear(me.x, me.y, foe.x, foe.y, 2.0) })
 
-    let (ix, iy) = inside_basin(me.x, me.y, 34.0)
+    let (ix, iy) = w.inside(me.x, me.y, if w.winding() { 16.0 } else { 34.0 })
     let off_wall_x: f32 = ix - me.x
     let off_wall_y: f32 = iy - me.y
     let near_wall: f32 = length(off_wall_x, off_wall_y)
-    let crowded: bool = near_wall > 6.0 && d < 62.0
+    let crowded: bool = near_wall > 6.0 && d < 62.0 && open
     b.pinned = if crowded { b.pinned + dt } else { std.f32.max(b.pinned - dt * 2.0, 0.0) }
     b.shot_wait = std.f32.max(b.shot_wait - dt, 0.0)
     b.escape = std.f32.max(b.escape - dt, 0.0)
@@ -72,7 +96,8 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         b.goal_y = gy
         // Behind late on, it has to fight. Otherwise it feeds while there's enough lying around.
         let desperate: bool = w.time_left < 25.0 && me.held < foe.held
-        b.plan = if worth > 26.0 + 60.0 * (1.0 - b.skill) && !desperate { GATHER } else { FIGHT }
+        let greed: f32 = if b.temper == HOT { 1.3 } else if b.temper == SLOW { 0.45 } else { 1.0 }
+        b.plan = if worth > (26.0 + 60.0 * (1.0 - b.skill)) * greed && !desperate { GATHER } else { FIGHT }
         if w.random(0.0, 1.0) < 0.06 { b.spin = 0.0 - b.spin }
     }
 
@@ -83,21 +108,33 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         let side_y: f32 = ux * b.spin
         if b.plan == ESCAPE_SLIDE { (side_x, side_y) } else { (side_x * 0.8 - ux * 0.2, side_y * 0.8 - uy * 0.2) }
     } else if b.plan == GATHER {
-        let gx: f32 = b.goal_x - me.x
-        let gy: f32 = b.goal_y - me.y
-        let g: f32 = std.f32.max(length(gx, gy), 14.0)
-        (gx / g, gy / g)
+        let g: f32 = length(b.goal_x - me.x, b.goal_y - me.y)
+        let (gx, gy) = w.route(p, b.goal_x, b.goal_y)
+        let ease: f32 = std.f32.min(g / 14.0, 1.0)
+        (gx * ease, gy * ease)
+    } else if !open {
+        w.route(p, foe.x, foe.y)
     } else {
         // Circles just outside its foe's blood, closing in when it's ahead.
-        let want: f32 = if me.held > foe.held + 60 { 74.0 } else { 90.0 }
+        let ease: f32 = if b.temper == HOT { -8.0 } else if b.temper == SLOW { 12.0 } else { 0.0 }
+        let want: f32 = ease + (if me.held > foe.held + 60 { 74.0 } else { 90.0 })
         let closer: f32 = std.f32.clamp((d - want) / 28.0, -1.0, 1.0)
         (ux * closer - uy * b.spin * 0.75, uy * closer + ux * b.spin * 0.75)
     }
     let mx: f32 = go_x + off_wall_x * 0.03
     let my: f32 = go_y + off_wall_y * 0.03
+    if w.vessel == DRAIN {
+        // Nobody needs telling twice about the hole.
+        let hx: f32 = me.x - WIDTH * 0.5
+        let hy: f32 = me.y - HEIGHT * 0.5
+        let h: f32 = length(hx, hy) + 0.001
+        let fear: f32 = std.f32.clamp((58.0 - h) / 24.0, 0.0, 1.6)
+        mx += hx / h * fear
+        my += hy / h * fear
+    }
 
     // Sidesteps a jet it can see being charged at it.
-    if foe.charge > 0.95 - 0.5 * b.skill && d < 170.0 {
+    if foe.charge > 0.95 - 0.5 * b.skill && d < 170.0 && open {
         let aim: Input = w.inputs[q]
         let a: f32 = length(aim.aim_x, aim.aim_y) + 0.001
         let along: f32 = 0.0 - (aim.aim_x * ux + aim.aim_y * uy) / a
@@ -121,9 +158,9 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     } else if input.fire == 0 && me.held > 70 && me.jet_left == 0 {
         if escaping && b.shot_wait < 90.0 && b.escape > 1.35 {
             input.fire = 1
-        } else if b.shot_wait <= 0.0 && d < 135.0 && b.escape <= 0.0 {
+        } else if b.shot_wait <= 0.0 && d < 135.0 && b.escape <= 0.0 && open {
             // Quick shots only feed a shield, so it winds up, more so with room to spare.
-            b.shot_power = if d < 80.0 { w.random(0.45, 0.8) } else { w.random(0.7, 1.0) }
+            b.shot_power = if b.temper == HOT { w.random(0.5, 0.9) } else if d < 80.0 { w.random(0.45, 0.8) } else { w.random(0.7, 1.0) }
             b.away_x = w.random(0.0 - b.aim_error, b.aim_error)
             input.fire = 1
         }
@@ -136,8 +173,10 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
             let lead: f32 = d / (215.0 + 175.0 * b.shot_power) * 0.8
             let tx: f32 = dx + (foe.vx - me.vx * 0.3) * lead
             let ty: f32 = dy + (foe.vy - me.vy * 0.3) * lead
-            input.aim_x = tx - ty * b.away_x
-            input.aim_y = ty + tx * b.away_x
+            // Leads a shot that the Centrifuge is going to bend.
+            let off: f32 = b.away_x - w.bend_at(d, 215.0 + 175.0 * b.shot_power)
+            input.aim_x = tx - ty * off
+            input.aim_y = ty + tx * off
         }
     } else {
         input.aim_x = dx
@@ -150,19 +189,17 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
 /// Where the best loose blood is, and how much it's worth: near this heart and away from the foe.
 pub fn World.loose_goal(w: World, p: u64, q: u64) -> (f32, f32, f32) {
     let me: Heart = w.hearts[p]
-    let foe: Heart = w.hearts[q]
+    let winding: bool = w.winding()
     let sx: f32 = 0.0
     let sy: f32 = 0.0
     let sum: f32 = 0.0
     let worth: f32 = 0.0
     for i: u64 in 0..DROPS {
         if w.owner[i] != 0 || w.flight[i] > 0.0 { continue }
-        let ax: f32 = w.x[i] - me.x
-        let ay: f32 = w.y[i] - me.y
-        let bx: f32 = w.x[i] - foe.x
-        let by: f32 = w.y[i] - foe.y
-        let mine: f32 = ax * ax + ay * ay
-        let theirs: f32 = bx * bx + by * by
+        let near_me: f32 = w.walk(p, w.x[i], w.y[i])
+        let near_foe: f32 = w.walk(q, w.x[i], w.y[i])
+        let mine: f32 = near_me * near_me
+        let theirs: f32 = near_foe * near_foe
         let safe: f32 = if theirs < mine { 0.35 } else { 1.0 }
         let near: f32 = safe * 900.0 / (mine + 900.0)
         // Squaring picks one good cluster instead of the empty middle between two.
@@ -173,5 +210,19 @@ pub fn World.loose_goal(w: World, p: u64, q: u64) -> (f32, f32, f32) {
         worth += safe
     }
     if sum < 0.0001 { return (me.x, me.y, 0.0) }
-    (sx / sum, sy / sum, worth)
+    let gx: f32 = sx / sum
+    let gy: f32 = sy / sum
+    if !winding { return (gx, gy, worth) }
+    // The middle of a cluster can fall inside a wall, so it goes for the drop closest to it.
+    let best: f32 = 1.0e9
+    let at: u64 = 0
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != 0 || w.flight[i] > 0.0 { continue }
+        let off: f32 = length(w.x[i] - gx, w.y[i] - gy)
+        if off < best {
+            best = off
+            at = i
+        }
+    }
+    (w.x[at], w.y[at], worth)
 }

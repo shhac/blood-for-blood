@@ -1,0 +1,150 @@
+/// What each vessel does to the blood in it.
+namespace duel
+
+/// How fast a shot curves in the Centrifuge at full spin, in radians a second.
+pub const BEND: f32 = 1.15
+const SPIN_SECONDS: f32 = 17.0
+const TURN_SECONDS: f32 = 16.0
+const ROCK_SECONDS: f32 = 9.0
+/// How strongly the Drain swallows blood a heart is still holding.
+const SWALLOW_HELD: f32 = 0.02
+const PULL_DOWN: f32 = 260.0
+
+/// Moves the vessel's own clockwork on: spin, tilt, valves and the walls of the Heart.
+pub fn World.work(mut w: World, dt: f32) {
+    w.age += dt
+    match w.vessel {
+        2 => { w.swing = swing(w.age, TURN_SECONDS, 3.0) }
+        4 => { w.swing = swing(w.age, SPIN_SECONDS, 3.0) }
+        6 => { w.swing = (w.age * 6.28318 / ROCK_SECONDS).sin() }
+        7 => { w.beat_valves(dt) }
+        _ => {}
+    }
+}
+
+/// Runs one way, slows, then runs the other, with full flow for most of each turn.
+pub fn swing(age: f32, seconds: f32, hard: f32) -> f32 {
+    std.f32.clamp(((age + 0.6) * 3.14159 / seconds).sin() * hard, -1.0, 1.0)
+}
+
+/// Lub opens the valves between top and bottom, dub the ones between left and right. The beat
+/// quickens as time runs out, and nothing opens for the first few seconds.
+priv fn World.beat_valves(mut w: World, dt: f32) {
+    if w.phase != PLAYING { return }
+    let late: f32 = 1.0 - w.time_left / ROUND_SECONDS
+    let before: f32 = w.beat
+    w.beat = w.beat + dt / (3.4 - 1.3 * late)
+    if w.beat >= 1.0 { w.beat -= 1.0 }
+    if w.age < 2.5 { w.beat = 0.9 }
+    if (before < 0.5 && w.beat >= 0.5) || w.beat < before { w.beats += 1 }
+    let lub: f32 = opening(w.beat)
+    let dub: f32 = opening(if w.beat >= 0.5 { w.beat - 0.5 } else { w.beat + 0.5 })
+    if w.age >= 2.5 {
+        w.gates[0].open = lub
+        w.gates[1].open = lub
+        w.gates[2].open = dub
+        w.gates[3].open = dub
+    }
+    let since: f32 = if w.beat >= 0.5 { w.beat - 0.5 } else { w.beat }
+    w.squeeze = 2.6 * std.f32.exp(0.0 - since * 14.0)
+}
+
+/// How far a pair of valves is open through one beat: quick to open, held, then shut.
+fn opening(beat: f32) -> f32 {
+    std.f32.min(std.f32.clamp(beat / 0.07, 0.0, 1.0), std.f32.clamp((0.40 - beat) / 0.10, 0.0, 1.0))
+}
+
+/// The push of the vessel on something floating at a place, as acceleration.
+pub fn World.current(w: World, x: f32, y: f32) -> (f32, f32) {
+    let cx: f32 = x - WIDTH * 0.5
+    let cy: f32 = y - HEIGHT * 0.5
+    if w.phase == TIPPING { return w.tipping(x, y) }
+    match w.vessel {
+        1 => {
+            // Down the hole, turning as it goes.
+            let r: f32 = length(cx, cy) + 0.001
+            let near: f32 = std.f32.max(1.0 - r / 92.0, 0.0)
+            let pull: f32 = 150.0 * near
+            ((0.0 - cx - cy * 0.75) / r * pull, (0.0 - cy + cx * 0.75) / r * pull)
+        }
+        2 => {
+            // Everything runs to one bulb, hardest through the neck.
+            let neck: f32 = std.f32.max(1.0 - cx.abs() / 30.0, 0.0)
+            (w.swing * (38.0 + 200.0 * neck), 0.0 - cy * neck * 3.0)
+        }
+        4 => {
+            // Out to the rim, and round with it.
+            let ox: f32 = cx / 156.0
+            let oy: f32 = cy / 87.0
+            let far: f32 = length(ox, oy)
+            let nx: f32 = cx / (156.0 * 156.0)
+            let ny: f32 = cy / (87.0 * 87.0)
+            let n: f32 = length(nx, ny) + 0.000001
+            let round: f32 = 130.0 * w.swing * far
+            let out: f32 = 85.0 * w.swing.abs() * far
+            (nx / n * out - ny / n * round, ny / n * out + nx / n * round)
+        }
+        5 => {
+            // A slow seep into the points.
+            let r: f32 = length(cx, cy) + 0.001
+            (cx / r * 26.0, cy / r * 26.0)
+        }
+        6 => (w.swing * 130.0, 0.0)
+        7 => {
+            let fx: f32 = 0.0
+            let fy: f32 = 0.0
+            for k: u64 in 0..4 {
+                let g: Gate = w.gates[k]
+                if g.open <= 0.0 { continue }
+                let near: f32 = std.f32.max(1.0 - to_segment(x, y, g.ax, g.ay, g.bx, g.by) / 28.0, 0.0) * g.open
+                // Towards the middle of the gap on the way in, then on through it.
+                let mx: f32 = (g.ax + g.bx) * 0.5 - x
+                let my: f32 = (g.ay + g.by) * 0.5 - y
+                let m: f32 = length(mx, my) + 0.001
+                let ahead: f32 = std.f32.clamp((mx * g.flow_x + my * g.flow_y) / 20.0, 0.0, 1.0)
+                fx += (g.flow_x + mx / m * ahead * 0.6) * near * 380.0
+                fy += (g.flow_y + my / m * ahead * 0.6) * near * 380.0
+            }
+            (fx, fy)
+        }
+        _ => (0.0, 0.0)
+    }
+}
+
+/// Everything runs down the screen and gathers over the nearer spout.
+priv fn World.tipping(w: World, x: f32, y: f32) -> (f32, f32) {
+    let (right, below) = w.on_screen(x, y)
+    let side: u64 = if right < 0.0 { 0 } else { 1 }
+    let (spout, _from) = w.on_screen(w.pipes[side].x, w.pipes[side].y)
+    let low: f32 = std.f32.clamp(below / w.half_height() + 0.35, 0.0, 1.0)
+    let across: f32 = std.f32.clamp((spout - right) / 14.0, -1.0, 1.0) * low
+    let (fx, fy) = w.framed(across * PULL_DOWN * 1.1, PULL_DOWN)
+    (fx - WIDTH * 0.5, fy - HEIGHT * 0.5)
+}
+
+/// Takes away blood that has gone down the hole of the Drain.
+pub fn World.swallow(mut w: World) {
+    if w.vessel != DRAIN { return }
+    for i: u64 in 0..DROPS {
+        if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }
+        if length(w.x[i] - WIDTH * 0.5, w.y[i] - HEIGHT * 0.5) > HOLE { continue }
+        if w.owner[i] == 0 || w.random(0.0, 1.0) < SWALLOW_HELD { w.lose(i) }
+    }
+}
+
+pub fn World.lose(mut w: World, i: u64) {
+    w.owner[i] = GONE
+    w.flight[i] = 0.0
+    w.x[i] = -60.0
+    w.y[i] = -60.0
+    w.vx[i] = 0.0
+    w.vy[i] = 0.0
+    w.gone += 1
+}
+
+/// How far a shot has turned by the time it's `along` from the muzzle.
+pub fn World.bend_at(w: World, along: f32, speed: f32) -> f32 {
+    if w.vessel != CENTRIFUGE { return 0.0 }
+    let k: f32 = std.f32.min(0.7 * along / speed, 0.9)
+    BEND * w.swing * (k + k * k * 0.5 + k * k * k * 0.33) / 0.7 * 0.5
+}

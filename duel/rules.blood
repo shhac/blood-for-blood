@@ -3,6 +3,7 @@ namespace duel
 
 const TOP_SPEED: f32 = 105.0
 const HEART_DRAG: f32 = 4.0
+const HEART_LIMIT: f32 = 300.0
 const CHARGE_SECONDS: f32 = 0.9
 const SOAK_SECONDS: f32 = 0.25
 /// Freshly spilled blood can't be soaked up for this long, so everyone gets a chance at it.
@@ -36,6 +37,15 @@ pub fn jet_drops(power: f32) -> u32 { (9.0 + 27.0 * power).to_u32() }
 /// Advances the match by one 60 Hz frame.
 pub fn World.frame(mut w: World) {
     if w.phase == FINISHED { return }
+    if w.phase != PLAYING {
+        for _n: u64 in 0..2 { if w.phase == TIPPING { w.tip_step(SUBSTEP) } else if w.phase == ARRIVING { w.arrive_step(SUBSTEP) } }
+        return
+    }
+    // One heart's map a frame is plenty: they only matter where walls get in the way.
+    if w.winding() {
+        w.turn = (w.turn + 1) % SIDES
+        if w.hearts[w.turn].active == 1 { w.survey(w.turn) }
+    }
     for p: u64 in 0..SIDES {
         if w.hearts[p].active == 1 && w.brains[p].on == 1 { w.think(p, SUBSTEP * 2.0) }
     }
@@ -58,8 +68,10 @@ pub fn World.substep(mut w: World, dt: f32) {
             w.steer(p, dt)
         }
     }
+    w.work(dt)
     w.clash()
     w.flow(dt)
+    w.swallow()
     w.land_jets(dt)
     w.soak_up(dt)
     w.count_held()
@@ -101,7 +113,7 @@ priv fn World.fire_drop(mut w: World, p: u64) {
     let spread: f32 = w.random(-1.0, 1.0) * (0.10 - 0.05 * h.jet_power)
     let speed: f32 = (215.0 + 175.0 * h.jet_power) * w.random(0.93, 1.05)
     let side: f32 = w.random(-1.6, 1.6)
-    let (x, y) = inside_basin(mx - h.jet_y * side, my + h.jet_x * side, 1.6)
+    let (x, y) = w.inside(mx - h.jet_y * side, my + h.jet_x * side, 1.6)
     w.x[i] = x
     w.y[i] = y
     w.vx[i] = (h.jet_x - h.jet_y * spread) * speed
@@ -110,7 +122,7 @@ priv fn World.fire_drop(mut w: World, p: u64) {
     w.punch[i] = w.first_punch(p, h.jet_power)
     // Jet drops never soak, so this marks one that hasn't landed yet.
     w.soak[i] = 1.0
-    let (ix, iy) = inside_basin(h.x, h.y, HEART_RADIUS + 9.0)
+    let (ix, iy) = w.inside(h.x, h.y, HEART_RADIUS + 9.0)
     let wall: f32 = length(ix - h.x, iy - h.y)
     let along: bool = wall > 0.5 && ((ix - h.x) * h.jet_x + (iy - h.y) * h.jet_y).abs() < wall * 0.5
     let kick: f32 = 4.6 * agility(h.held) * (if along { WALL_SLIP } else { 1.0 })
@@ -144,7 +156,7 @@ pub fn World.nearest_held(w: World, p: u64, x: f32, y: f32) -> Option<u64> {
 }
 
 /// Moves a heart. Wading through enemy blood slows it and shoves it back, which is how you crowd.
-priv fn World.steer(mut w: World, p: u64, dt: f32) {
+pub fn World.steer(mut w: World, p: u64, dt: f32) {
     let input: Input = w.inputs[p]
     let h: Heart = w.hearts[p]
     let side: u8 = (p + 1).to_u8()
@@ -155,7 +167,7 @@ priv fn World.steer(mut w: World, p: u64, dt: f32) {
     let thick: f32 = 0.0
     for k: u64 in 0..n {
         let j: u64 = near[k].to_u64()
-        if w.owner[j] == 0 || w.owner[j] == side || w.flight[j] > 0.0 { continue }
+        if w.owner[j] == 0 || w.owner[j] == side || w.flight[j] > 0.0 || w.phase != PLAYING { continue }
         let dx: f32 = h.x - w.x[j]
         let dy: f32 = h.y - w.y[j]
         let d: f32 = length(dx, dy) + 0.01
@@ -168,15 +180,26 @@ priv fn World.steer(mut w: World, p: u64, dt: f32) {
     let slowed: f32 = if h.charge > 0.0 { 0.75 } else { 1.0 }
     let push: f32 = TOP_SPEED * HEART_DRAG * agility(h.held) * slowed * scale
     let drag: f32 = 1.0 - (HEART_DRAG + thick * 0.35) * dt
-    h.vx = (h.vx + (input.move_x * push + shove_x * 60.0) * dt) * drag
-    h.vy = (h.vy + (input.move_y * push + shove_y * 60.0) * dt) * drag
+    // Hearts can hold out against the tipping for a while, long enough to choose.
+    let (flow_x, flow_y) = w.current(h.x, h.y)
+    let give: f32 = if w.phase == TIPPING { std.f32.min(0.25 + w.age * 0.07, 1.0) } else { 1.0 }
+    let run_x: f32 = flow_x * give
+    let run_y: f32 = flow_y * give
+    h.vx = (h.vx + (input.move_x * push + shove_x * 60.0 + run_x) * dt) * drag
+    h.vy = (h.vy + (input.move_y * push + shove_y * 60.0 + run_y) * dt) * drag
     h.clash_wait = std.f32.max(h.clash_wait - dt, 0.0)
     let want_x: f32 = h.x + h.vx * dt
     let want_y: f32 = h.y + h.vy * dt
-    let (x, y) = inside_basin(want_x, want_y, HEART_RADIUS)
+    let (x, y) = w.inside(want_x, want_y, HEART_RADIUS)
     // The wall takes whatever speed was going into it, recoil included.
     h.vx = (x - h.x) / dt
     h.vy = (y - h.y) / dt
+    // A closing valve shoves a heart aside, but mustn't fire it across the vessel.
+    let fast: f32 = length(h.vx, h.vy)
+    if fast > HEART_LIMIT {
+        h.vx *= HEART_LIMIT / fast
+        h.vy *= HEART_LIMIT / fast
+    }
     h.x = x
     h.y = y
     w.hearts[p] = h
@@ -341,9 +364,11 @@ priv fn World.strike_heart(mut w: World, i: u64, mine: u8) -> bool {
 /// blood dragged too far from its heart comes loose.
 priv fn World.soak_up(mut w: World, dt: f32) {
     let leash: [f32; 4] = [0.0; 4]
-    for p: u64 in 0..SIDES { leash[p] = w.reach(p) * 1.7 + 22.0 }
+    // A pool strung out through a valve gets longer to catch up.
+    let slack: f32 = if w.vessel == HEART { 60.0 } else { 22.0 }
+    for p: u64 in 0..SIDES { leash[p] = w.reach(p) * 1.7 + slack }
     for i: u64 in 0..DROPS {
-        if w.flight[i] > 0.0 { continue }
+        if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }
         let o: u64 = w.owner[i].to_u64()
         if o > 0 {
             let h: Heart = w.hearts[o - 1]
@@ -383,7 +408,8 @@ priv fn World.judge(mut w: World) {
         w.winner = last
         return
     }
-    if w.time_left > 0.0 { return }
+    // Once you're out there's nothing left to watch.
+    if w.time_left > 0.0 && w.hearts[0].active == 1 { return }
     w.phase = FINISHED
     let best: u32 = 0
     for p: u64 in 0..SIDES {

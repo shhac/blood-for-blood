@@ -1,6 +1,6 @@
 // Every sound is synthesised, so there's nothing to download.
 export function makeSound() {
-  let ctx, out, world, muffle, hiss, charge, muted = false, lastSplat = 0;
+  let ctx, out, world, muffle, hiss, charge, falls, muted = false, lastSplat = 0;
   const start = () => {
     if (ctx) { ctx.resume(); return; }
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -37,6 +37,21 @@ export function makeSound() {
     strain.connect(low).connect(pulse);
     for (const n of [rush, beat, strain]) n.start();
     charge = { pipe, beat, strain, level, bubble: 0 };
+    // Liquid falling down a pipe: a low rush and a brighter splash on top.
+    falls = ctx.createGain();
+    falls.gain.value = 0;
+    falls.connect(world);
+    for (const [f, q, k] of [[260, 0.7, 1], [1500, 0.9, 0.28]]) {
+      const n = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain();
+      n.buffer = hiss;
+      n.loop = true;
+      b.type = 'bandpass';
+      b.frequency.value = f;
+      b.Q.value = q;
+      g.gain.value = k;
+      n.connect(b).connect(g).connect(falls);
+      n.start(0, Math.random());
+    }
   };
   const thump = (at, from, to, long, loud, shape = 'sine') => {
     const o = ctx.createOscillator(), g = ctx.createGain();
@@ -110,6 +125,15 @@ export function makeSound() {
         bubble(0.05 + level * 0.09);
         charge.bubble = at + (0.17 - level * 0.11) * (0.6 + Math.random() * 0.8);
       }
+    },
+    pour(level) { if (ready()) falls.gain.setTargetAtTime(level * 0.55, ctx.currentTime, level ? 0.12 : 0.2); },
+    // The Heart's own beat: its valves knock open, louder as time runs out.
+    valve(loud) {
+      if (!ready()) return;
+      const at = ctx.currentTime;
+      thump(at, 92, 34, 0.32, 0.95 * loud);
+      thump(at, 230, 90, 0.10, 0.45 * loud, 'triangle');
+      thump(at + 0.02, 760, 420, 0.05, 0.10 * loud);
     },
     jet(power, pan) { if (ready()) { wet(700 + power * 500, 240, 0.22 + power * 0.2, 0.35 + power * 0.4, 0.9, pan); thump(ctx.currentTime, 120, 50, 0.14, 0.25 + power * 0.35); } },
     splat(size, pan) {

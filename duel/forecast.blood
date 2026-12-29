@@ -26,6 +26,26 @@ pub fn jet_range(power: f32) -> f32 {
     (215.0 + 175.0 * power) * (1.0 - std.f32.exp(-0.7 * time)) / 0.7
 }
 
+/// Where something would seem to be if shots flew straight, so the rest of the forecast can pretend
+/// they do.
+priv fn World.unbend(w: World, dx: f32, dy: f32, speed: f32) -> (f32, f32) {
+    let turn: f32 = 0.0 - w.bend_at(length(dx, dy), speed)
+    if turn == 0.0 { return (dx, dy) }
+    (dx * turn.cos() - dy * turn.sin(), dx * turn.sin() + dy * turn.cos())
+}
+
+/// How far along its path a shot gets before it meets a wall.
+priv fn World.flight_path(w: World, x: f32, y: f32, ux: f32, uy: f32, speed: f32, range: f32) -> f32 {
+    let t: f32 = 0.0
+    while t < range {
+        let turn: f32 = w.bend_at(t, speed)
+        let room: f32 = 0.0 - w.wall_at(x + (ux * turn.cos() - uy * turn.sin()) * t, y + (ux * turn.sin() + uy * turn.cos()) * t)
+        if room < 1.0 && t > 8.0 { return t }
+        t += std.f32.clamp(room * 0.8, 1.5, 14.0)
+    }
+    range
+}
+
 pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> Forecast {
     let me: Heart = w.hearts[p]
     let d: f32 = length(aim_x, aim_y)
@@ -34,16 +54,15 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
     let uy: f32 = aim_y / d
     let cost: f32 = std.num.min(jet_drops(power), me.held).to_f32()
     let speed: f32 = 215.0 + 175.0 * power
-    let range: f32 = std.f32.min(jet_range(power), 299.0)
+    let range: f32 = w.flight_path(me.x, me.y, ux, uy, speed, std.f32.min(jet_range(power), 299.0))
     // Enemy blood in the jet's path, counted in six-unit slices.
     let slices: [f32; 50] = [0.0; 50]
     let side: u8 = (p + 1).to_u8()
     for i: u64 in 0..DROPS {
         let o: u8 = w.owner[i]
-        if o == 0 || o == side || w.flight[i] > 0.0 { continue }
+        if o == 0 || o == side || o == GONE || w.flight[i] > 0.0 { continue }
         let foe: Heart = w.hearts[o.to_u64() - 1]
-        let ax: f32 = w.x[i] - me.x
-        let ay: f32 = w.y[i] - me.y
+        let (ax, ay) = w.unbend(w.x[i] - me.x, w.y[i] - me.y, speed)
         let first: f32 = ax * ux + ay * uy
         if first < 0.0 || first > range { continue }
         // The pool keeps drifting while the jet is on its way.
@@ -59,8 +78,7 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
         let foe: Heart = w.hearts[q]
         if q == p || foe.active == 0 { continue }
         let late: f32 = length(foe.x - me.x, foe.y - me.y) / speed
-        let ax: f32 = foe.x + foe.vx * late - me.x
-        let ay: f32 = foe.y + foe.vy * late - me.y
+        let (ax, ay) = w.unbend(foe.x + foe.vx * late - me.x, foe.y + foe.vy * late - me.y, speed)
         let along: f32 = ax * ux + ay * uy
         if along > 0.0 && (ax * uy - ay * ux).abs() < HEART_RADIUS { heart_at = std.f32.min(heart_at, along) }
     }

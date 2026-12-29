@@ -2,7 +2,7 @@
 
 # Blood for Blood
 
-A 90-second liquid duel in the browser. Your blood is your health, your ammo and your score: whoever holds the most at the end wins.
+A liquid duel in the browser. Your blood is your health, your ammo and your score: whoever holds the most after 90 seconds wins. Win, and the vessel tips and pours you into the next one, until you reach the Heart.
 
 The liquid, the rules and the CPU rival are written in [Blood](https://blood-lang.org/) and compiled to WebAssembly. JavaScript handles input, WebGL drawing and sound.
 
@@ -20,7 +20,29 @@ Then open <http://localhost:8137>.
 | Aim | Mouse | Right thumb | Right stick |
 | Fire | Hold to charge, release | Hold to charge, let go | Right trigger |
 
-`P` pauses, `M` mutes and `R` starts a rematch.
+`P` pauses, `M` mutes and `R` fights again after a loss.
+
+## The run
+
+You start in the Basin. After each win the vessel tips over two spouts, and you swim down the one you want. The last pour always leads to the Heart.
+
+| Duel | Vessel | Rivals | What it does |
+|---|---|---|---|
+| 1 | Basin | Black bile | Nothing. Learn to fight |
+| 2 | Drain | Yellow bile | Loose blood runs away down a hole |
+| 2 | Hourglass | Phlegm | Blood runs from bulb to bulb, and the glass keeps turning |
+| 2 | Sieve | Black bile | Pegs break up shots |
+| 3 | Centrifuge | Black and yellow bile | Everything flies to the rim, and shots bend |
+| 3 | Star | Yellow bile and phlegm | Blood seeps into dead ends |
+| 3 | Cradle | Black bile and phlegm | It rocks, and the blood sloshes |
+| 4 | Heart | All three | Valves open on every beat and push everyone round its four chambers |
+
+- **You carry your blood** from duel to duel, between 300 and 620 drops of it.
+- **What you don't bring, your rivals get.**
+- **Lose, and you get one more try.** Each win gives you a new one.
+- **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather.
+
+To start part of the way along, add `?vessel=4&carry=450` to the address. Vessels are numbered from 0, in the order above.
 
 ## Rules
 
@@ -45,15 +67,20 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 
 | Path | Contents |
 |---|---|
-| `duel/world.blood` | Match state and the Basin |
+| `duel/world.blood` | Match state, and who starts where |
+| `duel/vessel.blood` | The shapes of the vessels, their pipes and valves |
+| `duel/currents.blood` | What each vessel does to the blood in it |
+| `duel/pour.blood` | Tipping one vessel into the next |
+| `duel/paths.blood` | Finding a way round walls |
 | `duel/fluid.blood` | The liquid |
 | `duel/rules.blood` | Jets, soaking up, clashes, winning |
 | `duel/forecast.blood` | What the shot you're charging will do |
-| `duel/rival.blood` | The CPU rival, which adjusts to how well you do |
+| `duel/rival.blood` | The CPU rivals |
 | `duel/balance.blood` | Simulated matches for tuning |
 | `web/` | The page, renderer, input and sound |
+| `web/run.js` | The order of the vessels, their difficulty and their portraits |
 | `web/title.js` | Writes the title as liquid for the renderer |
-| `web/art/` | The two hearts, whole and cracked |
+| `web/art/` | The four hearts, whole and cracked |
 
 ## License
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Blood for Blood</title>
-<meta name="description" content="A 90-second liquid duel. Your blood is your health, your ammo and your score.">
+<meta name="description" content="A liquid duel in four vessels. Your blood is your health, your ammo and your score, and you carry it with you to the Heart.">
 <meta name="theme-color" content="#130a0b">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -20,8 +20,9 @@
 <header id="hud">
   <div class="score you"><img src="art/heart-you.webp" alt=""><span>You</span><b id="held-you">500</b><svg class="crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg></div>
   <time id="clock">1:30</time>
-  <div class="score rival"><svg class="crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><b id="held-rival">500</b><span>Rival</span><img src="art/heart-rival.webp" alt=""></div>
-  <div id="vial" aria-hidden="true"><i id="vial-you"></i><i id="vial-rival"></i></div>
+  <div id="rivals"></div>
+  <div id="vial" aria-hidden="true"></div>
+  <ol id="route" aria-label="Your run"></ol>
 </header>
 
 <p id="hint" role="status"></p>
@@ -29,7 +30,7 @@
 
 <main id="title" class="panel">
   <h1>Blood for Blood</h1>
-  <p class="pitch">Your blood is your health, your ammo and your score. Hold the most after 90 seconds.</p>
+  <p class="pitch">Your blood is your health, your ammo and your score. Win, and it pours into the next vessel.</p>
   <button id="start" type="button">Start the duel</button>
   <dl class="keys">
     <div><dt><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/></svg>Swim</dt><dd class="keyboard">WASD or arrow keys</dd><dd class="thumbs">Left thumb</dd></div>
@@ -42,13 +43,16 @@
   <img id="trophy" src="art/heart-you.webp" alt="">
   <h2 id="verdict"></h2>
   <p class="pitch" id="tally"></p>
-  <button id="again" type="button">Rematch</button>
+  <button id="again" type="button">Fight again</button>
+  <button id="over" type="button">Start a new run</button>
 </section>
 
 <section id="paused" class="panel">
   <h2>Paused</h2>
   <button id="resume" type="button">Keep fighting</button>
 </section>
+
+<div id="spouts"></div>
 
 <nav id="tools">
   <button id="pause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
