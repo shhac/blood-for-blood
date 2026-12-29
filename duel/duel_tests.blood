@@ -1233,31 +1233,67 @@ test "nobody can lose the practice round, however much they shoot" {
     assert w.hearts[1].jet_left == 0
 }
 
-/// Plays the skin for a minute and a half, lying still over the cut, with or without germs about.
-priv fn tended(clean: bool) -> World {
+/// Sews up the skin by weaving along the cuts, or lies about doing nothing, with or without germs.
+priv fn sewn(clean: bool, sews: bool) -> World {
     let w = World.basin(2)
     w.restart(2, SKIN, 500, 0)
-    for f: u64 in 0..5400 {
+    let over: f32 = 1.0
+    for _f: u64 in 0..5400 {
         if w.phase != PLAYING { break }
         if clean { for g: u64 in 0..GERMS { w.germs[g].on = 0 } }
-        let (x, y) = w.stitch_at((f / 900 * 2 + 1) % STITCHES)
-        let dx: f32 = x - w.hearts[0].x
-        let dy: f32 = y - w.hearts[0].y
-        let d: f32 = length(dx, dy) + 0.001
-        w.inputs[0].move_x = if d > 6.0 { dx / d } else { 0.0 }
-        w.inputs[0].move_y = if d > 6.0 { dy / d } else { 0.0 }
+        let shut: u32 = w.shut()
+        if sews {
+            let at: u64 = 0
+            while at < STITCHES - 1 && w.mend[at] > 0.0 { at += 1 }
+            let (x, y) = w.stitch_at(at)
+            let dx: f32 = x - w.hearts[0].x
+            let dy: f32 = y + over * 18.0 - w.hearts[0].y
+            let d: f32 = length(dx, dy) + 0.001
+            if d < 6.0 { over = 0.0 - over }
+            w.inputs[0].move_x = dx / d
+            w.inputs[0].move_y = dy / d
+        }
         w.frame()
+        // Nothing undoes a stitch.
+        assert w.shut() >= shut
         for g: u64 in 0..GERMS { assert w.germs[g].on == 0 || w.wall_at(w.germs[g].x, w.germs[g].y) < 1.0 }
     }
     w
 }
 
-test "lying still over the cut closes it, if the germs let you" {
-    let clean = tended(true)
-    assert clean.winner == 1
-    assert clean.shut() == STITCHES.to_u32()
-    assert clean.hearts[0].held > 150
-    assert tended(false).winner == 2
+test "crossing the cuts sews them up, and the round ends with the last stitch" {
+    let w = sewn(true, true)
+    assert w.winner == 1
+    assert w.shut() == STITCHES.to_u32()
+    assert w.knitted == STITCHES.to_u32()
+    assert w.hearts[0].held > 300
+    assert w.time_left > 550.0
+}
+
+test "left alone, the germs dig their way into the cuts" {
+    let w = sewn(false, false)
+    assert w.winner == 2
+    assert w.got_in == INFECTS
+    assert w.shut() == 0
+}
+
+test "a germ dug into the cut snags the thread, but only just there" {
+    let w = World.basin(2)
+    w.restart(2, SKIN, 500, 0)
+    for g: u64 in 0..GERMS { w.germs[g].on = 0 }
+    let (x, y) = w.stitch_at(4)
+    w.germs[0] = Germ { x, y, vx: 0.0, vy: 0.0, life: 1.0, age: 0.0, dug: 0.5, on: 1 }
+    for s: u64 in 4..6 {
+        let (sx, sy) = w.stitch_at(s)
+        for side: u64 in 0..2 {
+            w.hearts[0].x = sx
+            w.hearts[0].y = sy + (if side == 0 { 14.0 } else { -14.0 })
+            w.tend(0.001)
+        }
+    }
+    assert w.snags == 1
+    assert w.mend[4] == 0.0
+    assert w.mend[5] > 0.0
 }
 
 test "in the Basin a rival that's well ahead leaves loose blood for a person, but not for another CPU" {

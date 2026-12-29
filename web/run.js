@@ -14,7 +14,7 @@ export const VESSELS = [
   { name: 'The dish', skill: 0, rule: 'Smash or shoot a jar to keep what’s inside' },
   { name: 'Syringe', skill: 65, rule: 'The plunger closes in. Mind the needle' },
   { name: 'Wound', skill: 60, rule: 'Spilled blood sets hard. Shoot through it' },
-  { name: 'Skin', skill: 0, rule: 'Close the cut before the time runs out' },
+  { name: 'Skin', skill: 0, rule: 'Sew up both cuts before the germs get in' },
 ];
 /// The ones where the view follows you. They drain through holes in the floor instead of tipping.
 export const BIG = [CENTRIFUGE, STAR, HEART_VESSEL, WOUND];

@@ -333,6 +333,72 @@ vec2 grooves(vec2 w) {
   return ring(q, 30.0) + ring(q, 33.5);
 }
 
+// Living skin, close to. It fills the screen: there's no dish here.
+// How near the cuts this is, from 0 to 1. The numbers match cut_line in ../duel/skin.blood.
+float sore(vec2 w) {
+  float near = 1e3;
+  for (int k = 0; k < 2; k++) {
+    vec4 cut = k == 0 ? vec4(-66.0, -36.0, -0.14, 90.0) : vec4(84.0, 48.0, 0.38, 70.0);
+    vec2 q = w - world * 0.5 - cut.xy;
+    float along = q.x * cos(cut.z) + q.y * sin(cut.z), off = q.y * cos(cut.z) - q.x * sin(cut.z) - 9.0 * sin(along * 0.031 + 0.4);
+    near = min(near, length(vec2(max(abs(along) - cut.w, 0.0), off)));
+  }
+  return 1.0 - smoothstep(4.0, 44.0, near + (cloud(w * 0.07) - 0.5) * 26.0);
+}
+// Skin is tiled with tiny plates. Returns the way down into the nearest line between two of them, then how
+// deep in it this is, for plates about 1 across.
+vec3 plates(vec2 g) {
+  vec2 cell = floor(g), q = fract(g), near = vec2(0.0), next = vec2(0.0);
+  float a = 9.0, b = 9.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 c = vec2(i % 3 - 1, i / 3 - 1), at = c + 0.5 + (vec2(hash(cell + c), hash(cell + c + 17.0)) - 0.5) * 0.85 - q;
+    float d = dot(at, at);
+    if (d < a) { b = a; next = near; a = d; near = at; } else if (d < b) { b = d; next = at; }
+  }
+  vec2 way = normalize(next - near + 1e-4);
+  return vec3(way, 1.0 - smoothstep(0.0, 0.24, dot(0.5 * (near + next), way)));
+}
+vec3 flesh(vec2 w) {
+  vec2 warp = vec2(cloud(w * 0.05), cloud(w * 0.05 + 13.0)) * 9.0;
+  mat2 lean = mat2(0.90, 0.44, -0.44, 0.90);
+  // The plates stretch the way the skin does, with longer creases running between bunches of them.
+  vec3 small = plates(lean * (w + warp) * vec2(0.20, 0.31)), wide = plates(lean * (w + warp * 1.6) * vec2(0.045, 0.085) + 40.0);
+  float soft = cloud(w * 0.028 + 60.0), puff = cloud(w * 0.017 + 3.0), pink = sore(w), taut = 1.0 - 0.75 * pink;
+  vec2 slope = small.xy * lean * small.z * -0.24 * (0.45 + 0.75 * soft) * taut + wide.xy * lean * wide.z * -0.22 * taut;
+  slope += vec2(cloud((w + vec2(5.0, 0.0)) * 0.017 + 3.0) - puff, cloud((w + vec2(0.0, 5.0)) * 0.017 + 3.0) - puff) * 3.4;
+  vec3 n = normalize(vec3(-slope, 1.0)), l = normalize(vec3(light, 0.85));
+  // Peach on top, with blood showing through from underneath in blotches.
+  vec3 base = mix(vec3(0.985, 0.775, 0.655), vec3(0.955, 0.625, 0.530), smoothstep(0.25, 0.80, cloud(w * 0.021 + 7.0) * 0.7 + cloud(w * 0.11) * 0.3));
+  base = mix(base, vec3(0.93, 0.36, 0.31), 0.62 * pink);
+  // Light gets into the lines and comes out red, so they're never grey.
+  base = mix(base, base * vec3(0.90, 0.70, 0.64), min(small.z * 0.36 * (0.4 + 0.8 * soft) + wide.z * 0.38, 1.0) * taut);
+  base *= 0.97 + 0.06 * cloud(w * 0.9);
+  // A pore here and there, where plates meet.
+  vec2 g = w / 13.0, cell = floor(g), at = (fract(g) - 0.5 - (vec2(hash(cell), hash(cell + 5.0)) - 0.5) * 0.7) * 13.0;
+  base = mix(base, base * vec3(0.72, 0.48, 0.43), 0.6 * step(0.35, hash(cell + 8.0)) * (1.0 - smoothstep(0.25, 0.95, length(at))));
+  base *= 0.56 + 0.60 * max(dot(n, l), 0.0);
+  // It has a little oil on it.
+  base += pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 18.0) * vec3(1.0, 0.90, 0.82) * (0.10 + 0.10 * pink);
+  // Fine hairs, all combed the same way, each out of a dimple of its own.
+  for (int i = 0; i < 9; i++) {
+    vec2 c = floor(w / 46.0) + vec2(i % 3 - 1, i / 3 - 1);
+    if (hash(c + 21.0) < 0.42) continue;
+    vec2 q = w - (c + 0.5 + (vec2(hash(c + 1.0), hash(c + 6.0)) - 0.5) * 0.9) * 46.0;
+    float turn = 0.62 + (hash(c + 3.0) - 0.5) * 0.45, far = 24.0 + 16.0 * hash(c + 7.0);
+    vec2 way = vec2(cos(turn), sin(turn));
+    base = mix(base, base * vec3(0.66, 0.42, 0.38), 0.75 * (1.0 - smoothstep(0.5, 2.0, length(q))));
+    float t = dot(q, way) / far;
+    if (t < 0.0 || t > 1.0) continue;
+    float bend = (4.0 + 5.0 * hash(c + 11.0)) * t * t, off = dot(q, vec2(-way.y, way.x)) - bend, thin = 0.50 * (1.0 - t) + 0.05;
+    // It stands off the skin, so its shadow parts from it towards the tip.
+    base *= 1.0 - 0.20 * (1.0 - t) * exp(-pow((off - 0.6 - 3.0 * t) * (1.3 - 0.8 * t), 2.0));
+    base = mix(base, mix(vec3(0.27, 0.14, 0.09), vec3(0.52, 0.32, 0.20), t), (1.0 - smoothstep(thin - px * 0.5, thin + px, abs(off))) * (0.95 - 0.55 * t));
+  }
+  // Seen as if through a glass, so it falls into shadow round the edge.
+  vec2 v = (w - seen.xy) / seen.zw - 0.5;
+  return base * (1.0 - 0.55 * smoothstep(0.38, 0.76, length(v)));
+}
+
 vec3 porcelain(vec2 w, float d) {
   vec2 c = (w - world * 0.5) / world;
   vec3 base = mix(vec3(0.885, 0.85, 0.80), vec3(0.965, 0.945, 0.91), 0.5 - dot(c, light) * 0.9);
@@ -361,16 +427,7 @@ vec3 porcelain(vec2 w, float d) {
     float tick = (1.0 - smoothstep(0.45 - px, 0.45 + px + 0.15, abs(s - n * 11.0))) * smoothstep(64.0 - 11.0 * big - px, 64.0 - 11.0 * big + px, side) * (1.0 - smoothstep(72.0 - px, 72.0 + px, side));
     base = mix(base, vec3(0.13, 0.22, 0.27), tick * in_ * 0.62);
   }
-  if (vessel == 11) {
-    // Skin: warm, creased and mottled, and sore round the cut.
-    mat2 lean = mat2(0.80, 0.60, -0.60, 0.80);
-    float crease = cloud(lean * w * vec2(0.05, 0.13) + cloud(w * 0.035) * 3.0), mottle = cloud(lean * w * 0.045 + 7.0);
-    base = mix(base, base * vec3(0.98, 0.80, 0.70), 0.75);
-    base *= 1.0 - 0.07 * smoothstep(0.30, 0.75, crease);
-    base = mix(base, base * vec3(1.03, 0.90, 0.86), smoothstep(0.35, 0.75, mottle) * 0.7);
-    float sore = 1.0 - smoothstep(6.0, 46.0, abs(w.y - world.y * 0.5 - 20.0 * sin((w.x - world.x * 0.5) / 100.0 * 2.7 + 0.4)));
-    base = mix(base, base * vec3(1.02, 0.66, 0.60), 0.75 * sore * (1.0 - smoothstep(98.0, 122.0, abs(w.x - world.x * 0.5))));
-  }
+  if (vessel == 11) base = flesh(w);
   if (vessel == 10) {
     // Raw flesh, redder and rougher towards the edge.
     float grain = cloud(w * vec2(0.05, 0.16) + cloud(w * 0.04) * 4.0);
@@ -381,7 +438,7 @@ vec3 porcelain(vec2 w, float d) {
     base = mix(base, vec3(0.98, 0.34, 0.16), min(t.x, 1.0) * 0.85);
     base = mix(base, vec3(0.20, 0.0, 0.015), t.y);
   }
-  vec4 glaze = texture(ware, w / world);
+  vec4 glaze = vessel == 11 ? vec4(cloud(w * 0.3), cloud(w * 0.3 + 9.0), 0.5, 1.0) : texture(ware, w / world);
   float k = glaze.a * 6.0;
   float seam = 1.0 - smoothstep(0.45, 0.45 + max(px, 0.25), k);
   base *= 1.0 - 0.16 * exp(-k * 1.3);
@@ -389,7 +446,7 @@ vec3 porcelain(vec2 w, float d) {
   // Old blood dries darker at its edge, and fresh smears stay wet enough to shine.
   // Its edge wanders a little, as liquid does when it creeps over a glaze.
   vec2 uv = clamp((w + (glaze.rg - 0.5) * 3.4) / world, 0.0, 1.0);
-  vec4 s = texture(stain, uv);
+  vec4 s = texture(stain, uv) * (vessel == 11 ? step(0.0, -wall(w)) : 1.0);
   vec2 e = vec2(0.9) / world;
   vec4 gx = texture(stain, uv + vec2(e.x, 0)) - texture(stain, uv - vec2(e.x, 0));
   vec4 gy = texture(stain, uv + vec2(0, e.y)) - texture(stain, uv - vec2(0, e.y));
@@ -562,7 +619,7 @@ vec4 stopper(vec2 w, float inside) {
 void main() {
   vec2 w = origin + toWorld * gl_FragCoord.xy;
   face = plunger.x;
-  float d = wall(w);
+  float d = vessel == 11 ? -60.0 : wall(w);
   vec3 c;
   if (floating) {
     // Only the title: its liquid, and the shadow it drops on whatever is below.
@@ -728,6 +785,16 @@ void main() {
   // The colour of whatever pool this is under.
   vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
   vec3 l = normalize(vec3(light, 0.85));
+  if (kind > 9.5) {
+    // Gold thread: two strands twisted together, lying on top of everything.
+    float s = side.x, a = abs(s), aa = px / half_, core = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, a);
+    if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.50 * (1.0 - smoothstep(0.5, 1.25, a)) * fade); return; }
+    float twist = fract(side.y * 0.42 + s * 0.42) - 0.5;
+    vec3 n = normalize(vec3(normalize(norm) * (s + twist * 0.9), sqrt(max(1.0 - s * s, 0.0)) + 0.25));
+    vec3 body = GOLD * vec3(1.0, 0.93, 0.85) * (0.34 + 0.95 * max(dot(n, l), 0.0)) * mix(0.55, 1.0, smoothstep(0.5, 0.36, abs(twist))) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * vec3(1.0, 0.78, 0.42) * 0.55;
+    color = vec4(body, 1.0) * core * fade;
+    return;
+  }
   if (kind > 0.5) {
     if (kind > 8.5) {
       // A germ: a glassy bag with a dark heart to it, hairs all round and a wobble as it goes.

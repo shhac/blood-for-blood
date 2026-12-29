@@ -248,7 +248,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .practising[data-screen="play"] #skip, [data-screen="title"] #practise:not([hidden]) { display: block; }
 /* The practice round has no clock to watch or run to follow. */
 .practising #route, .site #route, .site .crown { visibility: hidden; }
-.practising #clock { font-size: 28px; }
+.practising #clock, .site #clock { font-size: 28px; }
 #tools { position: fixed; right: var(--edge); bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 4px; }
 #tools button { width: 44px; height: 44px; padding: 10px; border-radius: 50%; background: none; color: var(--bone-dim); touch-action: manipulation; }
 #tools button:hover { color: var(--bone); }
@@ -321,5 +321,5 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   #did { font-size: 14px; }
 }
 @media (max-width: 380px) { #hint { font-size: 14px !important; } .score b { font-size: 21px; } .score img { width: 32px; height: 32px; } }
-@media (max-width: 480px) { .pitch { font-size: 16px; } #clock { font-size: 34px; } }
+@media (max-width: 480px) { .pitch { font-size: 16px; } #clock { font-size: 34px; } .site #clock { font-size: 22px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

@@ -317,6 +317,8 @@ priv fn World.shape(w: World, x: f32, y: f32) -> f32 {
         8 => round_box(cx, cy, 122.0, 84.0, 72.0)
         9 => w.barrel(x, y)
         10 => w.gash(x, y)
+        // The skin runs on past the edge of the screen, so nobody sees where the blood stops.
+        11 => round_box(x - w.wide * 0.5, y - w.high * 0.5, w.wide * 0.5, w.high * 0.5, 60.0)
         _ => round_box(cx, cy, 160.0, 90.0, CORNER)
     }
 }
@@ -331,10 +333,10 @@ priv fn peg(k: u64) -> (f32, f32) {
 }
 
 /// True when walls can come between two places, so rivals have to find a way round.
-pub fn World.winding(w: World) -> bool { w.vessel == HOURGLASS || w.vessel == SIEVE || (roams(w.vessel) && w.vessel != WOUND) }
+pub fn World.winding(w: World) -> bool { w.vessel == HOURGLASS || w.vessel == SIEVE || (roams(w.vessel) && w.vessel != WOUND && w.vessel != SKIN) }
 
 /// True for vessels too big for the screen, where the view follows you.
-pub fn roams(vessel: u32) -> bool { vessel == CENTRIFUGE || vessel == STAR || vessel == HEART || vessel == WOUND }
+pub fn roams(vessel: u32) -> bool { vessel == CENTRIFUGE || vessel == STAR || vessel == HEART || vessel == WOUND || vessel == SKIN }
 
 /// Samples the vessel into the grid and hangs its valves.
 pub fn World.build(mut w: World) {
