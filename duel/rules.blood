@@ -109,8 +109,51 @@ pub fn World.frame(mut w: World) {
         for p: u64 in 0..SIDES { w.drink(p, SUBSTEP * 2.0 * CUT_EVERY.to_f32()) }
         w.step_acid(SUBSTEP * 2.0 * CUT_EVERY.to_f32())
     }
+    if w.practice == 1 {
+        for p: u64 in 0..SIDES { w.top_up(p, PRACTICE_LEAST, 2) }
+        return
+    }
+    // Most people shoot themselves dry the first time they play.
+    if w.first_lesson() { w.top_up(0, BASIN_LEAST, 1) }
     w.time_left = std.f32.max(w.time_left - SUBSTEP * 2.0, 0.0)
     w.judge()
+}
+
+/// Turns the duel into a practice round: your rival only sits there, the clock stands still and nobody
+/// can lose.
+pub fn World.go_easy(mut w: World) {
+    w.practice = 1
+    for p: u64 in 0..SIDES {
+        w.brains[p].on = 0
+        w.inputs[p] = no_input()
+    }
+}
+
+/// Whether this is a person up against the CPU in the Basin, which goes easy on them.
+pub fn World.first_lesson(w: World) -> bool { w.vessel == BASIN && w.brains[0].on == 0 && w.brains[1].on == 1 }
+
+/// Whether the Basin's rival has had enough. Once it's ahead it leaves loose blood for you, and shots that
+/// miss don't feed it.
+pub fn World.full_up(w: World) -> bool { w.first_lesson() && w.hearts[1].held > w.hearts[0].held + SATED }
+
+/// Sends the nearest loose blood swimming back to a heart that holds less than `least`, up to `most` drops at once.
+priv fn World.top_up(mut w: World, p: u64, least: u32, most: u32) {
+    let h: Heart = w.hearts[p]
+    if h.active == 0 || h.held >= least { return }
+    for _n: u32 in 0..most {
+        let best: f32 = 1.0e9
+        let found: u64 = DROPS
+        for i: u64 in 0..DROPS {
+            if w.owner[i] != 0 || w.flight[i] > 0.0 { continue }
+            let d: f32 = length(w.x[i] - h.x, w.y[i] - h.y)
+            if d < best {
+                best = d
+                found = i
+            }
+        }
+        if found == DROPS { return }
+        w.call_home(found, p, 1.6)
+    }
 }
 
 /// Works out how the shot you're winding up will bend, so the aim line can show it.
@@ -434,6 +477,7 @@ pub fn World.spray(mut w: World, i: u64, vx: f32, vy: f32) {
 /// Any that miss everything turn loose where they stop.
 pub fn World.land_jets(mut w: World, dt: f32) {
     let near: [u32; 64] = [0; 64]
+    let full: bool = w.full_up()
     for i: u64 in 0..DROPS {
         if w.flight[i] <= 0.0 { continue }
         let mine: u8 = w.owner[i]
@@ -470,7 +514,10 @@ pub fn World.land_jets(mut w: World, dt: f32) {
                 w.hearts[q].vx += w.vx[i] * shove
                 w.hearts[q].vy += w.vy[i] * shove
             }
-            if w.punch[i] < ONE_PUNCH {
+            if w.punch[i] < ONE_PUNCH && theirs == 2 && full {
+                w.loosen(i, w.vx[i] * -0.3, w.vy[i] * -0.3)
+                w.soak[i] = -0.15
+            } else if w.punch[i] < ONE_PUNCH {
                 w.owner[i] = theirs
                 w.flight[i] = 0.0
                 w.soak[i] = 0.0
@@ -623,6 +670,7 @@ priv fn World.strike_heart(mut w: World, i: u64, mine: u8) -> bool {
         if !w.holds(p) { w.spill(p, 1 + (h.held.to_f32() / 250.0 * bleeds(h.clot)).to_u32()) }
         w.wrench(p)
         w.heart_hits += 1
+        w.hearts[p].struck += 1
         w.hearts[mine.to_u64() - 1].strikes += 1
         return true
     }
@@ -636,6 +684,7 @@ pub fn slack(vessel: u32) -> f32 { if vessel == HEART { SLACK_HEART } else if ro
 pub fn World.soak_up(mut w: World, dt: f32) {
     let leash: [f32; 5] = [0.0; 5]
     let slack: f32 = slack(w.vessel)
+    let full: bool = w.full_up()
     for p: u64 in 0..SIDES { leash[p] = w.reach(p) * 1.7 + slack }
     for i: u64 in 0..DROPS {
         if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }
@@ -649,7 +698,7 @@ pub fn World.soak_up(mut w: World, dt: f32) {
             }
         } else if w.soak[i] < 0.0 {
             w.soak[i] = std.f32.min(w.soak[i] + dt, 0.0)
-        } else if w.touch[i] == 0 || w.touch[i] == 255 {
+        } else if w.touch[i] == 0 || w.touch[i] == 255 || (full && w.touch[i] == 2) {
             w.soak[i] = std.f32.max(w.soak[i] - dt, 0.0)
         } else {
             w.soak[i] += dt

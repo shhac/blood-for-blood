@@ -1,6 +1,6 @@
 // Every sound is synthesised, so there's nothing to download.
 export function makeSound() {
-  let ctx, out, world, muffle, hiss, charge, falls, glow, muted = false, lastSplat = 0, lastCrack = 0;
+  let ctx, out, world, front, back, muffle, hiss, charge, falls, glow, muted = false, nextSplat = 0, nextDrip = 0, lastSplat = -9, owed = 0, lastCrack = 0;
   const start = () => {
     if (ctx) { ctx.resume(); return; }
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -15,6 +15,24 @@ export function makeSound() {
     muffle.frequency.value = 18000;
     world = ctx.createGain();
     world.connect(muffle).connect(out);
+    // What you're winding up and the small splashes, which duck out of the way of a big blow.
+    back = ctx.createGain();
+    back.connect(world);
+    // Blows that matter. They stay clear when the rest goes muffled, and the basin gives a little of them back.
+    front = ctx.createGain();
+    front.connect(out);
+    const thin = ctx.createBiquadFilter(), dull = ctx.createBiquadFilter();
+    thin.type = 'highpass';
+    thin.frequency.value = 450;
+    dull.type = 'lowpass';
+    dull.frequency.value = 3800;
+    for (const [after, loud] of [[0.023, 0.095], [0.041, 0.055]]) {
+      const d = ctx.createDelay(0.1), g = ctx.createGain();
+      d.delayTime.value = after;
+      g.gain.value = loud;
+      front.connect(d).connect(g).connect(thin);
+    }
+    thin.connect(dull).connect(out);
     hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = hiss.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -26,17 +44,17 @@ export function makeSound() {
     pipe.type = 'bandpass';
     pipe.Q.value = 1.6;
     pipe.frequency.value = 220;
-    pulse.gain.value = 0.55;
-    depth.gain.value = 0.45;
+    pulse.gain.value = 0.74;
+    depth.gain.value = 0.24;
     beat.frequency.value = 3;
     strain.frequency.value = 62;
     hum.gain.value = 0.22;
     level.gain.value = 0;
     beat.connect(depth).connect(pulse.gain);
-    rush.connect(pipe).connect(pulse).connect(level).connect(world);
+    rush.connect(pipe).connect(pulse).connect(level).connect(back);
     strain.connect(hum).connect(pulse);
     for (const n of [rush, beat, strain]) n.start();
-    charge = { pipe, beat, strain, level, bubble: 0 };
+    charge = { pipe, beat, strain, level, bubble: 0, rate: 1, on: false };
     // A thin wash under the slurping, so the gulps don't sound cut out of silence.
     falls = { level: ctx.createGain(), sip: 0, glug: 0 };
     falls.level.gain.value = 0;
@@ -62,7 +80,7 @@ export function makeSound() {
       o.start();
     }
   };
-  const thump = (at, from, to, long, loud, shape = 'sine') => {
+  const thump = (at, from, to, long, loud, shape = 'sine', into = out) => {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = shape;
     o.frequency.setValueAtTime(from, at);
@@ -70,12 +88,14 @@ export function makeSound() {
     g.gain.setValueAtTime(0.0001, at);
     g.gain.exponentialRampToValueAtTime(loud, at + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, at + long);
-    o.connect(g).connect(out);
+    o.connect(g).connect(into);
     o.start(at);
     o.stop(at + long + 0.02);
   };
-  const wet = (from, to, long, loud, q = 1.2, pan = 0) => {
-    const at = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  // Noise through a gap. With `body` it has a shoulder and a tail, so it lands like something heavy and
+  // wet; without, it's gone almost as soon as it starts.
+  const wet = (from, to, long, loud, q = 1.2, pan = 0, { at = ctx.currentTime, body = false, into = world } = {}) => {
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = hiss;
     s.loop = true;
     f.type = 'bandpass';
@@ -83,11 +103,15 @@ export function makeSound() {
     f.frequency.setValueAtTime(from, at);
     f.frequency.exponentialRampToValueAtTime(to, at + long);
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(loud, at + 0.012);
+    if (body) {
+      g.gain.linearRampToValueAtTime(loud, at + Math.min(0.006, long * 0.1));
+      g.gain.exponentialRampToValueAtTime(loud * 0.48, at + long * 0.30);
+      g.gain.exponentialRampToValueAtTime(loud * 0.09, at + long * 0.72);
+    } else g.gain.exponentialRampToValueAtTime(loud, at + Math.min(0.012, long * 0.3));
     g.gain.exponentialRampToValueAtTime(0.0001, at + long);
     const p = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
     if (p.pan) p.pan.value = pan;
-    s.connect(f).connect(g).connect(p).connect(world);
+    s.connect(f).connect(g).connect(p).connect(into);
     s.start(at, Math.random() * 0.5);
     s.stop(at + long + 0.02);
   };
@@ -129,21 +153,29 @@ export function makeSound() {
     chop.connect(g).connect(world);
     for (const n of [s, lfo]) { n.start(at, n === s ? Math.random() * 0.5 : undefined); n.stop(at + long + 0.1); }
   };
+  // Something ceramic being struck: a note and the odd-sized ones above it, which die away first.
+  const ring = (at, f, k) => { for (const [up, loud, long] of [[1, 0.17, 1.35], [2.71, 0.095, 0.82], [4.16, 0.052, 0.47], [6.38, 0.024, 0.23]]) thump(at, f * up, f * up * 0.998, long, loud * k, 'sine', front); };
+  // Everything in the background drops back for a moment.
+  const duck = (to = 0.42) => { const t = ctx.currentTime, g = back.gain; g.cancelScheduledValues(t); g.setTargetAtTime(to, t, 0.008); g.setTargetAtTime(1, t + 0.085, 0.065); };
+  const any = (a, b) => a + Math.random() * (b - a);
+  // A blow to a heart needs a moment to itself, so the splashes round it stay light.
+  const clear = (at) => { nextSplat = Math.max(nextSplat, at + 0.24); lastSplat = at; owed *= 0.4; };
   const ready = () => ctx && ctx.state === 'running';
   return {
     start,
     mute(on) { muted = on; if (ctx) out.gain.setTargetAtTime(on ? 0 : 0.8, ctx.currentTime, 0.02); },
     // The lub-dub under everything. `fear` runs from 0, calm, to 1, nearly dead. Phone speakers can't
-    // play the low thump, so each beat also has a higher knock they can.
+    // play the low thump, so each beat also has a knock high enough for them.
     beat(fear) {
       if (!ready()) return;
-      const at = ctx.currentTime, loud = 0.30 + fear * 0.70, gap = 0.24 - fear * 0.09;
+      const at = ctx.currentTime, loud = 0.23 + fear * 0.34, gap = 0.24 - fear * 0.09;
       for (const [t, f, k] of [[at, 1, 1], [at + gap, 0.84, 0.68]]) {
         thump(t, 78 * f, 40 * f, 0.20, 0.75 * loud * k);
-        thump(t, 205 * f, 82 * f, 0.085, 0.42 * loud * k, 'triangle');
+        thump(t, 205 * f, 82 * f, 0.085, 0.32 * loud * k, 'triangle');
+        thump(t + 0.006, 485 * f, 315 * f, 0.065, (0.046 + fear * 0.05) * k, 'triangle');
       }
       // Close to death, the rest of the world goes muffled.
-      muffle.frequency.setTargetAtTime(fear > 0.75 ? 1100 : 18000, at, 0.25);
+      muffle.frequency.setTargetAtTime(fear > 0.75 ? 1800 : 18000, at, 0.25);
     },
     // After the last win the lub-dub turns into this: one deep, easy beat, with a broken chord rung over
     // it and a glow that swells and sinks. `n` counts the beats, and the chords go round every four. The
@@ -173,15 +205,18 @@ export function makeSound() {
       muffle.frequency.setTargetAtTime(18000, ctx.currentTime, 0.25);
     },
     // A fingernail on porcelain.
-    good() { if (ready()) for (const [f, k, long] of [[1310, 0.12, 0.16], [2170, 0.07, 0.11], [3540, 0.04, 0.07]]) thump(ctx.currentTime, f, f * 0.995, long, k); },
-    spoil(pan) { if (ready()) { wet(2600, 700, 0.16, 0.5, 3, pan); thump(ctx.currentTime, 330, 95, 0.2, 0.4, 'triangle'); } },
+    good() { if (ready()) { for (const [f, k, long] of [[1310, 0.14, 0.28], [2170, 0.075, 0.17], [3540, 0.035, 0.09]]) thump(ctx.currentTime, f, f * 0.995, long, k, 'sine', front); wet(3100, 1800, 0.035, 0.11, 1.4); } },
+    spoil(pan) { if (ready()) { wet(2600, 700, 0.10, 0.4, 3, pan); thump(ctx.currentTime, 210, 120, 0.11, 0.22, 'triangle'); sip(540, 250, 0.17, 0.48, 19); } },
     charging(level) {
       if (!ready()) return;
       const at = ctx.currentTime;
-      charge.level.gain.setTargetAtTime(level > 0 ? 0.16 + level * 0.34 : 0, at, 0.025);
+      charge.level.gain.setTargetAtTime(level > 0 ? 0.12 + level * 0.23 : 0, at, 0.025);
+      // No two wind-ups throb at quite the same rate.
+      if (level > 0 && !charge.on) charge.rate = any(0.94, 1.06);
+      charge.on = level > 0;
       if (level <= 0) return;
       charge.pipe.frequency.setTargetAtTime(220 + level * level * 620, at, 0.04);
-      charge.beat.frequency.setTargetAtTime(3 + level * 8, at, 0.04);
+      charge.beat.frequency.setTargetAtTime((3 + level * 8) * charge.rate, at, 0.04);
       charge.strain.frequency.setTargetAtTime(62 + level * 44, at, 0.04);
       if (at > charge.bubble) {
         bubble(0.05 + level * 0.09);
@@ -192,20 +227,20 @@ export function makeSound() {
     // final suck as it runs dry.
     pour(flow, last) {
       if (!ready()) return;
-      const at = ctx.currentTime, any = Math.random;
+      const at = ctx.currentTime, some = Math.random;
       falls.level.gain.setTargetAtTime(flow * 0.07, at, 0.08);
       if (last) { sip(300, 900, 0.42, 0.4, 17); falls.sip = at + 0.5; return; }
       if (flow < 0.08) return;
       if (at > falls.sip) {
-        const from = 260 + any() * 160;
-        sip(from, from * (1.5 + any() * 0.8), 0.12 + any() * 0.12, 0.27 + flow * 0.33, 11 + any() * 9);
-        falls.sip = at + 0.13 + any() * 0.14;
+        const from = 260 + some() * 160;
+        sip(from, from * (1.5 + some() * 0.8), 0.12 + some() * 0.12, 0.27 + flow * 0.33, 11 + some() * 9);
+        falls.sip = at + 0.13 + some() * 0.14;
       }
       if (at > falls.glug) {
-        const f = 105 + any() * 60;
-        thump(at, f, f * 1.8, 0.09 + any() * 0.05, 0.10 + flow * 0.10);
+        const f = 105 + some() * 60;
+        thump(at, f, f * 1.8, 0.09 + some() * 0.05, 0.10 + flow * 0.10);
         bubble(0.03 + flow * 0.05);
-        falls.glug = at + 0.16 + any() * 0.22;
+        falls.glug = at + 0.16 + some() * 0.22;
       }
     },
     // The Heart's own beat: its valves knock open, louder as time runs out.
@@ -214,20 +249,79 @@ export function makeSound() {
       const at = ctx.currentTime;
       thump(at, 92, 34, 0.32, 0.95 * loud);
       thump(at, 230, 90, 0.10, 0.45 * loud, 'triangle');
-      thump(at + 0.02, 760, 420, 0.05, 0.10 * loud);
+      // China on china, then a little let through.
+      thump(at + 0.018, 810, 730, 0.095, 0.27 * loud, 'sine', front);
+      thump(at + 0.026, 1760, 1730, 0.075, 0.12 * loud, 'sine', front);
+      wet(1250, 350, 0.18, 0.30 * loud, 1.3, 0, { body: true });
     },
     jet(power, pan) { if (ready()) { wet(700 + power * 500, 240, 0.22 + power * 0.2, 0.35 + power * 0.4, 0.9, pan); thump(ctx.currentTime, 120, 50, 0.14, 0.25 + power * 0.35); } },
+    // Blood landing. The first splash out of a lull has the weight. If more keep coming they run on
+    // underneath, unevenly, so a barrage doesn't rattle. What's skipped is owed to the next one.
     splat(size, pan) {
-      if (!ready() || ctx.currentTime - lastSplat < 0.045) return;
-      lastSplat = ctx.currentTime;
-      wet(420 + Math.random() * 500, 130, 0.09 + size * 0.1, 0.18 + size * 0.45, 2.6, pan);
+      if (!ready()) return;
+      const at = ctx.currentTime, r = any(0.88, 1.12);
+      owed = Math.min(1, owed + size);
+      if (at < nextDrip) return;
+      if (at < nextSplat || owed < 0.25) {
+        wet(any(600, 1400), 300, any(0.05, 0.11), 0.10 + owed * 0.10, 1.8, pan, { body: true, into: back });
+        nextDrip = at + any(0.05, 0.12);
+        return;
+      }
+      if (at - lastSplat > 0.45) {
+        wet(850 * r, 235, 0.105 + owed * 0.10, 0.22 + owed * 0.42, 1.25, pan, { body: true, into: front });
+        if (owed > 0.55) {
+          wet(2100 * r, 680, 0.075, 0.26, 1.4, pan, { body: true, into: front });
+          thump(at, 285 * r, 135, 0.085, 0.13);
+          if (Math.random() < 0.25) bubble(0.035);
+        }
+      } else wet(any(620, 1150), 230, any(0.16, 0.26), 0.18 + owed * 0.31, 1.4, pan, { body: true, into: back });
+      lastSplat = at;
+      nextSplat = at + any(0.17, 0.26);
+      nextDrip = at + any(0.05, 0.12);
+      owed = 0;
     },
-    clash(pan) { if (ready()) { thump(ctx.currentTime, 170, 30, 0.42, 1.0); wet(900, 110, 0.4, 0.9, 0.8, pan); } },
-    // A smash rips on top of the clash, then gulps.
+    // Your shot reaching a rival's heart: a wet blow, then the porcelain under it rings on past the next splash.
+    strike(pan) {
+      if (!ready()) return;
+      const at = ctx.currentTime, r = any(0.96, 1.04);
+      duck(0.5);
+      clear(at);
+      wet(1650 * r, 380, 0.15, 0.88, 1.0, pan, { body: true, into: front });
+      thump(at, 235, 105, 0.15, 0.46, 'triangle');
+      ring(at + 0.032, 1050 * r, 1.3);
+    },
+    // Theirs reaching yours: deeper, falling, and inside your head.
+    wound() {
+      if (!ready()) return;
+      const at = ctx.currentTime;
+      duck(0.35);
+      clear(at);
+      thump(at, 155, 48, 0.24, 0.72);
+      wet(1150, 220, 0.24, 0.85, 0.9, 0, { body: true, into: front });
+      // Then two knocks going down, from the inside.
+      thump(at + 0.055, 520, 145, 0.23, 0.46, 'triangle', front);
+      thump(at + 0.105, 185, 72, 0.18, 0.38);
+      sip(210, 440, 0.16, 0.32, 12);
+    },
+    // Two hearts knocking together.
+    clash(pan) {
+      if (!ready()) return;
+      const at = ctx.currentTime;
+      duck();
+      thump(at, 170, 38, 0.32, 0.62);
+      wet(1100, 160, 0.30, 0.50, 0.9, pan, { body: true, into: front });
+      for (const [f, k, long] of [[940, 0.17, 0.26], [2210, 0.08, 0.16], [3900, 0.03, 0.08]]) thump(at + 0.004, f, f * 0.99, long, k, 'sine', front);
+    },
+    // A smash rips on top of that, then gulps.
     smash(pan) {
       if (!ready()) return;
-      wet(3200, 420, 0.24, 0.6, 1.6, pan);
-      thump(ctx.currentTime, 95, 26, 0.55, 0.9);
+      const at = ctx.currentTime;
+      duck(0.3);
+      thump(at, 110, 35, 0.5, 0.68);
+      thump(at + 0.004, 860, 845, 0.32, 0.16, 'sine', front);
+      thump(at + 0.006, 2030, 2010, 0.18, 0.07, 'sine', front);
+      wet(2300, 650, 0.22, 0.58, 1.3, pan, { body: true, into: front });
+      wet(700, 170, 0.42, 0.42, 1.0, pan, { at: at + 0.05, body: true, into: front });
       sip(240, 620, 0.26, 0.42, 15);
     },
     // A knock on a jar, higher the closer it is to breaking.
@@ -242,16 +336,21 @@ export function makeSound() {
       for (let i = 0; i < 14; i++) { const f = 1500 + Math.random() * 3600; thump(at + 0.02 + Math.random() ** 2 * 0.55, f, f * 0.96, 0.05 + Math.random() * 0.12, 0.05 + Math.random() * 0.08, 'triangle'); }
     },
     // A power-up settling in your heart.
-    gift() { if (ready()) { const t = ctx.currentTime; [294, 440, 587, 880].forEach((f, i) => thump(t + i * 0.07, f, f * 0.99, 0.9 - i * 0.1, 0.22)); thump(t, 78, 40, 0.25, 0.6); } },
+    gift() { if (ready()) { const t = ctx.currentTime; [294, 440, 587, 880].forEach((f, i) => { const at = t + [0, 0.055, 0.145, 0.27][i]; thump(at, f, f * 0.99, 0.9 - i * 0.1, 0.14, 'sine', front); thump(at, f * 2.71, f * 2.7, 0.22, 0.028, 'sine', front); }); thump(t, 78, 40, 0.25, 0.5); } },
     parry(pan) { if (ready()) { for (const f of [620, 1240, 2010]) thump(ctx.currentTime, f, f * 0.98, 0.3, 0.16, 'triangle'); wet(2400, 900, 0.2, 0.4, 2, pan); } },
     // A callus setting: a dry creak that tightens. Then one cracking: a dull knock and a few flakes.
-    harden() { if (ready()) { for (let i = 0; i < 7; i++) thump(ctx.currentTime + 0.05 + i * (0.05 - i * 0.004), 190 + i * 42, 170 + i * 42, 0.035, 0.14, 'triangle'); wet(420, 1300, 0.22, 0.10, 2.4); } },
+    harden() {
+      if (!ready()) return;
+      let t = ctx.currentTime + 0.03;
+      for (let i = 0; i < 5; i++) { const f = any(450, 1400), long = any(0.025, 0.055); wet(f, f * 0.8, long, 0.5, any(3, 5), 0, { at: t, into: front }); t += long + any(0.005, 0.045); }
+      thump(t, 380, 270, 0.06, 0.09, 'triangle', front);
+    },
     chip() { if (ready()) { const at = ctx.currentTime; thump(at, 240, 90, 0.10, 0.6, 'triangle'); for (let i = 0; i < 5; i++) thump(at + 0.02 + Math.random() * 0.12, 900 + Math.random() * 1100, 620, 0.03, 0.09, 'triangle'); } },
     // The proboscis: a wet whip going out, a thud as it takes hold, gulps, a creak when it's close to breaking, and the break.
     lunge(hard) { if (ready()) { wet(420, 1900, 0.13, 0.22 + hard * 0.16, 2.2); thump(ctx.currentTime, 190, 70, 0.09, 0.3 + hard * 0.2); } },
     latch(deep) { if (ready()) { const at = ctx.currentTime; thump(at, 170, 48, 0.17, 0.75); wet(620, 170, 0.19, 0.45, 1.4); if (deep) thump(at + 0.05, 420, 150, 0.16, 0.35, 'triangle'); } },
     gulp() { if (ready()) sip(190 + Math.random() * 70, 420 + Math.random() * 120, 0.15, 0.20, 12); },
-    creak(k) { if (ready()) thump(ctx.currentTime, 210 + k * 170, 250 + k * 190, 0.05, 0.05 + k * 0.09, 'triangle'); },
+    creak(k) { if (ready()) { const at = ctx.currentTime; wet(530 + k * 420, 480 + k * 420, 0.035, 0.45, 5, 0, { at, into: front }); wet(880 + k * 500, 800 + k * 500, 0.035, 0.26, 5, 0, { at: at + 0.017, into: front }); } },
     snap() { if (ready()) { const at = ctx.currentTime; thump(at, 1500, 180, 0.07, 0.55, 'triangle'); thump(at + 0.01, 140, 50, 0.16, 0.5); wet(2600, 500, 0.24, 0.4, 1.2); } },
     // Teeth: jaws swung open through the air, then the clack and tear of a bite. Acid: a short hiss.
     swipe() { if (ready()) { wet(900, 2600, 0.10, 0.22, 1.4); thump(ctx.currentTime, 150, 80, 0.08, 0.35); } },
@@ -271,8 +370,8 @@ export function makeSound() {
     // Your second heart: two huge beats out of nothing.
     revive() { if (ready()) for (const t of [0, 0.26]) { thump(ctx.currentTime + t, 110, 32, 0.45, 1); thump(ctx.currentTime + t, 330, 110, 0.14, 0.5, 'triangle'); } },
     // An arm of the Star filling up, then letting go.
-    warn(near) { if (ready()) for (let i = 0; i < 6; i++) thump(ctx.currentTime + 2.3 * (1 - (1 - i / 6) ** 1.6), 150 + i * 26, 120 + i * 26, 0.14, 0.32 * near, 'triangle'); },
-    flush(near) { if (ready()) { wet(260, 1100, 0.9, 0.8 * near, 0.8); wet(140, 420, 1.1, 0.6 * near, 1.5); thump(ctx.currentTime, 88, 30, 0.6, 0.8 * near); sip(220, 700, 0.5, 0.35 * near, 13); } },
+    warn(near) { if (ready()) for (let i = 0; i < 6; i++) { const at = ctx.currentTime + 2.3 * (1 - (1 - i / 6) ** 1.6); thump(at, 390 + i * 13, 310, 0.075, 0.12 * near, 'triangle', front); wet(760, 330, 0.09, 0.32 * near, 1.4, 0, { at, body: true, into: front }); } },
+    flush(near) { if (ready()) { const at = ctx.currentTime; wet(380, 1500, 0.65, 0.42 * near, 0.8, 0, { body: true }); wet(1150, 390, 0.42, 0.27 * near, 1, 0, { at: at + 0.13, body: true }); thump(at, 88, 30, 0.6, 0.48 * near); sip(220, 700, 0.5, 0.35 * near, 13); } },
     // The Wound's scabs giving way: dry little snaps, more of them the more there are.
     crack(much) {
       if (!ready() || ctx.currentTime - lastCrack < 0.05) return;
@@ -281,15 +380,47 @@ export function makeSound() {
       wet(1900, 700, 0.05 + much * 0.05, 0.10 + much * 0.2, 1.4);
     },
     // The Wound opening along a line: a long rip over a thud.
-    tear(near) { if (ready()) { wet(500, 3400, 0.5, 0.7 * near, 1.1); wet(180, 520, 0.8, 0.6 * near, 1.4); thump(ctx.currentTime, 96, 28, 0.6, 0.9 * near); for (let i = 0; i < 12; i++) thump(ctx.currentTime + i * 0.035, 700 + Math.random() * 700, 320, 0.04, 0.16 * near, 'triangle'); } },
+    tear(near) {
+      if (!ready()) return;
+      const at = ctx.currentTime;
+      wet(500, 3000, 0.5, 0.36 * near, 1.1, 0, { body: true, into: front });
+      wet(180, 520, 0.8, 0.40 * near, 1.4, 0, { body: true });
+      thump(at, 96, 28, 0.6, 0.6 * near);
+      for (let i = 0; i < 9; i++) { const f = any(900, 3000); wet(f, f * 0.6, any(0.025, 0.06), any(0.15, 0.30) * near, 1.8, any(-0.3, 0.3), { at: at + 0.37 * Math.random() ** 0.8, body: true, into: front }); }
+    },
     // The Syringe's plunger: a rubbery groan and a hiss as it starts in, and a suck as it draws back.
-    plunge(pushing) { if (ready()) { thump(ctx.currentTime, pushing ? 118 : 64, pushing ? 58 : 104, 0.7, 0.42, 'triangle'); if (pushing) wet(320, 900, 0.9, 0.26, 2.2); else sip(220, 560, 0.5, 0.34, 9); } },
+    plunge(pushing) {
+      if (!ready()) return;
+      const at = ctx.currentTime;
+      if (!pushing) { thump(at, 64, 104, 0.7, 0.32, 'triangle'); sip(220, 560, 0.5, 0.34, 9); return; }
+      // Rubber stuttering along glass.
+      thump(at, 118, 58, 0.6, 0.30, 'triangle');
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), stick = ctx.createGain(), judder = ctx.createOscillator(), depth = ctx.createGain();
+      s.buffer = hiss;
+      s.loop = true;
+      f.type = 'bandpass';
+      f.Q.value = 3;
+      f.frequency.setValueAtTime(440, at);
+      f.frequency.exponentialRampToValueAtTime(1250, at + 0.7);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.linearRampToValueAtTime(0.28, at + 0.04);
+      g.gain.linearRampToValueAtTime(0.17, at + 0.45);
+      g.gain.linearRampToValueAtTime(0, at + 0.7);
+      stick.gain.value = 0.8;
+      depth.gain.value = 0.25;
+      judder.frequency.value = 24;
+      judder.connect(depth).connect(stick.gain);
+      s.connect(f).connect(g).connect(stick).connect(front);
+      for (const n of [s, judder]) { n.start(at); n.stop(at + 0.75); }
+    },
     // Blood setting: a small dry tick.
     clot() { if (ready()) { thump(ctx.currentTime, 620, 410, 0.05, 0.10, 'triangle'); thump(ctx.currentTime + 0.05, 900, 700, 0.04, 0.06, 'triangle'); } },
+    // The end of a duel, struck on the rim of the basin: up if you won, down if you lost.
     bell(won) {
       if (!ready()) return;
       const t = ctx.currentTime;
-      (won ? [196, 294, 392] : [185, 139, 92]).forEach((f, i) => thump(t + i * 0.13, f, f * 0.985, 1.3, 0.35));
+      wet(2400, 1100, 0.025, 0.15, 1.2, 0, { into: front });
+      (won ? [196, 294, 392] : [185, 139, 92]).forEach((f, i) => ring(t + i * 0.165, f, won ? 1 : 1.15));
     },
   };
 }

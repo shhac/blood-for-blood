@@ -31,9 +31,10 @@ export function weave(toScreen, toWorld, scale) {
     });
     for (let i = 0; i < n; i++) { const [a, b] = rows[i], [c, d] = rows[i + 1]; put(a, b, c, c, b, d); }
   };
-  /// A drop, which can be `long` in the direction it's going, a 'hole' in somebody's blood, or a 'glow'.
+  /// A drop, which can be `long` in the direction it's going, a 'hole' in somebody's
+  /// blood, a 'glow', or a 'wave' running out through whatever's there.
   const disc = (x, y, r, { tint = INSIDE[0], fade = 1, what = 'drop', to = [1, 0], long = 1 } = {}) => {
-    const [cx, cy] = toScreen(x, y), [tx, ty] = toScreen(x + to[0], y + to[1]), l = Math.hypot(tx - cx, ty - cy) || 1, ax = (tx - cx) / l, ay = (ty - cy) / l, kind = { drop: 1, hole: 2, glow: 3 }[what];
+    const [cx, cy] = toScreen(x, y), [tx, ty] = toScreen(x + to[0], y + to[1]), l = Math.hypot(tx - cx, ty - cy) || 1, ax = (tx - cx) / l, ay = (ty - cy) / l, kind = { drop: 1, hole: 2, glow: 3, wave: 6 }[what];
     const corner = ([u, v]) => { const a = u * r * scale * long, b = (v * r * scale) / Math.sqrt(long), px = cx + ax * a - ay * b, py = cy + ay * a + ax * b; return [px, py, ...toWorld(px, py), u, v, ax, ay, 0, 0, 0, 0, kind, 0, fade, r, ...tint]; };
     const [a, b, c, d] = [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(corner);
     put(a, b, c, c, b, d);

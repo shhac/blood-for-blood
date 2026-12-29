@@ -145,7 +145,12 @@ pub fn World.throw_back(mut w: World, i: u64, q: u64) -> bool {
 /// Sends some of what heart `p` just knocked loose streaming back to it.
 pub fn World.pay_tithe(mut w: World, j: u64, p: u64) {
     if w.gifts[p * GIFTS + TITHE] == 0 || w.random(0.0, 1.0) > TITHE_SHARE * w.gift(p, TITHE) { return }
-    w.flight[j] = 0.9
+    w.call_home(j, p, 0.9)
+}
+
+/// Sets a loose drop swimming to heart `p`, for up to `seconds`.
+pub fn World.call_home(mut w: World, j: u64, p: u64, seconds: f32) {
+    w.flight[j] = seconds
     // Loose drops have no punch, so a negative one says whose this is.
     w.punch[j] = -1.0 - p.to_f32()
 }

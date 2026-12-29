@@ -719,6 +719,26 @@ void main() {
   vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
   vec3 l = normalize(vec3(light, 0.85));
   if (kind > 0.5) {
+    if (kind > 6.5) {
+      // A tongue of blood in the air.
+      float s = side.x, a = abs(s);
+      if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.30 * (1.0 - smoothstep(0.4, 1.2, a)) * fade); return; }
+      vec3 n = normalize(vec3(normalize(norm) * (s + (cloud(vec2(side.y * 0.3 + full, 2.0)) - 0.5) * 0.7), sqrt(max(1.0 - s * s, 0.0)) + 0.15));
+      vec3 body = tint * (0.45 + 0.85 * max(dot(n, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.75;
+      color = vec4(body, 1.0) * (1.0 - smoothstep(1.0 - px / half_, 1.0 + px / half_, a)) * fade;
+      return;
+    }
+    if (kind > 5.5) {
+      // A wave: a crest standing up in the pools, and only a gleam where it crosses bare china.
+      if (shadow) { color = vec4(0.0); return; }
+      float r = length(side), off = (r - 1.0) * half_ / 3.4, crest = exp(-off * off), ripple = exp(-(off + 3.0) * (off + 3.0)) * 0.45;
+      vec2 out_ = (norm * side.x + vec2(-norm.y, norm.x) * side.y) / max(r, 0.01);
+      vec3 n = normalize(vec3(out_ * (off * crest + (off + 3.0) * ripple) * 2.6, 1.0));
+      vec3 body = pool * (0.50 + 1.0 * max(dot(n, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.95;
+      float k = min(crest * 1.5 + ripple * 1.5, 1.0) * fade, bare = (1.0 - under) * dot(n.xy, l.xy) * k;
+      color = vec4(body * k * under, k * under) + vec4(vec3(max(bare, 0.0) * 0.9), max(-bare, 0.0) * 0.5);
+      return;
+    }
     if (kind > 4.5) {
       // A gash: their blood torn open, dark inside, with a wet lip standing up along each edge.
       if (shadow) { color = vec4(0.0); return; }

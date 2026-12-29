@@ -218,6 +218,8 @@ priv fn wins_with(style: u32, first: u64, rounds: u64, skill: f32) -> str {
     let won: u64 = 0
     let ours: u64 = 0
     let theirs: u64 = 0
+    let dry: u64 = 0
+    let lasted: u64 = 0
     for s: u64 in first..(first + rounds) {
         let w = duel.World.basin(s + 900)
         w.add_rival(1, skill)
@@ -254,15 +256,40 @@ priv fn wins_with(style: u32, first: u64, rounds: u64, skill: f32) -> str {
                 input.fire = if f % 75 < 56 { 1 } else { 0 }
             }
             if style == 4 { input = w.casually(mut person, f) }
+            if style == 5 { input = w.first_go(mut person, f) }
             w.inputs[0] = input
             w.frame()
             f += 1
         }
         if w.winner == 1 { won += 1 }
+        if w.hearts[0].active == 0 { dry += 1 }
+        lasted += f / 60
         ours += w.hearts[0].held.to_u64()
         theirs += w.hearts[1].held.to_u64()
     }
-    "won $won of $rounds, held ${ours / rounds} to ${theirs / rounds}"
+    "won $won of $rounds, held ${ours / rounds} to ${theirs / rounds}, ran dry $dry, lasted ${lasted / rounds} s"
+}
+
+/// Someone's very first go: they swim about without much of a plan, never stop shooting and miss by a mile.
+priv fn duel.World.first_go(mut w: duel.World, mut person: Person, f: u64) -> duel.Input {
+    let me = w.hearts[0]
+    let dx: f32 = w.hearts[1].x - me.x
+    let dy: f32 = w.hearts[1].y - me.y
+    if f % 45 == 0 {
+        let whim: f32 = w.random(0.0, 1.0)
+        let way: f32 = w.random(0.0, 6.283)
+        let d: f32 = duel.length(dx, dy) + 0.001
+        person.goal_x = if whim < 0.45 { dx / d } else { way.cos() }
+        person.goal_y = if whim < 0.45 { dy / d } else { way.sin() }
+        person.wobble = w.random(-0.5, 0.5)
+    }
+    let input = duel.no_input()
+    input.move_x = person.goal_x
+    input.move_y = person.goal_y
+    input.aim_x = dx - dy * person.wobble
+    input.aim_y = dy + dx * person.wobble
+    input.fire = if f % 70 < 55 { 1 } else { 0 }
+    input
 }
 
 /// Someone playing casually: they swim for blood and shoot at whoever is nearest, but react a quarter

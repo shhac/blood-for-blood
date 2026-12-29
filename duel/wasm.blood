@@ -23,6 +23,10 @@ pub fn duel_start(mut w: duel.World, seed: u32, vessel: u32, carried: u32, skill
     if pour == 1 { w.pour_in() }
 }
 
+/// Makes a duel that's just started a practice round.
+@export("duel_practice")
+pub fn duel_practice(mut w: duel.World) { w.go_easy() }
+
 /// Tips the vessel once a duel is over, over one spout or two. The screen may have turned since the
 /// duel began.
 @export("duel_tip")
@@ -219,7 +223,7 @@ pub fn duel_frame(mut w: duel.World) {
 }
 
 /// Heart fields by number: x, y, vx, vy, charge, held, active, aim x, aim y, clash wait, then
-/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups. Then how far its blood has clotted and how much of a run-up it has. Last, whether its clot has a crust, how many second hearts it has left, and how many shots its callus will soften.
+/// running totals: enemy drops knocked loose, own drops absorbed, heart strikes, spoiled wind-ups. Then how far its blood has clotted and how much of a run-up it has. Last, whether its clot has a crust, how many second hearts it has left, and how many shots its callus will soften and how many drops have struck it.
 @export("duel_heart")
 pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
     let p: u64 = side.to_u64()
@@ -243,7 +247,8 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
         15 => h.rush
         16 => w.crust[p].to_f32()
         17 => w.spares[p].to_f32()
-        _ => w.callus[p].to_f32()
+        18 => w.callus[p].to_f32()
+        _ => h.struck.to_f32()
     }
 }
 
@@ -336,6 +341,7 @@ pub fn root(flag: u32) -> f32 {
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)
     duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)
+    duel_practice(mut w)
     duel_input(mut w, 1.0, 0.0, 1.0, 0.0, 1)
     duel_frame(mut w)
     duel_heart(w, 0, 5) + duel_match(w, 7) + odd

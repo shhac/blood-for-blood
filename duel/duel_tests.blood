@@ -1214,3 +1214,33 @@ test "two worlds fit on a browser's stack, with room to spare" {
     // The wasm build has a megabyte of it. World.wipe needs two for a moment.
     assert std.mem.size_of<World>() * 2 < 1000000
 }
+
+test "nobody can lose the practice round, however much they shoot" {
+    let w = World.basin(3)
+    w.add_rival(1, 0.8)
+    w.go_easy()
+    let start: f32 = w.time_left
+    for f: u64 in 0..3600 {
+        w.inputs[0].aim_x = 0.0 - 1.0
+        w.inputs[0].fire = if f % 70 < 55 { 1 } else { 0 }
+        w.frame()
+    }
+    assert w.phase == PLAYING
+    assert w.time_left == start
+    assert w.hearts[0].active == 1
+    assert w.hearts[0].held > 100
+    assert w.jets > 20
+    assert w.hearts[1].jet_left == 0
+}
+
+test "in the Basin a rival that's well ahead leaves loose blood for a person, but not for another CPU" {
+    let w = World.basin(4)
+    w.add_rival(1, 0.45)
+    w.hearts[1].held = w.hearts[0].held + SATED + 1
+    assert w.full_up()
+    w.hearts[1].held = w.hearts[0].held + SATED
+    assert !w.full_up()
+    w.add_rival(0, 0.45)
+    w.hearts[1].held = w.hearts[0].held + SATED + 1
+    assert !w.full_up()
+}

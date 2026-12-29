@@ -3,7 +3,7 @@
 export const BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_VESSEL = 7, DISH = 8, SYRINGE = 9, WOUND = 10;
 // `skill` runs from 0 to 100. See tools/balance.ps1 for how a casual player fares in each.
 export const VESSELS = [
-  { name: 'Basin', skill: 45, rule: '' },
+  { name: 'Basin', skill: 40, rule: '' },
   { name: 'Drain', skill: 80, rule: 'Stay clear. The hole drains your blood too' },
   { name: 'Hourglass', skill: 45, rule: 'Blood runs to one bulb, then back again' },
   { name: 'Sieve', skill: 92, rule: 'The pegs break up shots. Fire through the gaps' },

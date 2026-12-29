@@ -2,13 +2,14 @@
 // All the rules live in ../duel/*.blood.
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
+import { makePractice } from './practice.js';
 import { fontReady, writeTitle } from './title.js';
 import { INSIDE, ease, proboscis, taproot, weave } from './veins.js';
-import { ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
-const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17, callus: 18 };
+const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17, callus: 18, struck: 19 };
 const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45, lunges: 46, latches: 47, snaps: 48, snapper: 49, sucked: 50, nose: 51, burnt: 52, snapped: 53, bites: 54, biter: 55, bitten: 56, biteX: 57, biteY: 58 };
 const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
@@ -282,6 +283,8 @@ function reset(isDemo, pour) {
   blood.duel_start(world, newSeed(), run.vessel, run.carried, VESSELS[run.vessel].skill, view.turned ? 1 : 0, pour ? 1 : 0, isDemo ? 1 : 0);
   if (!isDemo) run.gifts.forEach((n, k) => { if (n) blood.duel_give(world, 0, k, n); });
   if (!isDemo && run.thick) blood.duel_thicken(world, 0);
+  if (!isDemo && run.practice) blood.duel_practice(world);
+  document.body.classList.toggle('practising', !isDemo && !!run.practice);
   views();
   const { land: size, field } = survey(world);
   land = size;
@@ -294,7 +297,7 @@ function reset(isDemo, pour) {
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), struck: each((p) => heart(p, HEART.struck)), landed: 0, rung: {}, since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = broken.length = spray.length = flakes.length = gashes.length = 0;
@@ -307,13 +310,20 @@ function reset(isDemo, pour) {
   renderer.clean();
   buildScores();
 }
-function begin() {
+/// Starts a run. Someone who has never played gets the practice round first.
+function begin(practise = !practised() && !query.has('vessel')) {
   sound.start();
   dropInput();
   run = newRun(query);
   pan = null;
   $('spouts').replaceChildren();
   if (run.vessel === DISH) { run.jars = twoJars(run); reset(false, true); show('pour'); return; }
+  run.practice = practise && run.vessel === BASIN;
+  square();
+  if (run.practice) practice.start();
+}
+/// You and your rival square up for the first duel, or to practise for it.
+function square() {
   reset(false, false);
   intro = 2.1;
   ruleAge = 0;
@@ -321,6 +331,16 @@ function begin() {
   lessonAge = 0;
   show('play');
   document.activeElement?.blur();
+}
+/// Practice is over, or you've had enough of it, so this time it counts.
+function endPractice() {
+  try { localStorage.setItem('bfb-practised', '1'); } catch { /* private window */ }
+  sound.start();
+  dropInput();
+  sound.charging(0);
+  run.practice = false;
+  $('practise').hidden = false;
+  square();
 }
 /// The duel is won or a jar is broken, so the vessel lets you out. A win leads to the jars. A big vessel
 /// has a second way out that fills you up instead, and the dish leads on to the next duel.
@@ -383,8 +403,12 @@ function finish() {
   const more = !last && (tied || run.retry) && run.stage > 0;
   run.again = more && !tied;
   $('again').textContent = more ? 'Fight again' : last ? 'Play again' : run.stage ? 'Start a new run' : 'Try again';
-  $('again').onclick = more ? rematch : begin;
-  $('over').hidden = !more;
+  $('again').onclick = more ? rematch : () => begin();
+  // Whoever loses the first duel might like another go at the basics.
+  const basics = !last && !more && run.stage === 0;
+  $('over').hidden = !more && !basics;
+  $('over').textContent = basics ? 'Practice round' : 'Start a new run';
+  $('over').onclick = () => begin(basics);
   show('result');
   $('again').focus({ preventScroll: true });
 }
@@ -403,7 +427,12 @@ function toggleMute() {
   $('mute').setAttribute('aria-pressed', on);
   sound.mute(on);
 }
-$('start').onclick = $('again').onclick = $('over').onclick = begin;
+/// Whether you've been through the basics before, in practice or in earlier duels.
+const practised = () => { try { return !!(localStorage.getItem('bfb-practised') || localStorage.getItem('bfb-learned-3')); } catch { return false; } };
+$('start').onclick = () => begin();
+$('practise').onclick = () => begin(true);
+$('practise').hidden = !practised();
+$('skip').onclick = endPractice;
 $('resume').onclick = resume;
 $('pause').onclick = () => { $('pause').blur(); pause(); };
 $('mute').onclick = () => { toggleMute(); $('mute').blur(); };
@@ -411,16 +440,19 @@ addEventListener('blur', () => { dropInput(); if (!query.has('nopause')) pause()
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 // ── First-match hints: each one waits until you've done it ───────────────────────────────────
+const how = (keys, touch, pad) => gamepad ? pad : touchy.matches ? touch : keys;
+const practice = makePractice({ heart, match, views, how, HEART, MATCH });
+// The ones marked `drilled` come up in the practice round.
 const LESSONS = [
-  { text: () => gamepad ? 'Swim with the left stick' : touchy.matches ? 'Drag with your left thumb to swim' : 'Swim with WASD or the arrow keys', done: (i) => Math.hypot(i.ix, i.iy) > 0.5 && lessonAge > 1.2 },
-  { text: () => gamepad ? 'Hold the right trigger to charge. Release to fire' : touchy.matches ? 'Hold on the right to charge. Lift to fire' : 'Hold left click to charge. Release to fire', done: () => seen.fired },
-  { text: () => 'Every shot costs you blood', done: () => lessonAge > 4 },
+  { drilled: true, text: () => how('Swim with WASD or the arrow keys', 'Drag with your left thumb to swim', 'Swim with the left stick'), done: (i) => Math.hypot(i.ix, i.iy) > 0.5 && lessonAge > 1.2 },
+  { drilled: true, text: () => how('Hold left click to charge. Release to fire', 'Hold on the right to charge. Lift to fire', 'Hold the right trigger to charge. Release to fire'), done: () => seen.fired },
+  { drilled: true, text: () => 'Every shot costs you blood', done: () => lessonAge > 4 },
   { text: () => 'Wait for a gold aim. Pink feeds your rival', done: () => lessonAge > 5 },
-  { text: () => 'Pale blood is loose. Swim through it to soak it up', done: () => lessonAge > 5 },
+  { drilled: true, text: () => 'Pale blood is loose. Swim through it to soak it up', done: () => lessonAge > 5 },
   { text: () => 'Hit a charging rival to spoil its shot', done: () => lessonAge > 5 },
   { text: () => 'Cornered? Fire along the wall to slip away', done: () => lessonAge > 5 },
   { text: () => 'Hold still to clot, and shots take less from you', done: () => lessonAge > 5 },
-  { text: () => 'Smash into a heart at speed to steal its blood', done: () => lessonAge > 5 },
+  { drilled: true, text: () => 'Smash into a heart at speed to steal its blood', done: () => lessonAge > 5 },
 ];
 let lesson = 0, lessonAge = 0, gamepad = false;
 for (const type of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(type, () => {
@@ -446,8 +478,17 @@ function learned() {
   try { return localStorage.getItem('bfb-learned-3') ? LESSONS.length : localStorage.getItem('bfb-learned-2') ? LESSONS.length - 2 : 0; } catch { return 0; }
 }
 function teach(input) {
+  if (run.practice) {
+    const news = practice.step(STEP);
+    if (news === 'over') { endPractice(); return; }
+    if (!news) return;
+    splashes.push({ x: heart(0, HEART.x), y: heart(0, HEART.y), age: 0 });
+    if (news === 'ready') sound.bell(true); else sound.good();
+    buzz(20);
+    return;
+  }
   lessonAge += STEP;
-  if (lesson < LESSONS.length && LESSONS[lesson].done(input)) {
+  if (lesson < LESSONS.length && (LESSONS[lesson].done(input) || (LESSONS[lesson].drilled && practised()))) {
     lesson++;
     lessonAge = 0;
     if (lesson === LESSONS.length) try { localStorage.setItem('bfb-learned-3', '1'); } catch { /* private window */ }
@@ -499,6 +540,7 @@ function feel() {
     if (now === 0 && was > 0 && jets > seen.jets) {
       if (p === 0) {
         seen.fired = true;
+        practice.fired();
         seen.shot = { age: 0, dealt: heart(0, HEART.dealt), fed: heart(0, HEART.fed), shared: match(MATCH.shared), held: rivals.map((q) => heart(q, HEART.held)) };
       }
       trauma = Math.max(trauma, 0.08 + was * 0.16);
@@ -510,8 +552,12 @@ function feel() {
   if (loud) sound.charging(match(MATCH.phase) === FINISHED ? 0 : heart(0, HEART.charge));
   // A soft ping and a tick when the shot you're charging turns good.
   const quality = match(MATCH.shot), pays = quality === PAYS || quality === HEART_SHOT;
-  if (loud && pays && !seen.pays) { sound.good(); buzz(12); }
-  seen.pays = pays;
+  // It flickers as you sweep your aim, so it has to have gone for a moment before it counts as new.
+  if (pays) {
+    if (loud && !seen.pays && clock > (seen.pinged ?? 0) + 180) { seen.pinged = clock; sound.good(); buzz(12); }
+    seen.pays = true;
+    seen.paidAt = clock;
+  } else if (clock > (seen.paidAt ?? 0) + 80) seen.pays = false;
   // How your shot turned out, once it has landed.
   if (seen.shot && (seen.shot.age += STEP) > 0.6) {
     const dealt = heart(0, HEART.dealt) - seen.shot.dealt, fed = heart(0, HEART.fed) - seen.shot.fed;
@@ -534,26 +580,39 @@ function feel() {
     seen.spoiled[p] = spoiled;
   }
   const struck = hits - seen.hits, wounds = heartHits - seen.heartHits;
-  if (struck > 0) {
-    trauma = Math.min(1, trauma + struck * 0.012);
-    const p = rivals.find((q) => heart(q, HEART.held) < steady[q]) ?? 0;
-    if (loud) sound.splat(Math.min(struck / 10, 1), ear(heart(p, HEART.x)));
-  }
+  if (struck > 0) trauma = Math.min(1, trauma + struck * 0.012);
   if (wounds > 0) { trauma = Math.min(1, trauma + 0.1); freeze = Math.max(freeze, 0.02); }
+  // A shot arrives as a stream of drops, so only the first of them rings out.
+  const landed = [0, TWIN].reduce((n, p) => n + heart(p, HEART.strikes), 0);
+  for (const p of all) {
+    const now = heart(p, HEART.struck), new_ = now > seen.struck[p], mine = p === 0 || p === TWIN;
+    if (new_ && loud && clock > (seen.rung[p] ?? 0) && (mine || landed > seen.landed)) {
+      seen.rung[p] = clock + 300;
+      if (mine) { sound.wound(); buzz(45); } else { sound.strike(ear(heart(p, HEART.x))); buzz(25); }
+    }
+    seen.struck[p] = now;
+  }
+  seen.landed = landed;
+  // After the hearts, so a splash never talks over the hit it came with.
+  if (struck > 0 && loud) sound.splat(Math.min(struck / 10, 1), ear(heart(rivals.find((q) => heart(q, HEART.held) < steady[q]) ?? 0, HEART.x)));
   if (clashes > seen.clashes) {
     const x = match(MATCH.clashX), y = match(MATCH.clashY);
     trauma = 1;
     freeze = 0.11;
     flash = 1;
     splashes.push({ x, y, age: 0 });
-    if (loud) { sound.clash(ear(x)); buzz(70); }
-    if (match(MATCH.smashes) > seen.smashes) {
+    const smashed = match(MATCH.smashes) > seen.smashes;
+    if (loud && !smashed) { sound.clash(ear(x)); buzz(70); }
+    if (smashed) {
       const p = match(MATCH.smasher), torn = match(MATCH.torn);
       if (p === HEAD_ON) {
         // Both burst, so blood sprays every way.
-        for (const way of [0, Math.PI]) splashes.push({ x, y, age: 0, smash: true, way });
+        const q = bloodNear(x, y, rivals) ?? nearest(), way = Math.atan2(heart(q, HEART.y) - heart(0, HEART.y), heart(q, HEART.x) - heart(0, HEART.x));
+        tearUp(x, y, way, 0);
+        tearUp(x, y, way + Math.PI, q);
       } else {
-        splashes.push({ x, y, age: 0, smash: true, way: Math.atan2(heart(p, HEART.y) - y, heart(p, HEART.x) - x) });
+        const mine = p === 0 || p === TWIN;
+        tearUp(x, y, Math.atan2(heart(p, HEART.y) - y, heart(p, HEART.x) - x), bloodNear(x, y, mine ? rivals : [0, TWIN]) ?? (mine ? nearest() : 0));
         floatUp(p, { text: `+${torn}`, icon: 'burst' });
         steady[p] += torn;
       }
@@ -602,7 +661,9 @@ function feel() {
   }
   if (match(MATCH.parries) > seen.parries) {
     const p = match(MATCH.parried);
-    splashes.push({ x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0, thrown: true });
+    // The crust bursts outwards and takes the shot with it.
+    splashes.push({ x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0 });
+    flakeOff(p, true);
     freeze = Math.max(freeze, 0.05);
     if (loud) sound.parry(ear(heart(p, HEART.x)));
   }
@@ -914,16 +975,44 @@ function spatter(x, y, way, wide, n, tints, fast) {
     spray.push({ x: x + Math.cos(a) * out, y: y + Math.sin(a) * out, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 1.0 + 3.0 * Math.random() ** 3, age: 0, life: 0.35 + 0.3 * Math.random(), tint: tints[i % tints.length] });
   }
 }
+/// Which of these sides has the blood nearest to a place.
+function bloodNear(x, y, sides) {
+  const [px, py, , , flight, owner] = views();
+  let who, best = 1e9;
+  for (let i = 0; i < drops; i++) {
+    const d = Math.hypot(px[i] - x, py[i] - y);
+    if (d < best && flight[i] <= 0 && sides.includes(owner[i] - 1)) { best = d; who = owner[i] - 1; }
+  }
+  return who;
+}
+/// Blood torn loose by a smash, thrown up and back over whoever landed it, towards `way`.
+function tearUp(x, y, way, from) {
+  spatter(x, y, way, 2.9, 22, [INSIDE[from]], 230);
+  const tongues = Array.from({ length: 11 }, (_, i) => ({ a: way + (i - 5) * 0.29 + (Math.random() - 0.5) * 0.3, long: 20 + 38 * Math.random() ** 1.4, wide: 1.7 + Math.random() * 1.5, bend: (Math.random() - 0.5) * 9, seed: Math.random() * 20 }));
+  // None of them reaches past a wall.
+  for (const q of tongues) { let l = 6; while (l < q.long + 7 && blood.duel_wall(world, x + Math.cos(q.a) * l, y + Math.sin(q.a) * l) < -2) l += 3; q.long = Math.min(q.long, l - 9); }
+  splashes.push({ x, y, age: 0, smash: true, from, tongues });
+}
+/// Waves running out through the pools from a blow, and the tongues of blood a smash throws up.
+function drawSplashes(strip, disc) {
+  for (const s of splashes) {
+    const t = s.age / 0.45;
+    if (t < 0 || t >= 1 || s.broken) continue;
+    if (!s.smash) { disc(s.x, s.y, 9 + 62 * (1 - (1 - t) ** 2.4), { what: 'wave', fade: (1 - t) ** 1.2 }); continue; }
+    for (const q of s.tongues) {
+      if (q.long < 6) continue;
+      // A thread with a bead on the end. The tip races ahead, then the root lets go and follows it.
+      const tip = 7 + q.long * (1 - (1 - t) ** 2.4), root = 5 + q.long * 0.86 * t ** 1.7, ux = Math.cos(q.a), uy = Math.sin(q.a);
+      strip(Array.from({ length: 15 }, (_, i) => { const k = i / 14, l = root + (tip - root) * k, off = Math.sin(k * 2.4) * q.bend * t; return [s.x + ux * l - uy * off, s.y + uy * l + ux * off]; }),
+        (far, left) => { const k = far / (far + left || 1); return { half: 0.3 + q.wide * (1 - t) ** 0.6 * (1.15 * (1 - k) ** 1.3 * Math.min(1, 0.3 + far / 3) + 0.62 * Math.exp(-(((left - 2.2) / 1.9) ** 2)) + 0.12), full: q.seed, tint: INSIDE[s.from] }; }, { kind: 7, fade: 1 - ease(0.6, 0.95, t) });
+    }
+  }
+}
 /// A bite tears their blood open. A snap rakes five long gashes back towards the jaw, and a chew leaves two
 /// small ones. They well open, then the blood closes over them.
 const gashes = [];
 function maul(x, y, way, hard) {
-  const [px, py, , , flight, owner] = views();
-  let foe = nearest(), best = 1e9;
-  for (let i = 0; i < drops; i++) {
-    const d = Math.hypot(px[i] - x, py[i] - y);
-    if (d < best && flight[i] <= 0 && rivals.includes(owner[i] - 1)) { best = d; foe = owner[i] - 1; }
-  }
+  const foe = bloodNear(x, y, rivals) ?? nearest();
   const across = hard ? [-15, -7.5, 0, 7.5, 15] : [-3.5, 3.5], wx = Math.cos(way), wy = Math.sin(way);
   for (const off of across) {
     // The jaw's middle reaches furthest in, and drops of what it bit fly off each tooth.
@@ -1023,6 +1112,7 @@ function veins(back, dt) {
   const { done, strip, disc, flake } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
   if (demo) return done();
   leeches(strip, now, still, dt);
+  drawSplashes(strip, disc);
   drawGashes(strip, dt);
   drawFlakes(flake, dt, still);
   for (const p of [0, TWIN]) {
@@ -1298,6 +1388,24 @@ function drawShards(dt) {
   }
   while (shards[0]?.age > 0.9) shards.shift();
 }
+/// Where the practice round wants you: a gold ring, with another closing in on it.
+function drawGoal() {
+  const at = screen === 'play' && run.practice && intro <= 0 && practice.mark();
+  if (!at) return;
+  const u = view.scale, [x, y] = toScreen(...at), t = calm.matches ? 1 : (performance.now() / 1100) % 1, r = Math.max(u * 15, 24 * dpr);
+  for (const [size, wide, seen] of [[r, 3, 1], [r * (1.75 - 0.75 * t), 2, t * 0.9]]) {
+    pen.globalAlpha = seen;
+    pen.beginPath();
+    pen.arc(x, y, size, 0, 7);
+    pen.lineWidth = (wide + 3) * dpr;
+    pen.strokeStyle = 'rgb(40 8 12 / .55)';
+    pen.stroke();
+    pen.lineWidth = wide * dpr;
+    pen.strokeStyle = '#ffc65a';
+    pen.stroke();
+  }
+  pen.globalAlpha = 1;
+}
 /// Before the round starts, everything goes dark except your heart.
 function spotlight() {
   if (demo || intro <= 0.6 || run.stage > 0) return;
@@ -1347,7 +1455,7 @@ function drawPads() {
   for (const [side, at, fresh] of [['left', upright ? 0.19 : 0.1, 0], ['right', upright ? 0.81 : 0.9, 1]]) {
     const s = sticks[side], cx = (s ? s.x0 : innerWidth * at) * dpr, cy = (s ? s.y0 : y) * dpr, r = 46 * dpr;
     // The pad you haven't used yet pulses and shows the move with a ghost thumb.
-    const teaching = !s && lesson === fresh && intro <= 0, wave = (Math.sin(now / 300) + 1) / 2;
+    const teaching = !s && (run.practice ? practice.at === fresh * 2 : lesson === fresh) && intro <= 0, wave = (Math.sin(now / 300) + 1) / 2;
     pen.globalAlpha = s ? 1 : teaching ? 0.7 + wave * 0.3 : 0.55;
     pen.lineWidth = 2 * dpr;
     pen.strokeStyle = teaching ? '#ffc65a' : 'rgb(239 230 218 / .75)';
@@ -1394,27 +1502,6 @@ function drawMarks(back, dt) {
       pen.strokeStyle = '#ffd9d2';
       pen.lineWidth = u * 2 * (1 - t);
       for (let i = 0; i < 6; i++) { const a = i * 1.047 + t; pen.beginPath(); pen.arc(x, y, u * (13 + 15 * t), a, a + 0.6 * (1 - t)); pen.stroke(); }
-    } else if (s.thrown) {
-      // The crust bursts outwards and takes the shot with it.
-      pen.strokeStyle = '#ffc65a';
-      pen.lineWidth = u * 3 * (1 - t);
-      for (let i = 0; i < 6; i++) { const a = i * 1.047; pen.beginPath(); pen.arc(x, y, u * (21 + 24 * t), a - 0.4, a + 0.4); pen.stroke(); }
-    } else if (s.smash) {
-      // Torn blood sprays back over whoever landed it.
-      pen.strokeStyle = '#ffc65a';
-      pen.lineWidth = u * 2.6 * (1 - t);
-      const way = Math.atan2(...turnOut(Math.cos(s.way), Math.sin(s.way)).reverse());
-      pen.beginPath();
-      for (let i = -3; i <= 3; i++) {
-        const a = way + i * 0.38, near = 12 + 26 * t, far = near + (i % 2 ? 13 : 20) * (1 - t * 0.6);
-        pen.moveTo(x + Math.cos(a) * near * u, y + Math.sin(a) * near * u);
-        pen.lineTo(x + Math.cos(a) * far * u, y + Math.sin(a) * far * u);
-      }
-      pen.stroke();
-    } else {
-      pen.strokeStyle = '#fff6ee';
-      pen.lineWidth = u * 3 * (1 - t);
-      pen.beginPath(); pen.arc(x, y, u * (8 + 46 * (1 - (1 - t) ** 3)), 0, 7); pen.stroke();
     }
   }
   pen.globalAlpha = 1;
@@ -1433,17 +1520,19 @@ function drawMarks(back, dt) {
   drawEdges();
   drawWarning();
   drawJars(dt);
+  drawGoal();
   for (const p of rivals) drawHeart(p, back);
   drawHeart(TWIN, back);
   drawHeart(0, back);
   drawShards(dt);
+  const placed = [];
   if (!demo) for (const f of floats) {
     f.age += dt;
     const t = f.age / 1.2;
     if (t >= 1) continue;
     const [x, y0] = toScreen(f.x, f.y), size = Math.max(u * 10, 21 * dpr);
     // They rise clear of the heart, whichever way the basin is turned.
-    const y = Math.max(view.y + size, y0 - u * (f.lift + (1 - (1 - t) ** 2) * 11));
+    let y = Math.max(view.y + size, y0 - u * (f.lift + (1 - (1 - t) ** 2) * 11) - (f.nudge ?? 0));
     const color = f.icon === 'burst' ? '#ffc65a' : f.icon ? '#d9ccc4' : f.p > 0 ? SIDES[f.p].light : f.good ? '#fff6ee' : '#ff7b7f';
     pen.globalAlpha = Math.min(1, (1 - t) * 2.2);
     pen.font = `italic 700 ${size}px "Bodoni Moda", Georgia, serif`;
@@ -1451,6 +1540,11 @@ function drawMarks(back, dt) {
     pen.lineJoin = 'round';
     pen.fillStyle = color;
     const wide = f.text ? pen.measureText(f.text).width : 0, shift = f.icon && f.text ? size * 0.5 : 0;
+    // On a small screen they're big for the basin, so any that would print over another moves clear of it and stays clear.
+    const half = wide / 2 + shift + size * 0.25, from = y;
+    for (const q of placed) if (Math.abs(x - q.x) < half + q.half && Math.abs(y - q.y) < size * 0.92) y = q.y - size * 0.92 < view.y + size ? q.y + size * 0.92 : q.y - size * 0.92;
+    f.nudge = Math.max(0, (f.nudge ?? 0) + from - y);
+    placed.push({ x, y, half });
     if (f.icon) sign(f.icon, x - (f.text ? wide / 2 + size * 0.08 : 0), y - size * 0.32, size * 0.42, color);
     // A dark edge, then a thin one in the text's own colour to thicken Bodoni's hairlines.
     for (const [w, c] of [[0.24, '#130a0b'], [0.05, color]]) { pen.lineWidth = size * w; pen.strokeStyle = c; pen.strokeText(f.text, x + shift, y); }
@@ -1613,7 +1707,7 @@ function hud() {
   const you = yours(), top = strongest(), them = heart(top, HEART.held), left = Math.ceil(match(MATCH.time)), phase = match(MATCH.phase);
   // While you're between vessels, it says what you're taking with you.
   put($('held-you'), String(phase !== TIPPING ? you : match(MATCH.choice) ? run.carried : Math.min(run.carried, you)));
-  put($('clock'), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+  put($('clock'), run.practice ? 'Practice' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
   const lead = you - them, fighting = phase === PLAYING;
   $('clock').classList.toggle('late', fighting && left <= 20 && lead < 0);
   const mark = (el, ahead, held, out) => {
@@ -1638,7 +1732,7 @@ function hud() {
   $('vial-loose').style.width = `${(Math.max(0, total - held - match(MATCH.gone)) / total) * 100}%`;
   const playing = screen === 'play';
   let call = '', small = false;
-  if (playing && intro > 0) call = intro > 0.6 ? '' : 'Bleed';
+  if (playing && intro > 0) call = intro > 0.6 || run.practice ? '' : 'Bleed';
   else if (playing && outro > 0) call = match(MATCH.winner) === 1 ? (run.vessel === HEART_VESSEL ? '' : 'Yours') : match(MATCH.time) > 0 ? 'Drained' : 'Time';
   else if (playing && left <= 3 && left > 0) call = String(left);
   else if (screen === 'room' && prize && prize.age < 1.9) { call = GIFTS[prize.kind].name; small = true; }
@@ -1648,7 +1742,8 @@ function hud() {
   if (call) $('call').classList.toggle('small', small);
   // Trouble comes before lessons.
   let hint = '', urgent = false;
-  if (playing && intro <= 0 && outro <= 0) {
+  if (playing && run.practice) hint = intro > 0 ? 'Nothing here can hurt you' : practice.text();
+  else if (playing && intro <= 0 && outro <= 0) {
     if (clock < carriedUntil) { hint = 'Your heart drained. You’re your twin now'; urgent = true; }
     else if (you < WEAK) { hint = 'Nearly drained. Soak up loose blood'; urgent = true; }
     else if (left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
@@ -1692,6 +1787,8 @@ function step() {
     const won = match(MATCH.winner) === 1, last = won && run.vessel === HEART_VESSEL;
     outro = last ? 1.6 : won ? 0.8 : 1.6;
     if (last) { conquered = 0; beatAt = 1; document.body.classList.add('won'); for (const p of living()) fall(p); }
+    // However close it was, your heart settles as soon as you've won.
+    else if (won) { fear[0] = 0; beatAt = 1.05; }
     trauma = 0.6;
     sound.charging(0);
     sound.bell(match(MATCH.winner) === 1);

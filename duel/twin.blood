@@ -115,6 +115,7 @@ priv fn World.join_up(mut w: World) {
     h.dealt += old.dealt
     h.fed += old.fed
     h.strikes += old.strikes
+    h.struck += old.struck
     h.spoiled += old.spoiled
     // You decide when to shoot, so nothing it had wound up goes off in your hands.
     h.charge = 0.0
