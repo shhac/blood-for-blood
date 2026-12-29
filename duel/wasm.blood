@@ -126,6 +126,33 @@ pub fn duel_vein(w: duel.World, n: u32, field: u32) -> f32 {
     }
 }
 
+/// The proboscis a side has out: what it's doing, its tip, how close it is to breaking, whether it's in a
+/// heart, and whose.
+@export("duel_tube")
+pub fn duel_tube(w: duel.World, side: u32, field: u32) -> f32 {
+    let t = w.tubes[side.to_u64()]
+    match field {
+        0 => t.state.to_f32()
+        1 => t.x
+        2 => t.y
+        3 => t.strain
+        4 => t.deep.to_f32()
+        _ => t.foe.to_f32()
+    }
+}
+
+/// A tip broken off in a side: seconds it has left, and where it is.
+@export("duel_barb")
+pub fn duel_barb(w: duel.World, side: u32, field: u32) -> f32 {
+    let b = w.barbs[side.to_u64()]
+    let h = w.hearts[side.to_u64()]
+    match field {
+        0 => b.left
+        1 => h.x + b.off_x
+        _ => h.y + b.off_y
+    }
+}
+
 /// Gives a side a power-up, numbered as in gifts.blood, once or twice over.
 @export("duel_give")
 pub fn duel_give(mut w: duel.World, side: u32, kind: u32, n: u32) { w.give(side.to_u64(), kind.to_u64(), n) }
@@ -186,6 +213,7 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
 /// that broke, shots thrown back and by whom, and hearts brought back and whose. Last,
 /// the Syringe's plunger, how hard it's moving and which way its needle points, scabs cracked so far, and drops drunk by a leech.
 /// Then whether you've split in two, how often you've carried on as your twin, and drops you've fed each other.
+/// Then the proboscis: lunges, how many took hold, how many broke and whose was last, and drops drunk.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -234,7 +262,12 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         42 => w.drunk.to_f32()
         43 => w.parted.to_f32()
         44 => w.carried_on.to_f32()
-        _ => w.shared.to_f32()
+        45 => w.shared.to_f32()
+        46 => w.lunges.to_f32()
+        47 => w.latches.to_f32()
+        48 => w.snaps.to_f32()
+        49 => w.snapper.to_f32()
+        _ => w.sucked.to_f32()
     }
 }
 

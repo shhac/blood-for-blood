@@ -29,8 +29,9 @@ export const GIFTS = [
   { name: 'Callus', art: 'relic-callus', does: ['After a shot hurts you, the next takes a third less', 'After a shot hurts you, the next two take a third less'] },
   { name: 'Leech', art: 'relic-leech', does: ['Drink from any pool you’re touching', 'Drink twice as fast from any pool you’re touching'] },
   { name: 'Twin', art: 'relic-twin', does: ['Split into two hearts that share a score. The other fights for you', 'Your other heart fights much better'] },
+  { name: 'Proboscis', art: 'relic-proboscis', does: ['Lunge instead of shooting. Stay stuck in to drink, and drag them about', 'Drink faster, with a grip twice as hard to shake'] },
 ];
-export const GIFT_MOST = 2, LEECH = 8;
+export const GIFT_MOST = 2, RAM = 0, BACKDRAFT = 4, LEECH = 8, PROBOSCIS = 10;
 /// Your second heart's place in the duel, after you and the three rivals. Only the Twin jar gives you one.
 export const TWIN = 4;
 // What you get if you leave the jars alone. `worth` is the same as THICK_WORTH in ../duel/gifts.blood.
@@ -46,7 +47,7 @@ export const SIDES = [
 const TIERS = [[], [DRAIN, 2, 3, SYRINGE], [CENTRIFUGE, STAR, CRADLE, WOUND]];
 
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
-/// `&gifts=0010200000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
+/// `&gifts=00102000000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
 export function newRun(query) {
   const vessel = Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = vessel === HEART_VESSEL ? 3 : Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));

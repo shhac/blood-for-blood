@@ -247,6 +247,12 @@ export function makeSound() {
     // A callus setting: a dry creak that tightens. Then one cracking: a dull knock and a few flakes.
     harden() { if (ready()) { for (let i = 0; i < 7; i++) thump(ctx.currentTime + 0.05 + i * (0.05 - i * 0.004), 190 + i * 42, 170 + i * 42, 0.035, 0.14, 'triangle'); wet(420, 1300, 0.22, 0.10, 2.4); } },
     chip() { if (ready()) { const at = ctx.currentTime; thump(at, 240, 90, 0.10, 0.6, 'triangle'); for (let i = 0; i < 5; i++) thump(at + 0.02 + Math.random() * 0.12, 900 + Math.random() * 1100, 620, 0.03, 0.09, 'triangle'); } },
+    // The proboscis: a wet whip going out, a thud as it takes hold, gulps, a creak when it's close to breaking, and the break.
+    lunge(hard) { if (ready()) { wet(420, 1900, 0.13, 0.22 + hard * 0.16, 2.2); thump(ctx.currentTime, 190, 70, 0.09, 0.3 + hard * 0.2); } },
+    latch(deep) { if (ready()) { const at = ctx.currentTime; thump(at, 170, 48, 0.17, 0.75); wet(620, 170, 0.19, 0.45, 1.4); if (deep) thump(at + 0.05, 420, 150, 0.16, 0.35, 'triangle'); } },
+    gulp() { if (ready()) sip(190 + Math.random() * 70, 420 + Math.random() * 120, 0.15, 0.20, 12); },
+    creak(k) { if (ready()) thump(ctx.currentTime, 210 + k * 170, 250 + k * 190, 0.05, 0.05 + k * 0.09, 'triangle'); },
+    snap() { if (ready()) { const at = ctx.currentTime; thump(at, 1500, 180, 0.07, 0.55, 'triangle'); thump(at + 0.01, 140, 50, 0.16, 0.5); wet(2600, 500, 0.24, 0.4, 1.2); } },
     // One heart tears into two, and they beat one after the other.
     split() { if (ready()) { const at = ctx.currentTime; wet(260, 1500, 0.34, 0.15, 1.6); for (const [after, pitch] of [[0.10, 92], [0.27, 118], [0.62, 92], [0.79, 118]]) thump(at + after, pitch, pitch * 0.55, 0.13, 0.6); } },
     // A sip through a vein, quiet because it goes on and on.

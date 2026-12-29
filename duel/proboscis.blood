@@ -1,0 +1,394 @@
+/// The proboscis: instead of shooting, your heart lunges, sticks a tube in a rival and drinks. While it's
+/// in, the two of you move as a pair, and where you go depends on how you both swim: pull away and you
+/// drag them along, close in and it shortens, go sideways together and you both drift, go opposite ways
+/// and you swing round each other. Nearly every other jar changes something about it.
+namespace duel
+
+pub const IDLE: u32 = 0
+pub const LUNGING: u32 = 1
+pub const LATCHED: u32 = 2
+pub const REELING: u32 = 3
+
+/// How far a lunge gets with no charge, how much further with a full one, and how fast it goes out and back.
+const LUNGE: f32 = 62.0
+const LUNGE_MORE: f32 = 72.0
+const LUNGE_SPEED: f32 = 430.0
+const REEL_SPEED: f32 = 520.0
+/// How deep it goes into a pool before it takes hold.
+const SINKS: f32 = 14.0
+const SINKS_MORE: f32 = 14.0
+/// Drops a second, how much more a second jar and a leech add, and how much more straight from the heart.
+const DRINKS: f32 = 12.0
+const DRINKS_MORE: f32 = 0.2
+const LEECH_DRINKS: f32 = 0.25
+const FROM_HEART: f32 = 1.35
+/// How much a full clot keeps back.
+const CLOT_KEEPS: f32 = 0.5
+/// Extra drops a second that leak out to you for each Tithe.
+const LEAKS: f32 = 2.5
+/// Seconds of hard pulling before it breaks, what each drop of a shot adds to that, and how fast it recovers.
+const PULL_SECONDS: f32 = 2.2
+const TUG: f32 = 0.024
+const RECOVERS: f32 = 0.22
+/// How far past its reach it stretches, and how long a wall can cut across it.
+const STRETCH: f32 = 1.35
+const SEVERED: f32 = 0.3
+/// The closest it holds two hearts, and how fast it pays out when they pull.
+const SHORTEST: f32 = 46.0
+const PAYS_OUT: f32 = 9.0
+/// How fast the pair settles into moving as one.
+const AS_ONE: f32 = 4.0
+/// How hard Ram's horn reels someone in when you swim at them.
+const REELS_IN: f32 = 170.0
+/// How much slower you both are.
+pub const TETHERED: f32 = 0.8
+/// Splinter: how long a broken-off tip stays in, and how many drops a second it bleeds.
+const BARB_SECONDS: f32 = 2.5
+const BARB_BLEEDS: f32 = 9.0
+
+@repr(C)
+@derive(Copy)
+pub struct Tube {
+    state: u32
+    /// Whose blood it's in, whether it got to their heart, and where it is from there.
+    foe: u32
+    deep: u32
+    off_x: f32
+    off_y: f32
+    /// Where its tip is and which way it went.
+    x: f32
+    y: f32
+    way_x: f32
+    way_y: f32
+    /// How far it can go, and how far it has gone. Once it's in, how far apart it holds the two hearts.
+    reach: f32
+    long: f32
+    sunk: f32
+    /// From 0 to 1, when it breaks.
+    strain: f32
+    /// Seconds it's been in, or cut across by a wall, and parts of drops still to come.
+    on: f32
+    cut: f32
+    due: f32
+    leak: f32
+}
+
+/// A tip that broke off in somebody.
+@repr(C)
+@derive(Copy)
+pub struct Barb {
+    left: f32
+    from: u32
+    off_x: f32
+    off_y: f32
+    due: f32
+}
+
+pub fn no_tube() -> Tube { Tube { state: IDLE, foe: 0, deep: 0, off_x: 0.0, off_y: 0.0, x: 0.0, y: 0.0, way_x: 1.0, way_y: 0.0, reach: 0.0, long: 0.0, sunk: 0.0, strain: 0.0, on: 0.0, cut: 0.0, due: 0.0, leak: 0.0 } }
+pub fn no_barb() -> Barb { Barb { left: 0.0, from: 0, off_x: 0.0, off_y: 0.0, due: 0.0 } }
+
+pub fn World.lunges_far(w: World, p: u64, power: f32) -> f32 { (LUNGE + LUNGE_MORE * power) * w.thirst(p) }
+
+/// How much of a say heart `p` has in where the pair goes. A backdraft leaves less of it to them.
+pub fn World.say(w: World, p: u64) -> f32 {
+    let n: u32 = w.gifts[p * GIFTS + BACKDRAFT]
+    if n == 0 { 0.5 } else if n == 1 { 0.75 } else { 0.875 }
+}
+
+/// Who's drinking from heart `p`.
+pub fn World.drinker(w: World, p: u64) -> Option<u64> {
+    for q: u64 in 0..SIDES { if w.tubes[q].state == LATCHED && w.tubes[q].foe.to_u64() == p { return .Some(q) } }
+    .None
+}
+
+pub fn World.tethered(w: World, p: u64) -> bool { w.tubes[p].state == LATCHED || (w.drinker(p) is .Some(_)) }
+
+pub fn World.lunge(mut w: World, p: u64, ux: f32, uy: f32, power: f32) {
+    let h: Heart = w.hearts[p]
+    let t: Tube = no_tube()
+    t.state = LUNGING
+    t.way_x = ux
+    t.way_y = uy
+    t.long = HEART_RADIUS
+    t.x = h.x + ux * HEART_RADIUS
+    t.y = h.y + uy * HEART_RADIUS
+    t.reach = w.lunges_far(p, power)
+    t.sunk = 0.0 - SINKS - SINKS_MORE * power
+    w.tubes[p] = t
+    w.lunges += 1
+    w.pricks = 0
+}
+
+/// How hard your lunge is, from 0 to 1.
+pub fn World.stabs(w: World) -> f32 { (0.0 - w.tubes[0].sunk - SINKS) / SINKS_MORE }
+
+/// Pulls the tube out by choice, or when there's nothing left to drink.
+pub fn World.let_go(mut w: World, p: u64) {
+    if w.tubes[p].state == IDLE { return }
+    w.tubes[p].state = REELING
+    w.tubes[p].strain = 0.0
+}
+
+/// It breaks, and both hearts spring apart. With a splinter, the tip stays in.
+priv fn World.snap(mut w: World, p: u64) {
+    let t: Tube = w.tubes[p]
+    let q: u64 = t.foe.to_u64()
+    w.let_go(p)
+    w.snaps += 1
+    w.snapper = p.to_u32()
+    w.hearts[p].reload = 0.5
+    let dx: f32 = w.hearts[q].x - w.hearts[p].x
+    let dy: f32 = w.hearts[q].y - w.hearts[p].y
+    let d: f32 = length(dx, dy) + 0.001
+    w.hearts[p].vx -= dx / d * 55.0
+    w.hearts[p].vy -= dy / d * 55.0
+    w.hearts[q].vx += dx / d * 55.0
+    w.hearts[q].vy += dy / d * 55.0
+    let n: f32 = w.gift(p, SPLINTER)
+    if n > 0.0 { w.barbs[q] = Barb { left: BARB_SECONDS * n, from: p.to_u32(), off_x: t.off_x, off_y: t.off_y, due: 0.0 } }
+}
+
+/// A shot that hurts whoever is drinking shakes their grip, unless a callus is taking it.
+pub fn World.shake(mut w: World, p: u64) { if w.tubes[p].state == LATCHED && w.braced[p] == 0 { w.tubes[p].strain += TUG / w.gift(p, PROBOSCIS) } }
+
+/// Whose blood is at a place, if it's anyone heart `p` could drink from.
+priv fn World.blood_at(w: World, p: u64, x: f32, y: f32) -> Option<u64> {
+    let near: [u32; 64] = [0; 64]
+    let mine: u8 = (p + 1).to_u8()
+    let n: u64 = w.neighbours(x, y, 5.0, mut near)
+    let seen: u32 = 0
+    for k: u64 in 0..n {
+        let j: u64 = near[k].to_u64()
+        if w.owner[j] == 0 || w.owner[j] == GONE || w.flight[j] > 0.0 || related(w.owner[j], mine) { continue }
+        seen += 1
+        if seen > 1 { return .Some(w.owner[j].to_u64() - 1) }
+    }
+    .None
+}
+
+priv fn World.latch(mut w: World, p: u64, q: u64, deep: u32) {
+    let me: Heart = w.hearts[p]
+    let foe: Heart = w.hearts[q]
+    w.tubes[p].state = LATCHED
+    w.tubes[p].foe = q.to_u32()
+    w.tubes[p].deep = deep
+    w.tubes[p].off_x = w.tubes[p].x - foe.x
+    w.tubes[p].off_y = w.tubes[p].y - foe.y
+    w.tubes[p].long = std.f32.max(length(foe.x - me.x, foe.y - me.y), SHORTEST)
+    w.tubes[p].strain = 0.0
+    w.tubes[p].on = 0.0
+    w.latches += 1
+    if foe.charge > 0.0 {
+        w.hearts[q].charge = 0.0
+        w.hearts[q].reload = 0.6
+        w.hearts[q].spoiled += 1
+    }
+}
+
+pub fn World.step_tubes(mut w: World, dt: f32) {
+    for p: u64 in 0..SIDES {
+        if w.tubes[p].state == IDLE { continue }
+        if w.hearts[p].active == 0 { w.tubes[p] = no_tube() } else if w.tubes[p].state == LUNGING { w.reach_out(p, dt) } else if w.tubes[p].state == LATCHED { w.hang_on(p, dt) } else {
+            let h: Heart = w.hearts[p]
+            let dx: f32 = h.x - w.tubes[p].x
+            let dy: f32 = h.y - w.tubes[p].y
+            let d: f32 = length(dx, dy) + 0.001
+            if d < HEART_RADIUS + REEL_SPEED * dt { w.tubes[p] = no_tube() } else {
+                w.tubes[p].x += dx / d * REEL_SPEED * dt
+                w.tubes[p].y += dy / d * REEL_SPEED * dt
+            }
+        }
+    }
+    for q: u64 in 0..SIDES { if w.barbs[q].left > 0.0 { w.fester(q, dt) } }
+}
+
+priv fn World.reach_out(mut w: World, p: u64, dt: f32) {
+    let t: Tube = w.tubes[p]
+    let on: f32 = LUNGE_SPEED * dt
+    t.x += t.way_x * on
+    t.y += t.way_y * on
+    t.long += on
+    w.tubes[p] = t
+    if w.phase != PLAYING {
+        if t.long > t.reach || w.wall_at(t.x, t.y) > -1.0 { w.let_go(p) }
+        return
+    }
+    for q: u64 in 0..SIDES {
+        if kin(p, q) || w.hearts[q].active == 0 || length(t.x - w.hearts[q].x, t.y - w.hearts[q].y) > HEART_RADIUS + 1.5 { continue }
+        w.latch(p, q, 1)
+        return
+    }
+    if w.blood_at(p, t.x, t.y) is .Some(q) {
+        w.tubes[p].foe = q.to_u32() + 1
+        w.tubes[p].sunk = t.sunk + on
+        if t.sunk + on >= 0.0 || t.long > t.reach { w.latch(p, q, 0) }
+        return
+    }
+    // Out the far side of a thin pool: it holds on to the last of it.
+    if t.foe > 0 && w.hearts[t.foe.to_u64() - 1].active == 1 {
+        w.latch(p, t.foe.to_u64() - 1, 0)
+        return
+    }
+    if w.vessel == WOUND && w.prick(t.x, t.y, t.way_x, t.way_y) { w.tubes[p].reach -= on * 3.0 }
+    if t.long > t.reach || w.wall_at(t.x, t.y) > -1.0 { w.let_go(p) }
+}
+
+/// Cracks any scab the tip runs into.
+priv fn World.prick(mut w: World, x: f32, y: f32, ux: f32, uy: f32) -> bool {
+    let near: [u32; 64] = [0; 64]
+    let n: u64 = w.neighbours(x, y, 4.0, mut near)
+    let hit: bool = false
+    for k: u64 in 0..n {
+        let j: u64 = near[k].to_u64()
+        if !w.scab(j) { continue }
+        let side: f32 = w.random(-60.0, 60.0)
+        w.crack(j, ux * 60.0 - uy * side, uy * 60.0 + ux * side)
+        hit = true
+    }
+    hit
+}
+
+priv fn World.hang_on(mut w: World, p: u64, dt: f32) {
+    let t: Tube = w.tubes[p]
+    let q: u64 = t.foe.to_u64()
+    let me: Heart = w.hearts[p]
+    let foe: Heart = w.hearts[q]
+    if foe.active == 0 {
+        w.let_go(p)
+        return
+    }
+    t.on += dt
+    // The wound stays where it is in their pool, however small that gets.
+    let far: f32 = length(t.off_x, t.off_y) + 0.001
+    let most: f32 = std.f32.max(w.reach(q) * 0.8, 5.0)
+    if far > most {
+        t.off_x *= most / far
+        t.off_y *= most / far
+    }
+    t.x = foe.x + t.off_x
+    t.y = foe.y + t.off_y
+    let dx: f32 = foe.x - me.x
+    let dy: f32 = foe.y - me.y
+    let d: f32 = length(dx, dy) + 0.001
+    let nx: f32 = dx / d
+    let ny: f32 = dy / d
+    t.cut = if w.clear(me.x, me.y, t.x, t.y, 0.0) { 0.0 } else { t.cut + dt }
+    // Your own swimming counts half: it's their struggle that wears it out.
+    let theirs: f32 = std.f32.max(w.inputs[q].move_x * nx + w.inputs[q].move_y * ny, 0.0)
+    let mine: f32 = std.f32.max(0.0 - w.inputs[p].move_x * nx - w.inputs[p].move_y * ny, 0.0)
+    let hard: f32 = theirs + mine * 0.5
+    let holds: f32 = w.gift(p, PROBOSCIS)
+    t.strain = if hard > 0.3 { t.strain + dt * hard / (PULL_SECONDS * holds) } else { std.f32.max(t.strain - RECOVERS * dt, 0.0) }
+    // Closing in takes up the slack.
+    let taut: bool = d >= t.long - 0.5
+    t.long = if taut { t.long + PAYS_OUT * dt } else { std.f32.max(d, SHORTEST) }
+    w.tubes[p] = t
+    if t.strain >= 1.0 || t.cut > SEVERED || d > std.f32.max(t.reach, LUNGE + LUNGE_MORE) * STRETCH {
+        w.snap(p)
+        return
+    }
+    // What they have in common moves you both; the rest is them against you.
+    let say: f32 = w.say(p)
+    let mx: f32 = me.vx * say + foe.vx * (1.0 - say)
+    let my: f32 = me.vy * say + foe.vy * (1.0 - say)
+    let rx: f32 = foe.vx - me.vx
+    let ry: f32 = foe.vy - me.vy
+    let apart: f32 = rx * nx + ry * ny
+    let spared: f32 = if taut { std.f32.max(apart, 0.0) + std.f32.max(d - t.long, 0.0) * 4.0 } else { 0.0 }
+    rx -= nx * spared
+    ry -= ny * spared
+    // It's stiff, so whoever swims sideways takes the other one part of the way.
+    let slip: f32 = (ry * nx - rx * ny) * std.f32.min(AS_ONE * dt, 1.0)
+    rx += ny * slip
+    ry -= nx * slip
+    let reel: f32 = std.f32.max(w.inputs[p].move_x * nx + w.inputs[p].move_y * ny, 0.0) * w.gift(p, RAM) * REELS_IN * dt
+    w.hearts[p].vx = mx - rx * (1.0 - say) + nx * reel * 0.5
+    w.hearts[p].vy = my - ry * (1.0 - say) + ny * reel * 0.5
+    w.hearts[q].vx = mx + rx * say - nx * reel
+    w.hearts[q].vy = my + ry * say - ny * reel
+    w.suck(p, q, dt)
+}
+
+/// Blood that goes up the tube, and the little that leaks out round it.
+priv fn World.suck(mut w: World, p: u64, q: u64, dt: f32) {
+    let t: Tube = w.tubes[p]
+    let gulp: f32 = DRINKS * (1.0 + DRINKS_MORE * (w.gift(p, PROBOSCIS) - 1.0)) * (1.0 + LEECH_DRINKS * w.gift(p, LEECH)) * (if t.deep == 1 { FROM_HEART } else { 1.0 }) * (1.0 - CLOT_KEEPS * w.hearts[q].clot)
+    t.due += gulp * dt
+    t.leak += LEAKS * w.gift(p, TITHE) * dt
+    while t.due >= 1.0 {
+        t.due -= 1.0
+        let .Some(i) = w.nearest_held(q, t.x, t.y) else { break }
+        w.swim_to(i, p, 0.0 - t.way_x * 120.0, 0.0 - t.way_y * 120.0)
+        w.sucked += 1
+    }
+    while t.leak >= 1.0 {
+        t.leak -= 1.0
+        let .Some(i) = w.nearest_held(q, t.x, t.y) else { break }
+        let turn: f32 = w.random(0.0, 6.2832)
+        w.swim_to(i, p, turn.cos() * 190.0, turn.sin() * 190.0)
+    }
+    w.tubes[p] = t
+}
+
+/// Sends a drop off through the air to heart `p`, as a tithe does.
+priv fn World.swim_to(mut w: World, i: u64, p: u64, vx: f32, vy: f32) {
+    w.spray(i, vx, vy)
+    w.flight[i] = 0.9
+    w.punch[i] = -1.0 - p.to_f32()
+}
+
+/// A tip left in heart `q` keeps it bleeding.
+priv fn World.fester(mut w: World, q: u64, dt: f32) {
+    let b: Barb = w.barbs[q]
+    let from: u64 = b.from.to_u64()
+    b.left = if w.hearts[q].active == 1 { b.left - dt } else { 0.0 }
+    b.due += BARB_BLEEDS * dt
+    while b.due >= 1.0 {
+        b.due -= 1.0
+        let .Some(i) = w.nearest_held(q, w.hearts[q].x + b.off_x, w.hearts[q].y + b.off_y) else { break }
+        let turn: f32 = w.random(0.0, 6.2832)
+        let speed: f32 = w.random(110.0, 200.0)
+        w.spray(i, turn.cos() * speed, turn.sin() * speed)
+        w.pay_tithe(i, from)
+        w.hearts[from].dealt += 1
+    }
+    w.barbs[q] = b
+}
+
+/// What a lunge would do if you let go now. It goes the same way the real one will.
+pub fn World.foresee(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> Forecast {
+    let me: Heart = w.hearts[p]
+    let a: f32 = length(aim_x, aim_y)
+    if a < 0.001 { return no_forecast() }
+    let ux: f32 = aim_x / a
+    let uy: f32 = aim_y / a
+    let on: f32 = 3.6
+    let far: f32 = HEART_RADIUS
+    let reach: f32 = w.lunges_far(p, power)
+    let sunk: f32 = 0.0 - SINKS - SINKS_MORE * power
+    let wet: bool = false
+    while far < reach {
+        far += on
+        let x: f32 = me.x + ux * far
+        let y: f32 = me.y + uy * far
+        let late: f32 = far / LUNGE_SPEED
+        for q: u64 in 0..SIDES {
+            let foe: Heart = w.hearts[q]
+            if kin(p, q) || foe.active == 0 { continue }
+            if length(x - foe.x - foe.vx * late, y - foe.y - foe.vy * late) < HEART_RADIUS + 1.5 { return Forecast { quality: HEART_SHOT, depth: far, knock: 0.0, cost: 0.0 } }
+        }
+        if w.blood_at(p, x, y) is .Some(_) {
+            wet = true
+            sunk += on
+            if sunk >= 0.0 { return Forecast { quality: PAYS, depth: far, knock: 0.0, cost: 0.0 } }
+        } else if wet { return Forecast { quality: PAYS, depth: far, knock: 0.0, cost: 0.0 } }
+        if w.wall_at(x, y) > -1.0 { break }
+    }
+    Forecast { quality: if wet { PAYS } else { MISS }, depth: far, knock: 0.0, cost: 0.0 }
+}
+
+/// Everything lets go when a duel ends.
+pub fn World.drop_tubes(mut w: World) {
+    w.tubes = [no_tube(); 5]
+    w.barbs = [no_barb(); 5]
+}

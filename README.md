@@ -47,7 +47,7 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 - **Lose, and you get one more try.** Each win gives you a new one.
 - **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Tithe, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=0010200000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
+To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=00102000000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
 
 ## Power-ups
 
@@ -65,6 +65,19 @@ You can hold each of these twice, and you keep them until the run ends.
 | Callus | A shot that hurts you hardens your blood, so the next one knocks a third less loose | So do the next two |
 | Leech | You drink from any rival's pool that yours is touching, a little faster along a longer front | Twice as fast |
 | Twin | You split into two hearts that share a score. The other follows and defends you, shots at it feed it, and if yours drains you carry on as the other | It fights much better |
+| Proboscis | You lunge instead of shooting. Stay stuck in to drink, and the two of you move as a pair | You drink faster, with a grip twice as hard to shake |
+
+A proboscis breaks when they pull on it for long enough, shoot you enough or get a wall between you. The other power-ups change what it does:
+
+- **Ram's horn** reels them in when you swim at them.
+- **Backdraft** gives you three quarters of the say over where you both go, not half. Two give you more.
+- **Splinter** leaves the tip in when it breaks, and that keeps bleeding.
+- **Tithe** makes the wound leak a little more blood, which swims to you.
+- **Leech** drinks a quarter faster.
+- **Thirst** reaches a quarter further.
+- **Callus** keeps your grip while it's softening a shot.
+- **Second heart** takes its blood from whoever you're drinking from first.
+- **Twin** gets a proboscis too.
 
 ## Rules
 

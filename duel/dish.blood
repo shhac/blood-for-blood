@@ -25,6 +25,7 @@ pub fn World.rest_step(mut w: World, dt: f32) {
     let was_x: f32 = w.hearts[0].vx
     let was_y: f32 = w.hearts[0].vy
     w.steer(0, dt)
+    w.step_tubes(dt)
     w.flow(dt)
     w.land_jets(dt)
     w.soak_up(dt)
@@ -45,6 +46,13 @@ priv fn World.knock_jars(mut w: World, vx: f32, vy: f32) {
             w.hearts[0].clash_wait = 0.3
             w.hearts[0].vx = 0.0 - dx / d * hard * 0.5
             w.hearts[0].vy = 0.0 - dy / d * hard * 0.5
+        }
+        let t: Tube = w.tubes[0]
+        // A jar counts as a wall, so the tip stops at the glass.
+        if t.state != IDLE && w.pricks == 0 && length(t.x - j.x, t.y - j.y) < j.size + 5.0 {
+            w.pricks = 1
+            w.jars[k].hurt += 0.4 + 0.6 * w.stabs()
+            w.let_go(0)
         }
         for i: u64 in 0..DROPS {
             if w.flight[i] <= 0.0 || w.owner[i] != 1 || w.soak[i] <= 0.0 || length(w.x[i] - j.x, w.y[i] - j.y) > j.size + 4.0 { continue }

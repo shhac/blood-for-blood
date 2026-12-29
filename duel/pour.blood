@@ -29,6 +29,7 @@ pub fn World.tip(mut w: World, spouts: u32) {
     w.age = 0.0
     w.jets = 0
     w.reunite()
+    w.drop_tubes()
     for p: u64 in 1..SIDES { w.hearts[p].active = 0 }
     for p: u64 in 0..SIDES {
         w.hearts[p].charge = 0.0

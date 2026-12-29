@@ -99,7 +99,7 @@ pub fn World.frame(mut w: World) {
     w.substep(SUBSTEP)
     let aim: Input = w.inputs[0]
     let power: f32 = w.hearts[0].charge
-    w.aim = if power > 0.0 { w.forecast(0, aim.aim_x, aim.aim_y, power) } else { no_forecast() }
+    w.aim = if power > 0.0 && w.gifts[PROBOSCIS] > 0 { w.foresee(0, aim.aim_x, aim.aim_y, power) } else if power > 0.0 { w.forecast(0, aim.aim_x, aim.aim_y, power) } else { no_forecast() }
     w.ticks += 1
     if w.ticks % CUT_EVERY == 0 {
         w.cut_loose(SUBSTEP * 2.0 * CUT_EVERY.to_f32())
@@ -124,6 +124,7 @@ pub fn World.substep(mut w: World, dt: f32) {
             if w.vessel == WOUND { w.bump_scabs(p, dt) }
         }
     }
+    w.step_tubes(dt)
     w.work(dt)
     w.clash()
     w.flow(dt)
@@ -139,11 +140,24 @@ pub fn World.trigger(mut w: World, p: u64, dt: f32) {
     let input: Input = w.inputs[p]
     let h: Heart = w.hearts[p]
     h.reload = std.f32.max(h.reload - dt, 0.0)
+    if w.gifts[p * GIFTS + PROBOSCIS] > 0 && w.tubes[p].state != IDLE {
+        // Pressing again pulls it out.
+        if input.fire == 1 && w.tubes[p].state == LATCHED && w.tubes[p].on > 0.15 {
+            w.let_go(p)
+            h.reload = 0.35
+        }
+        h.charge = 0.0
+        w.hearts[p] = h
+        return
+    }
     if input.fire == 1 && h.reload <= 0.0 && h.jet_left == 0 && h.held > 30 {
         h.charge = std.f32.min(h.charge + dt / CHARGE_SECONDS, 1.0)
     } else if h.charge > 0.0 && h.jet_left == 0 {
         let d: f32 = length(input.aim_x, input.aim_y)
-        if d > 0.001 && h.held > 30 {
+        if d > 0.001 && h.held > 30 && w.gifts[p * GIFTS + PROBOSCIS] > 0 {
+            w.lunge(p, input.aim_x / d, input.aim_y / d, h.charge)
+            h.reload = 0.3
+        } else if d > 0.001 && h.held > 30 {
             h.jet_x = input.aim_x / d
             h.jet_y = input.aim_y / d
             h.jet_power = h.charge
@@ -248,7 +262,7 @@ pub fn World.steer(mut w: World, p: u64, dt: f32) {
     }
     let wish: f32 = length(input.move_x, input.move_y)
     let scale: f32 = if wish > 1.0 { 1.0 / wish } else { 1.0 }
-    let slowed: f32 = if h.charge > 0.0 { 0.75 } else { 1.0 }
+    let slowed: f32 = (if h.charge > 0.0 { 0.75 } else { 1.0 }) * (if w.tethered(p) { TETHERED } else { 1.0 })
     let cut: f32 = 1.0 - RUSH_CUTS * h.rush
     thick *= cut
     shove_x *= cut
@@ -449,6 +463,7 @@ pub fn World.land_jets(mut w: World, dt: f32) {
                 w.punch[i] -= grip(w.hearts[theirs.to_u64() - 1].clot)
                 w.chip(theirs.to_u64() - 1)
                 w.rattle(theirs.to_u64() - 1)
+                w.shake(theirs.to_u64() - 1)
                 w.vx[i] *= 0.9
                 w.vy[i] *= 0.9
                 if holds { break }

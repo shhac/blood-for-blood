@@ -62,7 +62,9 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     let b: Brain = w.brains[p]
     // Nobody gets to sit on a lead: a clotted leader draws everyone.
     let sitting: bool = if w.leader_besides(p) is .Some(l) { w.hearts[l].clot > 0.9 } else { false }
-    let .Some(q) = (if b.temper == GUARD { w.nearest_besides(0) } else if b.temper == WARY || sitting { w.leader_besides(p) } else { w.nearest_besides(p) }) else {
+    // Whoever has a tube in it has all its attention, once it notices.
+    let hooked: Option<u64> = if w.drinker(p) is .Some(k) && w.tubes[k].on > 0.9 - 0.7 * b.skill { .Some(k) } else { .None }
+    let .Some(q) = (if hooked is .Some(_) { hooked } else if b.temper == GUARD { w.nearest_besides(0) } else if b.temper == WARY || sitting { w.leader_besides(p) } else { w.nearest_besides(p) }) else {
         w.inputs[p] = no_input()
         return
     }
@@ -161,6 +163,12 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
     }
     let mx: f32 = go_x + off_wall_x * 0.03
     let my: f32 = go_y + off_wall_y * 0.03
+    if hooked is .Some(_) {
+        // It swims for it, and shoots at whoever has hold of it.
+        mx = 0.0 - ux * 0.95 - uy * b.spin * 0.4 + off_wall_x * 0.03
+        my = 0.0 - uy * 0.95 + ux * b.spin * 0.4 + off_wall_y * 0.03
+        b.shot_wait = std.f32.min(b.shot_wait, 0.5 - 0.4 * b.skill)
+    }
     if w.vessel == DRAIN {
         // Nobody needs telling twice about the hole.
         let hx: f32 = me.x - WIDTH * 0.5
@@ -214,16 +222,17 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
             b.shot_wait = (w.random(0.9, 2.1) + b.shot_power) * (2.0 - b.skill)
         }
     } else if input.fire == 0 && me.held > 70 && me.jet_left == 0 {
-        if escaping && b.shot_wait < 90.0 && b.escape > 1.35 {
+        if escaping && w.tubes[p].state == IDLE && b.shot_wait < 90.0 && b.escape > 1.35 {
             input.fire = 1
         } else if q == 0 && !w.in_view(me.x, me.y) {
             // Nobody gets shot by someone they can't see.
             input.fire = 0
         } else if b.temper == GUARD && w.in_line(dx, dy, d) {
             input.fire = 0
-        } else if (b.shot_wait <= 0.0 || (coming && b.shot_wait < b.skill * 1.5)) && b.ram <= 0.0 && d < (if siege { 84.0 } else { 135.0 }) && b.escape <= 0.0 && open {
+        } else if (b.shot_wait <= 0.0 || (coming && b.shot_wait < b.skill * 1.5)) && b.ram <= 0.0 && w.tubes[p].state == IDLE && d < (if w.gift(p, PROBOSCIS) > 0.0 { w.lunges_far(p, 0.8) } else if siege { 84.0 } else { 135.0 }) && b.escape <= 0.0 && open {
             // Quick shots only feed a shield, so it winds up, more so with room to spare.
             b.shot_power = if siege { 1.0 } else if b.temper == HOT { w.random(0.5, 0.9) } else if d < 80.0 { w.random(0.45, 0.8) } else { w.random(0.7, 1.0) }
+            if w.gift(p, PROBOSCIS) > 0.0 { b.shot_power = std.f32.clamp((d / w.thirst(p) - 50.0) / 72.0, 0.2, 1.0) }
             b.away_x = w.random(0.0 - b.aim_error, b.aim_error)
             input.fire = 1
         }

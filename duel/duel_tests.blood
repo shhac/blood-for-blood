@@ -839,7 +839,6 @@ test "aiming at your twin says you'll feed it, and you do" {
     let w = halves(6, BASIN, 600)
     w.brains[1].on = 0
     w.play(60)
-    let best: u32 = 0
     for f: u64 in 0..110 {
         let dx: f32 = w.hearts[TWIN].x - w.hearts[0].x
         let dy: f32 = w.hearts[TWIN].y - w.hearts[0].y
@@ -848,4 +847,154 @@ test "aiming at your twin says you'll feed it, and you do" {
         if f == 40 { assert w.aim.quality == SHARES }
     }
     assert w.shared > 10
+}
+
+/// You with a proboscis, facing a rival that does as it's told, a lunge away in the open.
+priv fn tied(n: u32) -> World {
+    let w = World.start(3, BASIN, 500, 0)
+    w.give(0, PROBOSCIS, n)
+    for i: u64 in 0..DROPS { if w.owner[i] == 2 { w.x[i] -= 65.0 } }
+    w.hearts[1].x -= 65.0
+    w.play(4)
+    w
+}
+
+priv fn World.swim(mut w: World, p: u64, x: f32, y: f32) {
+    w.inputs[p].move_x = x
+    w.inputs[p].move_y = y
+}
+
+priv fn World.stab(mut w: World) {
+    w.inputs[0].aim_x = w.hearts[1].x - w.hearts[0].x
+    w.inputs[0].aim_y = w.hearts[1].y - w.hearts[0].y
+    w.inputs[0].fire = 1
+    w.play(56)
+    w.inputs[0].fire = 0
+    w.play(1)
+}
+
+test "a lunge takes hold where the aim line said, and drinks" {
+    let w = tied(1)
+    w.inputs[0].aim_x = 1.0
+    w.inputs[0].aim_y = 0.0
+    w.inputs[0].fire = 1
+    w.play(56)
+    let said: Forecast = w.aim
+    assert said.quality == HEART_SHOT || said.quality == PAYS
+    w.inputs[0].fire = 0
+    w.play(30)
+    assert w.jets == 0 && w.latches == 1 && w.tubes[0].state == LATCHED && w.tubes[0].foe == 1
+    w.play(90)
+    // It drinks half as fast from a clot.
+    let slow: u32 = w.sucked
+    assert slow > 5
+    w.swim(1, 0.0, 0.2)
+    w.play(90)
+    assert w.sucked - slow > slow + 2
+    // Pressing again pulls it out.
+    w.inputs[0].fire = 1
+    w.play(20)
+    assert w.tubes[0].state == IDLE && w.snaps == 0
+}
+
+test "a lunge at nothing comes home" {
+    let w = tied(1)
+    w.inputs[0].aim_x = 0.0
+    w.inputs[0].aim_y = -1.0
+    w.inputs[0].fire = 1
+    w.play(56)
+    assert w.aim.quality == MISS
+    w.inputs[0].fire = 0
+    w.play(60)
+    assert w.lunges == 1 && w.latches == 0 && w.tubes[0].state == IDLE
+}
+
+test "pulling away drags a rival along, further with a backdraft" {
+    let moved: [f32; 3] = [0.0; 3]
+    for n: u32 in 0..3 {
+        let w = tied(2)
+        w.give(0, BACKDRAFT, n)
+        w.stab()
+        w.play(20)
+        assert w.tubes[0].state == LATCHED
+        let from: f32 = w.hearts[1].y
+        // You swim up while they swim down.
+        w.swim(0, 0.0, -1.0)
+        w.swim(1, 0.0, 0.0)
+        w.play(40)
+        moved[n.to_u64()] = from - w.hearts[1].y
+    }
+    assert moved[0] > 4.0 && moved[1] > moved[0] + 3.0 && moved[2] > moved[1]
+}
+
+test "swimming opposite ways swings the pair round, and closing in shortens it" {
+    let w = tied(2)
+    w.stab()
+    w.play(20)
+    let before: f32 = (w.hearts[1].y - w.hearts[0].y).atan2(w.hearts[1].x - w.hearts[0].x)
+    let mid: f32 = (w.hearts[1].y + w.hearts[0].y) * 0.5
+    w.swim(0, 0.0, -1.0)
+    w.swim(1, 0.0, 1.0)
+    w.play(40)
+    assert w.tubes[0].state == LATCHED
+    let after: f32 = (w.hearts[1].y - w.hearts[0].y).atan2(w.hearts[1].x - w.hearts[0].x)
+    assert (after - before).abs() > 0.3 && ((w.hearts[1].y + w.hearts[0].y) * 0.5 - mid).abs() < 12.0
+    let long: f32 = w.tubes[0].long
+    let dx: f32 = w.hearts[1].x - w.hearts[0].x
+    let dy: f32 = w.hearts[1].y - w.hearts[0].y
+    w.swim(0, dx / length(dx, dy), dy / length(dx, dy))
+    w.swim(1, 0.0, 0.0)
+    w.play(40)
+    assert w.tubes[0].long < long - 5.0
+}
+
+test "a rival that pulls hard enough breaks free, and a splinter stays in" {
+    for n: u32 in 0..2 {
+        let w = tied(1)
+        w.give(0, SPLINTER, n)
+        w.stab()
+        w.play(20)
+        assert w.tubes[0].state == LATCHED
+        w.swim(1, 1.0, 0.0)
+        for _n: u64 in 0..240 { if w.snaps == 0 { w.frame() } }
+        assert w.snaps == 1 && w.tubes[0].state != LATCHED
+        assert (w.barbs[1].left > 0.0) == (n == 1)
+        let held: u32 = w.hearts[1].held
+        w.swim(1, 0.0, 0.0)
+        w.play(60)
+        if n == 1 { assert w.hearts[1].held + 3 < held }
+        w.play(140)
+        assert w.barbs[1].left <= 0.0
+    }
+}
+
+test "a shot loosens your grip, unless your callus is taking it" {
+    let w = tied(1)
+    w.stab()
+    w.play(20)
+    w.shake(0)
+    let shaken: f32 = w.tubes[0].strain
+    assert shaken > 0.02
+    w.braced[0] = 1
+    w.shake(0)
+    assert w.tubes[0].strain == shaken
+}
+
+test "a lunge can break a jar" {
+    let w = World.start(4, DISH, 500, 0)
+    w.phase = RESTING
+    w.give(0, PROBOSCIS, 1)
+    for _n: u64 in 0..3 {
+        if w.broken > 0 { break }
+        w.inputs[0].aim_x = w.jars[1].x - w.hearts[0].x
+        w.inputs[0].aim_y = w.jars[1].y - w.hearts[0].y
+        w.inputs[0].fire = 1
+        w.play(70)
+        w.inputs[0].fire = 0
+        w.play(50)
+    }
+    assert w.lunges > 0
+    assert w.phase == RESTING
+    assert w.jars[1].hurt > 0.0
+    assert w.broken == 2
 }

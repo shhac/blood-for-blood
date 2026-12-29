@@ -320,6 +320,16 @@ priv fn duel.World.casually(mut w: duel.World, mut person: Person, f: u64) -> du
     input.aim_x = ox - oy * person.wobble
     input.aim_y = oy + ox * person.wobble
     input.fire = if f % 100 < person.hold { 1 } else { 0 }
+    if w.gift(0, duel.PROBOSCIS) > 0.0 {
+        // They go for someone they can reach, and hang on once they've got them.
+        if w.tubes[0].state != duel.IDLE || (me.charge <= 0.0 && d > w.lunges_far(0, 0.7)) { input.fire = 0 }
+        // Half the time they close in to get there.
+        if w.tubes[0].state == duel.IDLE && f % 240 < 120 && d > w.lunges_far(0, 0.6) {
+            let (cx, cy) = w.route(0, w.hearts[person.foe].x, w.hearts[person.foe].y)
+            input.move_x = cx
+            input.move_y = cy
+        }
+    }
     input
 }
 
@@ -498,7 +508,7 @@ priv fn campaign(seed: u64, kind: u32) -> str {
     let dice = duel.World.basin(seed * 7919 + 13)
     let second: [u32; 4] = [1, 2, 3, 9]
     let third: [u32; 4] = [4, 5, 6, 10]
-    let gifts: [u32; 10] = [0; 10]
+    let gifts: [u32; 11] = [0; 11]
     let carried: u32 = 500
     let thick: bool = false
     let line = "run"
@@ -532,8 +542,8 @@ priv fn campaign(seed: u64, kind: u32) -> str {
         if !won || stage == 3 { break }
         let skip: bool = stage == 2 && v != 6 && dice.random(0.0, 1.0) < 0.5
         if skip { thick = true } else {
-            let k: u64 = std.num.min(dice.random(0.0, 10.0).to_u64(), 9)
-            while gifts[k] >= 2 { k = (k + 1) % 10 }
+            let k: u64 = std.num.min(dice.random(0.0, 11.0).to_u64(), 10)
+            while gifts[k] >= 2 { k = (k + 1) % 11 }
             gifts[k] += 1
         }
     }

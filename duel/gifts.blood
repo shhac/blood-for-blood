@@ -13,7 +13,9 @@ pub const CALLUS: u64 = 7
 pub const LEECH: u64 = 8
 /// The jar that gives you a twin: see twin.blood.
 pub const KINDRED: u64 = 9
-pub const GIFTS: u64 = 10
+/// Lunges instead of shooting: see proboscis.blood.
+pub const PROBOSCIS: u64 = 10
+pub const GIFTS: u64 = 11
 pub const GIFT_MOST: u32 = 2
 
 /// Ram's horn: how much sooner a run-up is ready, and how much more a smash tears away.
@@ -173,6 +175,8 @@ pub fn World.revive(mut w: World, p: u64) {
         for i: u64 in 0..DROPS {
             if w.owner[i] == GONE || related(w.owner[i], (p + 1).to_u8()) || w.flight[i] > 0.0 { continue }
             let d: f32 = length(w.x[i] - h.x, w.y[i] - h.y)
+            // Whoever you're drinking from pays first.
+            if w.tubes[p].state == LATCHED && w.owner[i].to_u32() == w.tubes[p].foe + 1 { d -= 1000.0 }
             if d < best {
                 best = d
                 found = i

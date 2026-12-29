@@ -119,6 +119,8 @@ priv fn World.join_up(mut w: World) {
     // You decide when to shoot, so nothing it had wound up goes off in your hands.
     h.charge = 0.0
     w.hearts[0] = h
+    w.tubes[0] = w.tubes[TWIN]
+    w.tubes[TWIN] = no_tube()
     w.crust[0] = w.crust[TWIN]
     w.parry[0] = w.parry[TWIN]
     w.crust_wait[0] = w.crust_wait[TWIN]

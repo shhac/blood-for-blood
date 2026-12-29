@@ -3,12 +3,12 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
-import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, LEECH, SIDES, STAR, SYRINGE, THICK, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, THICK, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17, callus: 18 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45, lunges: 46, latches: 47, snaps: 48, snapper: 49, sucked: 50 };
 const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
@@ -59,6 +59,9 @@ let rivals = [1];
 /// What you hold altogether: with a twin, you share a score.
 const yours = () => heart(0, HEART.held) + heart(TWIN, HEART.held);
 const twinned = () => heart(TWIN, HEART.active) > 0;
+/// The proboscis a side has out: 0 what it's doing (1 going out, 2 in someone, 3 coming home), 1 and 2 its
+/// tip, 3 how close it is to breaking, 4 whether it's in a heart, 5 whose.
+const tube = (p, field) => blood.duel_tube(world, p, field);
 const living = () => rivals.filter((p) => heart(p, HEART.active));
 const strongest = () => !rivals.length ? 1 : rivals.reduce((a, b) => heart(b, HEART.held) > heart(a, HEART.held) ? b : a);
 /// The rival to aim at: the closest one you can see, if you can see any.
@@ -289,7 +292,7 @@ function reset(isDemo, pour) {
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, at: [0, 0], callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, creaked: 0, at: [0, 0], callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = 0;
@@ -428,6 +431,7 @@ function rules() {
   if (camera.roams && (told.edge ??= run.vessel) === run.vessel) list.push(['A glow at the edge shows where a rival is', 5]);
   if (rivals.length > 1 && (told.many ??= run.vessel) === run.vessel) list.push(['Beat each rival’s score, not their total', 5]);
   if (twinned() && (told.twin ??= run.vessel) === run.vessel) list.unshift(['Your twin fights beside you. Aim at it to share your blood', 6]);
+  if (run.gifts[PROBOSCIS] && (told.tube ??= run.vessel) === run.vessel) list.unshift(['Release to lunge. Swim to drag them, and press again to let go', 7]);
   let at = ruleAge;
   for (const [text, long] of list) { if (at < long) return text; at -= long; }
   return '';
@@ -582,6 +586,7 @@ function feel() {
   seen.cracks += cracked;
   // The leech: small wet sips, one for every couple of drops.
   if (match(MATCH.drunk) >= seen.drunk + 2) { seen.drunk = match(MATCH.drunk); if (loud) sound.leech(); }
+  drinking(loud);
   // Your blood hardens after a shot hurts you, and cracks as it takes the next.
   const hard = heart(0, HEART.callus);
   if (hard > seen.callus && loud) sound.harden();
@@ -620,6 +625,35 @@ function feel() {
       seen.since[p] = 0;
     }
   }
+}
+/// The proboscis going out, taking hold, drinking and breaking.
+function drinking(loud) {
+  if (match(MATCH.lunges) > seen.lunges) { seen.lunges = match(MATCH.lunges); seen.fired = true; if (loud) sound.lunge(0.5); }
+  if (match(MATCH.latches) > seen.latches) {
+    seen.latches = match(MATCH.latches);
+    const p = [0, TWIN].filter((q) => tube(q, 0) === 2).sort((a, b) => tube(a, 3) - tube(b, 3))[0] ?? 0, deep = tube(p, 4) > 0;
+    splashes.push({ x: tube(p, 1), y: tube(p, 2), age: 0, stuck: true });
+    trauma = Math.max(trauma, deep ? 0.45 : 0.28);
+    freeze = Math.max(freeze, deep ? 0.07 : 0.04);
+    if (loud) { sound.latch(deep); buzz(deep ? 45 : 25); }
+  }
+  if (match(MATCH.snaps) > seen.snaps) {
+    seen.snaps = match(MATCH.snaps);
+    const p = match(MATCH.snapper), x = tube(p, 1), y = tube(p, 2);
+    splashes.push({ x, y, age: 0, broken: true }, { x, y, age: 0, stuck: true });
+    trauma = Math.max(trauma, 0.5);
+    freeze = Math.max(freeze, 0.05);
+    if (loud) { sound.snap(); buzz(60); }
+  }
+  // Every drop is a swelling that runs back up the tube, and every third one a gulp you can hear.
+  const drunk = match(MATCH.sucked);
+  if (drunk > seen.sucked) {
+    for (const p of [0, TWIN]) if (tube(p, 0) === 2 && drunk % 2) gulps[p].push(1);
+    if (loud && Math.floor(drunk / 4) > Math.floor(seen.sucked / 4)) sound.gulp();
+    seen.sucked = drunk;
+  }
+  const strain = tube(0, 0) === 2 ? tube(0, 3) : 0;
+  if (strain > 0.55 && clock > seen.creaked) { seen.creaked = clock + 230 - strain * 140; if (loud) sound.creak(strain); }
 }
 /// How close you are to an arm of the Star: 1 if you're in it.
 function nearArm(k) {
@@ -749,7 +783,7 @@ function drawAim(p, x, y, ax, ay, charge) {
   const color = shot ? shot.color : SIDES[p].light;
   // Your line stops where the forecast says the jet will. The rival's just shows where it's aiming.
   const reach = p === 0 ? match(MATCH.depth) : (215 + 175 * charge) * (0.5 + 0.4 * charge) * 0.72;
-  const bends = run.vessel === CENTRIFUGE;
+  const lunges = !demo && (p === 0 || p === TWIN) && run.gifts[PROBOSCIS] > 0, bends = run.vessel === CENTRIFUGE && !lunges;
   let end = 14, at = [x + ax * end * u, y + ay * end * u], way = [ax, ay];
   for (let d = 14; d < Math.max(reach, 20); d += good ? 6 : 7) {
     // In the Centrifuge the whole line curves with the spin, as the shot will.
@@ -816,6 +850,149 @@ function drawVeins() {
     const t = 1 - ((now * 1.5 + n * 0.37) % 1), at = t * 8, i = Math.min(7, Math.floor(at)), f = at - i;
     pen.fillStyle = '#ff6a72';
     pen.beginPath(); pen.arc(stem[i][0] + (stem[i + 1][0] - stem[i][0]) * f, stem[i][1] + (stem[i + 1][1] - stem[i][1]) * f, u * (1.5 - t * 0.7) * on, 0, 7); pen.fill();
+  }
+}
+/// The proboscis, from your heart to its tip: a ringed tube that swells with each gulp on its way back,
+/// goes slack when they swim at you, and turns pale and shakes when it's about to break.
+const gulps = { 0: [], [TWIN]: [] };
+/// A smooth line through the middles of these points.
+function bend(points) {
+  points.forEach(([x, y], i) => {
+    const [bx, by] = points[Math.min(i + 1, points.length - 1)];
+    if (i) pen.quadraticCurveTo(x, y, (x + bx) / 2, (y + by) / 2); else pen.moveTo(x, y);
+  });
+}
+function drawTubes(back, dt) {
+  const u = view.scale, now = performance.now() / 1000, many = demo ? 0 : run.gifts[PROBOSCIS];
+  for (const p of [0, TWIN]) {
+    gulps[p] = gulps[p].map((g) => g - dt / 0.42).filter((g) => g > 0);
+    const state = many ? tube(p, 0) : 0;
+    if (!state) { gulps[p].length = 0; continue; }
+    const latched = state === 2, foe = tube(p, 5), strain = latched ? tube(p, 3) : 0, drift = latched ? back : 0;
+    const [rx, ry] = toScreen(heart(p, HEART.x) - heart(p, HEART.vx) * back, heart(p, HEART.y) - heart(p, HEART.vy) * back);
+    const [tx, ty] = toScreen(tube(p, 1) - heart(foe, HEART.vx) * drift, tube(p, 2) - heart(foe, HEART.vy) * drift);
+    const dx = tx - rx, dy = ty - ry, d = Math.hypot(dx, dy);
+    if (d < u * 8) continue;
+    const ux = dx / d, uy = dy / d, tight = Math.max(0, (strain - 0.45) / 0.55);
+    const wave = u * (state === 1 ? 1.6 : state === 3 ? 6 : 4.2 * (1 - tight) + 0.8), pace = state === 2 ? 3.2 : 15;
+    const shiver = calm.matches ? 0 : u * 1.1 * tight, N = 34, spine = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, hold = Math.sin(t * Math.PI), off = Math.sin(t * 6 - now * pace + p) * wave * hold + Math.sin(now * 95 + i * 1.3) * shiver * hold;
+      spine.push([rx + dx * t - uy * off, ry + dy * t + ux * off]);
+    }
+    const thick = (t) => u * (5.2 - 3.1 * t + 0.4 * Math.sin(t * N * 2.1)) * (1 - 0.22 * tight) + gulps[p].reduce((s, g) => s + u * 3.1 * Math.exp(-(((t - g) / 0.055) ** 2)), 0);
+    const side = spine.map(([x, y], i) => {
+      const [ax, ay] = spine[Math.max(0, i - 1)], [bx, by] = spine[Math.min(N, i + 1)], l = Math.hypot(bx - ax, by - ay) || 1;
+      return [x, y, -(by - ay) / l, (bx - ax) / l, thick(i / N)];
+    });
+    const skin = (grow, lift = 0) => {
+      pen.beginPath();
+      bend([...side.map(([x, y, nx, ny, w]) => [x + nx * (w + grow), y + ny * (w + grow) + lift]), ...side.map(([x, y, nx, ny, w]) => [x - nx * (w + grow), y - ny * (w + grow) + lift]).reverse()]);
+      pen.closePath();
+      pen.fill();
+    };
+    if (latched) drawWound(p, foe, tx, ty, ux, uy, now);
+    pen.lineCap = pen.lineJoin = 'round';
+    pen.fillStyle = 'rgb(30 4 8 / .34)';
+    skin(u * 0.5, u * 2.6);
+    // Backdraft: the tube smoulders, and you've more of a say.
+    if (run.gifts[BACKDRAFT]) { pen.fillStyle = `rgb(255 150 50 / ${0.24 + 0.12 * Math.sin(now * 9)})`; skin(u * 1.9); }
+    pen.fillStyle = '#26040a';
+    skin(u * 1.0);
+    const mix = (a, b) => a.map((v, i) => Math.round(v + (b[i] - v) * tight)), flesh = mix(p ? [246, 150, 150] : [232, 116, 110], [255, 236, 222]);
+    pen.fillStyle = `rgb(${flesh})`;
+    skin(0);
+    // Rings all the way down it. A second one has gold bands, and a callus gives it plates of horn.
+    const horn = heart(p, HEART.callus) > 0;
+    side.forEach(([x, y, nx, ny, w], i) => {
+      if (!i || i === N) return;
+      const band = many > 1 && i % 6 === 3;
+      pen.strokeStyle = band ? '#f0bd55' : horn && i % 2 ? '#b98253' : 'rgb(120 18 30 / .75)';
+      pen.lineWidth = u * (band ? 1.5 : horn && i % 2 ? 1.3 : 0.55);
+      pen.beginPath();
+      pen.moveTo(x + nx * w, y + ny * w);
+      pen.quadraticCurveTo(x + ux * w * 0.7, y + uy * w * 0.7, x - nx * w, y - ny * w);
+      pen.stroke();
+    });
+    // The light catches it along the top.
+    pen.strokeStyle = 'rgb(255 240 232 / .85)';
+    pen.lineWidth = u * 0.9;
+    pen.beginPath();
+    const lit = uy * 0.65 - ux * 0.76 < 0 ? 1 : -1;
+    bend(side.slice(1, -2).map(([x, y, nx, ny, w]) => [x - nx * w * 0.48 * lit, y - ny * w * 0.48 * lit]));
+    pen.stroke();
+    // Ram's horn: arrowheads run back along it while you swim at them and reel them in.
+    const [ix, iy] = [heart(p, HEART.vx), heart(p, HEART.vy)], [vx, vy] = turnOut(ix, iy);
+    if (latched && run.gifts[RAM] && vx * ux + vy * uy > 14) {
+      pen.strokeStyle = '#ffd37a';
+      pen.lineWidth = u * 1.1;
+      for (let k = 0; k < 3; k++) {
+        const [x, y, , , w] = side[Math.round((1 - ((now * 1.6 + k / 3) % 1)) * (N - 4)) + 2], s = w + u * 1.5;
+        pen.beginPath(); pen.moveTo(x + (ux - uy) * s, y + (uy + ux) * s); pen.lineTo(x - ux * s * 0.4, y - uy * s * 0.4); pen.lineTo(x + (ux + uy) * s, y + (uy - ux) * s); pen.stroke();
+      }
+    }
+    // A gold needle at the end, out of sight once it's in.
+    if (!latched) {
+      const [ex, ey, nx, ny, w] = side[N];
+      pen.fillStyle = '#ffd98a';
+      pen.strokeStyle = '#26040a';
+      pen.lineWidth = u * 0.6;
+      pen.beginPath(); pen.moveTo(ex + nx * w * 1.2, ey + ny * w * 1.2); pen.lineTo(ex + ux * u * 9, ey + uy * u * 9); pen.lineTo(ex - nx * w * 1.2, ey - ny * w * 1.2); pen.closePath(); pen.stroke(); pen.fill();
+    }
+  }
+  drawBarbs(now);
+}
+/// Where it went in: a dark puncture that pulses as you drink, with veins spreading from it if you've a leech.
+function drawWound(p, foe, x, y, ux, uy, now) {
+  const u = view.scale, beat = 0.5 + 0.5 * Math.sin(now * 13), leech = run.gifts[LEECH];
+  if (leech) for (let k = 0; k < 4 + leech * 2; k++) {
+    const a = Math.atan2(uy, ux) + (k - (3 + leech * 2) / 2) * 0.62, long = u * (12 + ((k * 7) % 5) * 2.2) * Math.min(1, 0.55 + 0.45 * leech);
+    for (const [w, c] of [[2.3, 'rgb(38 2 8 / .7)'], [1.15, '#d3162c']]) {
+      pen.strokeStyle = c;
+      for (let i = 1; i < 7; i++) {
+        const at = (j) => { const t = j / 6, off = Math.sin(t * 5 + k * 1.7 + now * 1.8) * t * long * 0.18; return [x + Math.cos(a) * long * t - Math.sin(a) * off, y + Math.sin(a) * long * t + Math.cos(a) * off]; };
+        pen.lineWidth = u * w * (1 - i / 8);
+        pen.beginPath(); pen.moveTo(...at(i - 1)); pen.lineTo(...at(i)); pen.stroke();
+      }
+    }
+  }
+  const r = u * (5.2 + beat * 1.1), hole = pen.createRadialGradient(x, y, 0, x, y, r * 1.7);
+  hole.addColorStop(0, 'rgb(12 0 4 / .95)');
+  hole.addColorStop(0.55, 'rgb(40 0 8 / .7)');
+  hole.addColorStop(1, 'rgb(40 0 8 / 0)');
+  pen.fillStyle = hole;
+  pen.beginPath(); pen.arc(x, y, r * 1.7, 0, 7); pen.fill();
+  pen.strokeStyle = SIDES[foe]?.light ?? '#fff1dc';
+  pen.globalAlpha = 0.55 * (1 - beat);
+  pen.lineWidth = u * 0.8;
+  pen.beginPath(); pen.arc(x, y, r * (1.1 + beat * 1.5), 0, 7); pen.stroke();
+  pen.globalAlpha = 1;
+}
+/// A splinter left in someone: a gold sliver that works its way out as its time runs down.
+function drawBarbs(now) {
+  const u = view.scale;
+  if (!demo) for (const q of rivals) {
+    const left = blood.duel_barb(world, q, 0);
+    if (left <= 0) continue;
+    const [x, y] = toScreen(blood.duel_barb(world, q, 1), blood.duel_barb(world, q, 2)), [hx, hy] = toScreen(heart(q, HEART.x), heart(q, HEART.y));
+    const a = Math.atan2(y - hy, x - hx) + Math.sin(now * 21) * 0.10, fade = Math.min(1, left / 0.5), long = u * 13;
+    pen.save();
+    pen.globalAlpha = fade;
+    pen.translate(x, y);
+    pen.rotate(a);
+    pen.fillStyle = 'rgb(30 0 6 / .8)';
+    pen.beginPath(); pen.ellipse(0, 0, u * 4.6, u * 3.4, 0, 0, 7); pen.fill();
+    pen.lineJoin = 'round';
+    pen.strokeStyle = '#26040a';
+    pen.lineWidth = u * 1.3;
+    pen.beginPath(); pen.moveTo(-u * 2, -u * 1.1); pen.lineTo(long * 0.45, -u * 2); pen.lineTo(long * 0.6, -u * 0.8); pen.lineTo(long, -u * 1.3); pen.lineTo(long * 0.8, u * 0.6); pen.lineTo(long * 0.5, u * 1.8); pen.lineTo(-u * 2, u * 1.1); pen.closePath();
+    pen.stroke();
+    pen.fillStyle = '#e8b04c';
+    pen.fill();
+    pen.strokeStyle = '#fff0c4';
+    pen.lineWidth = u * 0.5;
+    pen.beginPath(); pen.moveTo(0, -u * 0.5); pen.lineTo(long * 0.8, -u * 0.7); pen.stroke();
+    pen.restore();
   }
 }
 /// Holding fewer than this, a heart cracks. Rivals in a crowd start with less, so for them it's lower.
@@ -1125,6 +1302,13 @@ function drawMarks(back, dt) {
         const a = i * 0.698 + 0.3, r = u * (16 + (20 + (i % 3) * 7) * t), k = u * (2.6 + (i % 3)) * (1 - t);
         pen.beginPath(); pen.moveTo(x + Math.cos(a) * (r + k), y + Math.sin(a) * (r + k)); pen.lineTo(x + Math.cos(a + 0.13) * r, y + Math.sin(a + 0.13) * r); pen.lineTo(x + Math.cos(a - 0.10) * (r - k * 0.5), y + Math.sin(a - 0.10) * (r - k * 0.5)); pen.fill();
       }
+    } else if (s.stuck) {
+      // Blood jumps out round the wound.
+      pen.fillStyle = '#ff5a63';
+      for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.4, r = u * (4 + (17 + (i % 3) * 8) * (1 - (1 - t) ** 2)); pen.beginPath(); pen.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, u * (2 - (i % 3) * 0.4) * (1 - t), 0, 7); pen.fill(); }
+      pen.strokeStyle = '#ffd9d2';
+      pen.lineWidth = u * 2.2 * (1 - t);
+      pen.beginPath(); pen.arc(x, y, u * (4 + 20 * t), 0, 7); pen.stroke();
     } else if (s.smash) {
       // Torn blood sprays back over whoever landed it.
       pen.strokeStyle = '#ffc65a';
@@ -1160,6 +1344,7 @@ function drawMarks(back, dt) {
   drawWarning();
   drawJars(dt);
   drawVeins();
+  drawTubes(back, dt);
   for (const p of rivals) drawHeart(p, back);
   drawHeart(TWIN, back);
   drawHeart(0, back);
@@ -1402,7 +1587,7 @@ let clock = 0, owed = 0;
 function step() {
   if (screen === 'play' && !demo) {
     if (intro > 0) { intro -= STEP; return; }
-    const i = readInput();
+    const i = window.duel?.pilot?.() ?? readInput();
     blood.duel_input(world, i.ix, i.iy, i.ax, i.ay, i.fire);
     teach(i);
   }
@@ -1562,7 +1747,7 @@ try {
   reset(true, false);
   show('title');
   $('start').focus({ preventScroll: true });
-  // For tests and for poking at the match from the console.
+  // For tests and for poking at the match from the console. Set `duel.pilot` to a function to steer with it.
   window.duel = { heart, match, vein: (n, f) => blood.duel_vein(world, n, f), HEART, MATCH, views, begin, slot: () => run, run: (n) => { while (n-- > 0) step(); }, get screen() { return screen; } };
   clock = performance.now();
   requestAnimationFrame(loop);
