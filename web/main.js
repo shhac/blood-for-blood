@@ -3,7 +3,7 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
-import { INSIDE, ease, proboscis, weave } from './veins.js';
+import { INSIDE, ease, proboscis, taproot, weave } from './veins.js';
 import { ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
@@ -861,42 +861,6 @@ function drawScent(q, color, charge) {
     }
   }
 }
-/// The leech at work: veins that reach out of your blood into a rival's, with each gulp running back down them.
-function drawVeins() {
-  if (demo || !run.gifts[LEECH] || match(MATCH.phase) !== PLAYING) return;
-  const u = view.scale, now = performance.now() / 1000;
-  pen.lineCap = 'round';
-  for (let n = 0; n < 12; n++) {
-    const on = blood.duel_vein(world, n, 3);
-    if (on <= 0.05) continue;
-    const foe = blood.duel_vein(world, n, 2), wx = blood.duel_vein(world, n, 0), wy = blood.duel_vein(world, n, 1), [x, y] = toScreen(wx, wy);
-    // One that would run into a wall stops short of it.
-    const dx = heart(foe, HEART.x) - wx, dy = heart(foe, HEART.y) - wy, d = Math.hypot(dx, dy) || 1;
-    const room = [16, 11, 6].find((r) => blood.duel_wall(world, wx + (dx / d) * r, wy + (dy / d) * r) < -1.5) ?? 0;
-    if (!room) continue;
-    const [hx, hy] = toScreen(heart(foe, HEART.x), heart(foe, HEART.y)), way = Math.atan2(hy - y, hx - x) + Math.sin(n * 2.4) * 0.5;
-    const long = u * (15 + (n % 3) * 4) * (room / 16) * on;
-    // One wandering stem and two forks off it, each a list of places from the root to the tip.
-    const branch = (sx, sy, a, l, phase) => Array.from({ length: 9 }, (_, i) => {
-      const t = i / 8, off = Math.sin(t * 5 + phase + now * 1.7) * t * l * 0.16;
-      return [sx + Math.cos(a) * l * t - Math.sin(a) * off, sy + Math.sin(a) * l * t + Math.cos(a) * off, t];
-    });
-    const stem = branch(x - Math.cos(way) * u * 4, y - Math.sin(way) * u * 4, way, long + u * 4, n);
-    const forks = [[3, 0.75, 0.5], [5, -0.7, 0.42]].map(([at, turn, share], k) => branch(stem[at][0], stem[at][1], way + turn, long * share, n + k * 2 + 1));
-    for (const [grow, color] of [[1.3, 'rgb(38 2 8 / .75)'], [0, '#d3162c']]) {
-      pen.strokeStyle = color;
-      for (const [k, line] of [stem, ...forks].entries()) for (let i = 1; i < line.length; i++) {
-        pen.lineWidth = u * ((k ? 1.1 : 2.1) * (1 - line[i][2] * 0.8) + grow * 0.55);
-        pen.beginPath(); pen.moveTo(line[i - 1][0], line[i - 1][1]); pen.lineTo(line[i][0], line[i][1]); pen.stroke();
-      }
-    }
-    if (calm.matches) continue;
-    // A gulp on its way back to you.
-    const t = 1 - ((now * 1.5 + n * 0.37) % 1), at = t * 8, i = Math.min(7, Math.floor(at)), f = at - i;
-    pen.fillStyle = '#ff6a72';
-    pen.beginPath(); pen.arc(stem[i][0] + (stem[i + 1][0] - stem[i][0]) * f, stem[i][1] + (stem[i + 1][1] - stem[i][1]) * f, u * (1.5 - t * 0.7) * on, 0, 7); pen.fill();
-  }
-}
 /// The teeth: seven fangs that rise out of the edge of your blood on the side you're aiming, for the
 /// renderer to light. They draw back and spread as you charge, reach out as they snap, and close together
 /// red as they bite.
@@ -960,10 +924,39 @@ function breakTube(p) {
   spatter(x, y, way, 1.5, 9, [INSIDE[was.foe], INSIDE[was.foe], INSIDE[0]], 120);
   spatter(x, y, way + Math.PI, 1.5, 9, [INSIDE[0], INSIDE[0], INSIDE[was.foe]], 120);
 }
+/// The leech at work: roots that grow out of your blood into a rival's wherever the two of you touch.
+const roots = [];
+function leeches(strip, now, still, dt) {
+  const leech = run.gifts[LEECH];
+  if (!leech || match(MATCH.phase) !== PLAYING) { roots.length = 0; return; }
+  const [px, py, , , flight, owner] = views(), unit = (a, b) => { const m = Math.hypot(a, b) || 1; return [a / m, b / m]; };
+  for (let n = 0; n < 12; n++) {
+    const on = blood.duel_vein(world, n, 3);
+    if (on <= 0.05) { roots[n] = null; continue; }
+    const foe = blood.duel_vein(world, n, 2), x = blood.duel_vein(world, n, 0), y = blood.duel_vein(world, n, 1);
+    // It's as big as the blood behind it: a few drops lost in someone's pool don't grow much.
+    let near = 0, mx = 0, my = 0;
+    for (let i = 0; i < drops; i++) if ((owner[i] === 1 || owner[i] === TWIN + 1) && flight[i] <= 0 && Math.abs(px[i] - x) < 12 && Math.abs(py[i] - y) < 12 && blood.duel_wall(world, (px[i] + x) / 2, (py[i] + y) / 2) < 0) { near++; mx += px[i]; my += py[i]; }
+    // Away from that blood and towards their heart, so it goes in and not along the edge.
+    const [ax, ay] = unit(heart(foe, HEART.x) - x, heart(foe, HEART.y) - y), [bx, by] = near ? unit(x - mx / near, y - my / near) : [0, 0], to = unit(ax * 0.7 + bx, ay * 0.7 + by);
+    // The front it holds on to jumps from drop to drop, so the root eases after it.
+    const r = roots[n] ??= { x, y, to, long: 0, size: 0 }, soon = 1 - Math.exp(-9 * dt);
+    r.x += (x - r.x) * soon; r.y += (y - r.y) * soon; r.size += (ease(2, 12, near) - r.size) * soon;
+    r.to = r.to.map((v, i) => v + (to[i] - v) * soon * 0.5);
+    const way = Math.atan2(r.to[1], r.to[0]) + Math.sin(n * 2.4) * 0.5, most = (17 + (n % 3) * 5) * (0.85 + 0.15 * leech);
+    // It stops short of any wall in its way.
+    let room = 0;
+    while (room < most && blood.duel_wall(world, r.x + Math.cos(way) * (room + 2.5), r.y + Math.sin(way) * (room + 2.5)) < -2) room += 2.5;
+    r.long = room < r.long ? room : r.long + (Math.min(room, most) - r.long) * soon;
+    const long = r.long * on * r.size;
+    if (long > 4) taproot(strip, INSIDE[foe], { x: r.x - Math.cos(way) * 9, y: r.y - Math.sin(way) * 9, way, long: long + 9, tail: 9, thick: (1.6 + 0.4 * leech) * (0.5 + 0.5 * r.size), n, now, still });
+  }
+}
 /// Everything the renderer lays over the liquid.
 function veins(back, dt) {
-  const { out, strip, disc } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
-  if (demo) return out;
+  const { done, strip, disc } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
+  if (demo) return done();
+  leeches(strip, now, still, dt);
   for (const p of [0, TWIN]) {
     gulps[p] = gulps[p].map((g) => g - dt / 0.42).filter((g) => g > 0);
     const state = run.gifts[PROBOSCIS] ? tube(p, 0) : 0, latched = state === 2;
@@ -992,10 +985,9 @@ function veins(back, dt) {
       disc(...tip, 11 + Math.sin(now * 13) * 0.7, { what: 'hole' });
       // A leech puts down roots.
       const leech = run.gifts[LEECH], grown = drunkTo[p];
-      for (let k = 0; leech && k < 4 + leech * 2; k++) {
-        const a = way + (k - (3 + leech * 2) / 2) * 0.62, far = (13 + ((k * 7) % 5) * 2.6) * Math.min(1, 0.55 + 0.45 * leech) * grown;
-        strip(Array.from({ length: 11 }, (_, i) => { const t = i / 10, off = Math.sin(t * 5 + k * 1.7 + now * 1.8) * t * far * 0.18; return [tip[0] + Math.cos(a) * far * t - Math.sin(a) * off, tip[1] + Math.sin(a) * far * t + Math.cos(a) * off]; }),
-          (_, left) => ({ half: 0.25 + 1.75 * (left / far) ** 0.8, full: 0.95, tint: [0.80, 0.03, 0.07] }), { kind: -1 });
+      for (let k = 0; leech && k < 3 + leech; k++) {
+        const far = (15 + ((k * 7) % 5) * 2.4) * (0.7 + 0.2 * leech) * grown;
+        if (far > 2) taproot(strip, INSIDE[foe], { x: tip[0], y: tip[1], way: way + (k - 1 - leech / 2) * 0.72, long: far, thick: 1.5, n: k + p, now, still });
       }
     }
     if (run.gifts[BACKDRAFT]) for (let i = 2; i < N - 8; i += 3) disc(...spine[i], 13, { what: 'glow', tint: [1, 0.36, 0.05], fade: 0.15 + 0.04 * Math.sin(now * 9 + i) });
@@ -1026,7 +1018,7 @@ function veins(back, dt) {
     disc(x, y, 8, { what: 'hole', fade: Math.min(1, left / 0.5) });
     strip([-2, 1, 4, 7, 10, 12, 13].map((d) => [x + Math.cos(a) * d, y + Math.sin(a) * d]), (from) => ({ half: from < 14 ? 0.3 + 2.1 * (from / 14) ** 0.7 : 1.1, bone: 1 }), { fade: Math.min(1, left / 0.5) });
   }
-  return out;
+  return done();
 }
 /// Holding fewer than this, a heart cracks. Rivals in a crowd start with less, so for them it's lower.
 const WEAK = 170;
@@ -1396,7 +1388,6 @@ function drawMarks(back, dt) {
   drawEdges();
   drawWarning();
   drawJars(dt);
-  drawVeins();
   for (const p of rivals) drawHeart(p, back);
   drawHeart(TWIN, back);
   drawHeart(0, back);

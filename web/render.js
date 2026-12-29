@@ -711,6 +711,9 @@ void main() {
   float t = max(f.a, 0.001), under = smoothstep(EDGE, EDGE + 0.9, f.a);
   // A tube lies under your own blood and over everyone else's. A leech's roots go under it all.
   float yours = kind < -0.5 ? 1.0 : smoothstep(0.35, 0.65, f.r / t);
+  float mine = smoothstep(0.35, 0.65, f.r / t);
+  // A leech's roots melt out of your blood, and show nowhere but in a rival's.
+  if (kind < -0.5) fade *= under * (1.0 - 0.9 * mine);
   // The colour of whatever pool this is under.
   vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
   vec3 l = normalize(vec3(light, 0.85));
@@ -765,10 +768,10 @@ void main() {
   solid = max(solid, smoothstep(0.35, 0.65, bone));
   // It floats half out of your pool, with blood climbing its sides.
   under *= yours;
-  float drowned = under * (kind < -0.5 ? mix(0.25, 0.50, a) : mix(0.04, 0.55, a * a * a)) * (1.0 - 0.45 * max(ring, plate));
+  float drowned = under * (kind < -0.5 ? max(mix(0.22, 0.50, a), 0.96 * mine) : mix(0.04, 0.55, a * a * a)) * (1.0 - 0.45 * max(ring, plate));
   body = mix(body, pool * (0.42 + 0.95 * lit), drowned);
   solid = mix(solid, max(solid, 0.50), under) * mix(1.0, 1.0 - 0.45 * smoothstep(0.75, 1.0, a), under);
-  body += room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.72 + glint * 0.55;
+  body += room(reflect(vec3(0.0, 0.0, -1.0), n)) * (kind < -0.5 ? 0.45 : 0.72) + glint * (kind < -0.5 ? 0.35 : 0.55);
   color = vec4(body * solid, solid) * core * fade;
 }`;
 
@@ -1050,7 +1053,7 @@ export function makeRenderer(canvas) {
     if (works.veins.length) {
       gl.bindVertexArray(strips);
       gl.bindBuffer(gl.ARRAY_BUFFER, threads);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(works.veins), gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, works.veins, gl.DYNAMIC_DRAW);
       gl.useProgram(vein.p);
       gl.uniform1i(vein.u.field, 0);
       gl.uniform1i(vein.u.rest, 3);

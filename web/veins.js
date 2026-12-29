@@ -5,10 +5,17 @@ export const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (
 /// The colour of each side's blood inside a tube: yours, the three rivals' and your twin's.
 export const INSIDE = [[0.62, 0.015, 0.04], [0.10, 0.065, 0.19], [0.95, 0.53, 0.03], [0.07, 0.46, 0.68], [0.62, 0.015, 0.04]];
 
+/// Every corner drawn this frame, one after another. It's kept from frame to frame, and only ever grows.
+let corners = new Float32Array(1 << 16);
+const FLOATS = 19;
 /// A fresh set. `toScreen` and `toWorld` are the page's.
 export function weave(toScreen, toWorld, scale) {
   const reach = 1.25; // A strip is drawn wider than itself, for its shadow.
-  const out = [];
+  let used = 0;
+  const put = (...list) => {
+    if (used + list.length * FLOATS > corners.length) { const more = new Float32Array(corners.length * 2); more.set(corners); corners = more; }
+    for (const c of list) { for (let i = 0; i < FLOATS; i++) corners[used + i] = c[i]; used += FLOATS; }
+  };
   /// A tube along `points`. `at(from, left)` says what it's like some way along, with this much of it left:
   /// `half` its width, and how `full` and `bony` it is, with the `tint` of what's inside.
   const strip = (points, at, { tight = 0, horn = 0, reel = 0, fade = 1, kind = 0 } = {}) => {
@@ -22,16 +29,16 @@ export function weave(toScreen, toWorld, scale) {
         return [px, py, ...toWorld(px, py), s, far[i], nx, ny, full, bone, tight, horn, kind, reel, fade, half, ...tint];
       });
     });
-    for (let i = 0; i < n; i++) { const [a, b] = rows[i], [c, d] = rows[i + 1]; out.push(...a, ...b, ...c, ...c, ...b, ...d); }
+    for (let i = 0; i < n; i++) { const [a, b] = rows[i], [c, d] = rows[i + 1]; put(a, b, c, c, b, d); }
   };
   /// A drop, which can be `long` in the direction it's going, a 'hole' in somebody's blood, or a 'glow'.
   const disc = (x, y, r, { tint = INSIDE[0], fade = 1, what = 'drop', to = [1, 0], long = 1 } = {}) => {
     const [cx, cy] = toScreen(x, y), [tx, ty] = toScreen(x + to[0], y + to[1]), l = Math.hypot(tx - cx, ty - cy) || 1, ax = (tx - cx) / l, ay = (ty - cy) / l, kind = { drop: 1, hole: 2, glow: 3 }[what];
     const corner = ([u, v]) => { const a = u * r * scale * long, b = (v * r * scale) / Math.sqrt(long), px = cx + ax * a - ay * b, py = cy + ay * a + ax * b; return [px, py, ...toWorld(px, py), u, v, ax, ay, 0, 0, 0, 0, kind, 0, fade, r, ...tint]; };
     const [a, b, c, d] = [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(corner);
-    out.push(...a, ...b, ...c, ...c, ...b, ...d);
+    put(a, b, c, c, b, d);
   };
-  return { out, strip, disc };
+  return { done: () => corners.subarray(0, used), strip, disc };
 }
 
 /// How long the needle on the end of a tube this long is.
@@ -50,4 +57,31 @@ export function proboscis(theirs, { long, tight = 0, strain = 0, front = 0, gulp
     const half = (torn ? wide * (0.25 + 0.75 * ease(0, 9, left)) : 2.7 + (wide - 2.7) * joint) * pinch;
     return { half, full: 1 - t <= front ? Math.min(0.88, 0.60 + 0.28 * gulp) : 0, tint: mix(INSIDE[0], theirs, ease(0.02, 0.34, t)) };
   };
+}
+
+/// Where a leech's root runs from the edge of your blood: a stem and the forks off it, each with how far along
+/// the whole root it starts. `n` makes each one its own shape, and `now` keeps them creeping about.
+function branches(x, y, way, long, tail, n, now) {
+  const run = (sx, sy, a, l, phase) => Array.from({ length: 11 }, (_, i) => {
+    const t = i / 10, off = (Math.sin(t * 4.2 + phase + now * 1.5) * 0.15 + Math.sin(t * 9 + phase * 2.3 - now * 1.1) * 0.045) * t * l;
+    return [sx + Math.cos(a) * l * t - Math.sin(a) * off, sy + Math.sin(a) * l * t + Math.cos(a) * off];
+  });
+  const stem = run(x, y, way, long, n * 1.7), hand = n % 2 ? 1 : -1;
+  const fork = (from, before, l, at, turn, share, k) => ({ line: run(...from[at], way + turn * hand, l * share, n * 2.9 + k), before: before + (l * at) / 10, long: l * share, thick: share });
+  // The forks come off past the tail.
+  const past = (t) => Math.round(10 * (tail / long + t * (1 - tail / long)));
+  const one = fork(stem, 0, long, past(0.35), 0.80, 0.56 * (1 - tail / long * 0.6), 1), two = fork(stem, 0, long, past(0.6), -0.72, 0.46 * (1 - tail / long * 0.6), 2), twig = fork(one.line, one.before, one.long, 5, 0.15, 0.55, 3);
+  // The stem goes last, to cover where the others join it.
+  return [{ ...twig, thick: 0.34 }, one, two, { line: stem, before: 0, long, thick: 1 }];
+}
+/// A leech's root, drinking `theirs`, with this much `tail` back in your own blood: a bead of it runs in from every tip at once, back to where the root starts.
+export function taproot(strip, theirs, { x, y, way, long, thick, n, now, tail = 0, fade = 1, still = 1 }) {
+  const bead = long * 1.12 * (1 - ((now * 1.1 + n * 0.37) % 1));
+  for (const b of branches(x, y, way, long, tail, n, now * still)) {
+    strip(b.line, (from, left) => {
+      const gulp = still * Math.exp(-(((b.before + from - bead) / 2.4) ** 2)), girth = thick * b.thick ** 0.6;
+      // Fat where it leaves your blood, down to a hair at the tip, and round behind.
+      return { half: 0.22 + girth * (left / (from + left || 1)) ** 0.75 * (1 + 0.5 * gulp) * (b.before ? 1 : Math.sqrt(ease(-0.4, 5, from))) + (b.before ? 0 : thick * 0.6 * Math.exp(-(((from - tail) / 3) ** 2))), full: 0.95, tint: mix([0.80, 0.03, 0.07], theirs, 0.9 * gulp) };
+    }, { kind: -1, fade });
+  }
 }
