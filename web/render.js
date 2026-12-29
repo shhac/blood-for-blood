@@ -22,14 +22,31 @@ void main() {
   float size = flying ? 6.2 : 7.4;
   float shade = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
   vec2 lag = vec2(0.0);
-  if (mist > 0.0) {
+  vec2 along = speed > 1.0 ? v / speed : vec2(1.0, 0.0);
+  float other1 = fract(shade * 57.31), other2 = fract(shade * 113.7);
+  if (owner == 0.0 && !flying) {
+    // Spilled blood lies in smears that each point their own way until something moves them.
+    float turn = shade * 6.2832;
+    along = normalize(mix(vec2(cos(turn), sin(turn)), along, smoothstep(20.0, 90.0, speed)));
+    stretch = max(stretch, 1.05 + 0.75 * other1 * other1);
+    size *= 0.86 + 0.26 * other2;
+  }
+  if (mist > 1.5) {
+    // Two more passes fling small spots out around it, mostly off the ends of the smear.
+    if (owner != 0.0 || flying || (mist > 2.5 && other2 < 0.5)) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    float pick = fract(shade * (mist > 2.5 ? 291.3 : 173.9)), far = fract(pick * 37.7), side = mist > 2.5 ? -1.0 : 1.0;
+    vec2 way = normalize(along * side + vec2(-along.y, along.x) * (pick * 2.0 - 1.0) * 0.9);
+    size = mix(3.1, 2.0, far) * (0.8 + 0.5 * other1);
+    stretch = 1.0 + 0.35 * far;
+    lag = -way * (5.2 + 6.0 * far) * (1.0 - 0.6 * smoothstep(30.0, 120.0, speed));
+    along = way;
+  } else if (mist > 0.0) {
     // A second pass trails fine droplets behind anything in the air.
     if (!flying) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
     size = 3.0 + 1.6 * shade;
     stretch = 1.0;
     lag = v * (0.022 + 0.03 * shade) + vec2(-v.y, v.x) * (shade - 0.5) * 0.035;
   }
-  vec2 along = speed > 1.0 ? v / speed : vec2(1.0, 0.0);
   vec2 off = along * corner.x * size * stretch + vec2(-along.y, along.x) * corner.y * size / sqrt(stretch);
   vec2 p = vec2(px, py) - v * back - lag + off;
   uv = corner;
@@ -175,6 +192,14 @@ ${NOISE}float box(vec2 p, vec2 b, float soft) {
   return (1.0 - smoothstep(-soft, soft, d.x)) * (1.0 - smoothstep(-soft, soft, d.y));
 }
 
+// Spilled blood creeps unevenly over the glaze, so its edge wanders where a held pool's is taut.
+vec2 ragged(vec2 w, vec4 f) {
+  float loose = f.b / max(f.a, 0.001);
+  if (floating || f.a < 0.02 || loose < 0.05) return w;
+  vec2 wide = vec2(cloud(w * 0.13), cloud(w * 0.13 + 19.0)) - 0.5;
+  return w + wide * 6.5 * smoothstep(0.05, 0.6, loose);
+}
+
 // A ring that spreads through a side's own blood each time its heart beats.
 vec2 ripple(vec2 w, vec4 h) {
   vec2 q = w - h.xy;
@@ -278,7 +303,8 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   extra /= all;
   // Every drop has its own shade, so the pools show streaks that fold and stretch as they flow.
   float streak = clamp((o.b / max(t, 0.001) - 0.5) * 3.4, -1.0, 1.0);
-  vec2 tilt = -lip * 1.7 - swell * 0.42 - ruffle * 0.18 * deep;
+  // Spilled blood lies flatter: a wet film with a raised edge, not a bead.
+  vec2 tilt = -lip * mix(1.7, 0.95, share.b) - swell * mix(0.42, 0.10, share.b) - ruffle * 0.18 * deep;
   tilt += (ripple(w, hearts[0]) * share.r + ripple(w, hearts[1]) * share.g + ripple(w, hearts[2]) * extra.x + ripple(w, hearts[3]) * extra.y) * deep;
   vec3 n = normalize(vec3(tilt, 1.0));
 
@@ -361,6 +387,8 @@ void main() {
     c = porcelain(w, d);
     vec3 bare = c;
     vec4 f = F(w);
+    vec2 lw = ragged(w, f);
+    if (lw != w) f = F(lw);
     float t = f.a;
     // Blood sits above the glaze: a soft shadow, with a little red light leaking through it.
     vec4 over = F(w + light * 2.6);
@@ -368,7 +396,7 @@ void main() {
     vec3 leak = mix(vec3(0.60, 0.50, 0.50), vec3(0.78, 0.46, 0.44), over.r / max(over.a, 0.001));
     c *= mix(vec3(1.0), leak, shade * 0.75);
     float cover = smoothstep(EDGE - 0.09, EDGE + 0.09, t);
-    if (cover > 0.0) c = mix(c, liquid(w, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
+    if (cover > 0.0) c = mix(c, liquid(lw, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
     c = mix(mix(c, bare, veil), vec3(0.93, 0.90, 0.855) * (1.0 - 0.3 * smoothstep(-22.0, 0.0, d)), veil * 0.42);
     c *= 1.0 - 0.32 * smoothstep(-5.0, 0.0, d);
   }
@@ -524,7 +552,7 @@ export function makeRenderer(canvas) {
     gl.uniform1f(splat.u.back, back);
     gl.uniform1f(splat.u.gain, gain);
     gl.bindVertexArray(vao);
-    for (const mist of [0, 1]) {
+    for (const mist of [0, 1, 2, 3]) {
       gl.uniform1f(splat.u.mist, mist);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, arrays[0].length);
     }
