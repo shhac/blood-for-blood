@@ -28,6 +28,7 @@ pub fn World.tip(mut w: World, spouts: u32) {
     w.lean = 0.0
     w.age = 0.0
     w.jets = 0
+    w.reunite()
     for p: u64 in 1..SIDES { w.hearts[p].active = 0 }
     for p: u64 in 0..SIDES {
         w.hearts[p].charge = 0.0
@@ -35,6 +36,7 @@ pub fn World.tip(mut w: World, spouts: u32) {
     }
     for i: u64 in 0..DROPS { w.flight[i] = 0.0 }
     w.melt()
+    w.pending = w.owed()
     if roams(w.vessel) {
         w.open_holes()
         return
@@ -142,6 +144,7 @@ pub fn World.tip_step(mut w: World, dt: f32) {
     w.pipes[0].width = wide
     w.pipes[1].width = wide
     w.turn += 1
+    if w.choice == 0 { w.well_up() }
     if w.choice == 0 && w.winding() && w.turn % 6 == 0 { w.survey(0) }
     let h: Heart = w.hearts[0]
     let (right, below) = w.on_screen(h.x, h.y)

@@ -1,0 +1,196 @@
+/// The twin: a second heart on your side, steered by the CPU. You split your blood between you when a
+/// duel starts, and what you both hold is your score. If yours drains, you carry on as the other.
+namespace duel
+
+/// The twin's place among the sides. The rivals are 1 to `RIVALS - 1`.
+pub const TWIN: u64 = 4
+pub const RIVALS: u64 = 4
+/// How good the twin is with one jar and with two.
+const NOVICE: f32 = 0.15
+const VETERAN: f32 = 0.75
+/// How near a shot has to pass to your other heart to feed it. Any wider and it flies over.
+pub const CATCH: f32 = 11.0
+/// How far the twin strays from you for loose blood, and how much further a better one does.
+const STRAYS: f32 = 39.0
+const STRAYS_MORE: f32 = 75.0
+/// How hard the two halves push off from each other.
+const PARTS: f32 = 70.0
+
+/// True when two sides, counted from 0, are on the same team.
+pub fn kin(p: u64, q: u64) -> bool { p == q || (p == 0 && q == TWIN) || (p == TWIN && q == 0) }
+
+/// The same for the owners of two drops, where 1 is you and 5 is your twin.
+pub fn related(a: u8, b: u8) -> bool { a == b || a.to_u32() * b.to_u32() == 5 }
+
+pub fn World.twinned(w: World) -> bool { w.hearts[TWIN].active == 1 }
+
+/// What a side holds altogether. You and your twin count as one.
+pub fn World.side_held(w: World, p: u64) -> u32 {
+    if p != 0 && p != TWIN { return w.hearts[p].held }
+    w.hearts[0].held + w.hearts[TWIN].held
+}
+
+/// The same by weight, which is what wins a duel.
+pub fn World.side_blood(w: World, p: u64) -> f32 {
+    if p == 0 && w.twinned() { w.blood(0) + w.blood(TWIN) } else { w.blood(p) }
+}
+
+/// Splits your blood in two, if you have a twin in you. It happens once, as a duel starts.
+pub fn World.part(mut w: World) {
+    if w.parted == 1 || w.gifts[KINDRED] == 0 { return }
+    w.parted = 1
+    let h: Heart = w.hearts[0]
+    // Along whichever line leaves both hearts the most room.
+    let apart: f32 = w.reach(0) * 0.62
+    let best: f32 = 1.0e9
+    let ux: f32 = 0.0
+    let uy: f32 = 1.0
+    for k: u64 in 0..8 {
+        let turn: f32 = k.to_f32() * 0.3927
+        let cx: f32 = turn.cos()
+        let cy: f32 = turn.sin()
+        let tight: f32 = std.f32.max(w.wall_at(h.x + cx * apart, h.y + cy * apart), w.wall_at(h.x - cx * apart, h.y - cy * apart))
+        // Side by side to whoever they face, unless there's no room for it.
+        let faces: f32 = (cx * w.inputs[0].aim_x + cy * w.inputs[0].aim_y).abs() / (length(w.inputs[0].aim_x, w.inputs[0].aim_y) + 0.001)
+        let cost: f32 = std.f32.max(tight + 14.0, 0.0) * 4.0 + faces * 10.0
+        if cost < best {
+            best = cost
+            ux = cx
+            uy = cy
+        }
+    }
+    // The line that leaves half your drops on each side of it.
+    let lo: f32 = -200.0
+    let hi: f32 = 200.0
+    for _pass: u64 in 0..14 {
+        let mid: f32 = (lo + hi) * 0.5
+        let over: u32 = 0
+        for i: u64 in 0..DROPS { if w.owner[i] == 1 && (w.x[i] - h.x) * ux + (w.y[i] - h.y) * uy > mid { over += 1 } }
+        if over * 2 > h.held { lo = mid } else { hi = mid }
+    }
+    for i: u64 in 0..DROPS {
+        if w.owner[i] != 1 { continue }
+        let over: bool = (w.x[i] - h.x) * ux + (w.y[i] - h.y) * uy > lo
+        if over { w.owner[i] = (TWIN + 1).to_u8() }
+        let push: f32 = if over { PARTS } else { 0.0 - PARTS }
+        w.vx[i] += ux * push
+        w.vy[i] += uy * push
+    }
+    let (ax, ay) = w.inside(h.x - ux * apart * 0.5, h.y - uy * apart * 0.5, HEART_RADIUS)
+    let (bx, by) = w.inside(h.x + ux * apart * 0.5, h.y + uy * apart * 0.5, HEART_RADIUS)
+    w.hearts[TWIN] = no_heart()
+    w.hearts[TWIN].active = 1
+    w.hearts[TWIN].x = bx
+    w.hearts[TWIN].y = by
+    w.hearts[TWIN].vx = ux * PARTS
+    w.hearts[TWIN].vy = uy * PARTS
+    w.hearts[0].x = ax
+    w.hearts[0].y = ay
+    w.hearts[0].vx -= ux * PARTS
+    w.hearts[0].vy -= uy * PARTS
+    // It's the same blood, so it does the same things. A second heart only beats for you.
+    for k: u64 in 0..GIFTS { w.gifts[TWIN * GIFTS + k] = if k == SECOND { 0 } else { w.gifts[k] } }
+    w.thick[TWIN] = w.thick[0]
+    w.add_rival(TWIN, if w.gifts[KINDRED] > 1 { VETERAN } else { NOVICE })
+    w.brains[TWIN].temper = GUARD
+    w.count_held()
+    if w.winding() {
+        w.survey(0)
+        w.survey(TWIN)
+    }
+}
+
+/// Your heart is drained, but your twin's isn't: you're the twin now.
+pub fn World.carry_on(mut w: World) {
+    if !w.twinned() || w.hearts[0].held > DRAINED || w.hearts[0].jet_left > 0 || w.hearts[TWIN].held <= DRAINED { return }
+    w.join_up()
+    w.carried_on += 1
+}
+
+/// Your twin's blood and place become yours.
+priv fn World.join_up(mut w: World) {
+    for i: u64 in 0..DROPS { if w.owner[i] == (TWIN + 1).to_u8() { w.owner[i] = 1 } }
+    let h: Heart = w.hearts[TWIN]
+    let old: Heart = w.hearts[0]
+    h.dealt += old.dealt
+    h.fed += old.fed
+    h.strikes += old.strikes
+    h.spoiled += old.spoiled
+    // You decide when to shoot, so nothing it had wound up goes off in your hands.
+    h.charge = 0.0
+    w.hearts[0] = h
+    w.crust[0] = w.crust[TWIN]
+    w.parry[0] = w.parry[TWIN]
+    w.crust_wait[0] = w.crust_wait[TWIN]
+    w.callus[0] = w.callus[TWIN]
+    w.braced[0] = w.braced[TWIN]
+    w.felt[0] = w.felt[TWIN]
+    w.unhurt[0] = w.unhurt[TWIN]
+    w.hearts[TWIN] = no_heart()
+    w.count_held()
+    if w.winding() { w.survey(0) }
+}
+
+/// Once a duel's won you leave as one: its blood is yours, and runs to you.
+pub fn World.reunite(mut w: World) {
+    if !w.twinned() { return }
+    for i: u64 in 0..DROPS { if w.owner[i] == (TWIN + 1).to_u8() { w.owner[i] = 1 } }
+    w.hearts[TWIN] = no_heart()
+    w.count_held()
+}
+
+/// A jet drop that passes close to your other heart feeds it, instead of hurting it.
+pub fn World.feed_twin(mut w: World, i: u64, mine: u8) -> bool {
+    if !w.twinned() || !related(mine, 1) { return false }
+    let q: u64 = if mine == 1 { TWIN } else { 0 }
+    if length(w.x[i] - w.hearts[q].x, w.y[i] - w.hearts[q].y) > CATCH { return false }
+    w.owner[i] = (q + 1).to_u8()
+    w.flight[i] = 0.0
+    w.punch[i] = 0.0
+    w.soak[i] = 0.0
+    w.cut[i] = 0.0
+    w.vx[i] *= 0.25
+    w.vy[i] *= 0.25
+    w.shared += 1
+    true
+}
+
+/// True while you're winding up a shot at your twin.
+pub fn World.offered(w: World) -> bool {
+    if w.hearts[0].charge <= 0.0 && w.hearts[0].jet_left == 0 { return false }
+    let dx: f32 = w.hearts[TWIN].x - w.hearts[0].x
+    let dy: f32 = w.hearts[TWIN].y - w.hearts[0].y
+    let aim: Input = w.inputs[0]
+    let a: f32 = length(aim.aim_x, aim.aim_y) + 0.001
+    (dx * aim.aim_x + dy * aim.aim_y) / a > 0.0 && (dx * aim.aim_y - dy * aim.aim_x).abs() / a < CATCH + 5.0
+}
+
+/// Where the twin wants to be when it isn't fetching blood: at your side, on the way to your foe. A
+/// better one goes further forward, and covers you when you're the weaker half.
+pub fn World.beside_you(w: World, q: u64) -> (f32, f32) {
+    let you: Heart = w.hearts[0]
+    let me: Heart = w.hearts[TWIN]
+    let dx: f32 = w.hearts[q].x - you.x
+    let dy: f32 = w.hearts[q].y - you.y
+    let d: f32 = length(dx, dy) + 0.001
+    let room: f32 = w.reach(0) + w.reach(TWIN) + 8.0
+    // Whichever side of you it's already on.
+    let side: f32 = if (me.x - you.x) * dy - (me.y - you.y) * dx > 0.0 { 1.0 } else { -1.0 }
+    let keen: f32 = w.brains[TWIN].skill
+    let covers: bool = keen > 0.5 && you.held + 40 < me.held && d > room * 1.6
+    let on: f32 = if covers { room } else { std.f32.min(room * (0.2 + 0.8 * keen), d * 0.5) }
+    let off: f32 = if covers { 0.0 } else { room * (1.0 - 0.35 * keen) }
+    w.inside(you.x + dx / d * on + dy / d * off * side, you.y + dy / d * on - dx / d * off * side, 14.0)
+}
+
+/// Whether the twin is too far from you, or on its way there.
+pub fn World.strays(w: World, x: f32, y: f32) -> bool { w.walk(0, x, y) > STRAYS + STRAYS_MORE * w.brains[TWIN].skill }
+
+/// True when you're in the way of a shot the twin would take.
+pub fn World.in_line(w: World, aim_x: f32, aim_y: f32, far: f32) -> bool {
+    let dx: f32 = w.hearts[0].x - w.hearts[TWIN].x
+    let dy: f32 = w.hearts[0].y - w.hearts[TWIN].y
+    let a: f32 = length(aim_x, aim_y) + 0.001
+    let along: f32 = (dx * aim_x + dy * aim_y) / a
+    along > 0.0 && along < far && (dx * aim_y - dy * aim_x).abs() / a < CATCH + 5.0
+}

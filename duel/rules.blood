@@ -64,8 +64,8 @@ const WALL_SLIP: f32 = 2.4
 /// Whoever is behind hits harder, so a losing round can still turn.
 pub fn World.first_punch(w: World, p: u64, power: f32) -> f32 {
     let most: u32 = 0
-    for q: u64 in 0..SIDES { if w.hearts[q].active == 1 { most = std.num.max(most, w.hearts[q].held) } }
-    let behind: f32 = std.f32.clamp((most.to_f32() - w.hearts[p].held.to_f32()) / 500.0, 0.0, 1.0)
+    for q: u64 in 0..SIDES { if w.hearts[q].active == 1 { most = std.num.max(most, w.side_held(q)) } }
+    let behind: f32 = std.f32.clamp((most.to_f32() - w.side_held(p).to_f32()) / 500.0, 0.0, 1.0)
     1.6 + 3.2 * power + UNDERDOG * behind * (0.4 + 0.6 * power) + w.backblast(p) * power
 }
 
@@ -86,9 +86,11 @@ pub fn World.frame(mut w: World) {
     }
     // One heart's map a frame is plenty: they only matter where walls get in the way. The big
     // vessels' maps are three or four times the size, so they take turns with nothing.
+    w.part()
     if w.winding() {
-        w.turn = (w.turn + 1) % (if roams(w.vessel) { SIDES * 2 } else { SIDES })
-        if w.turn < SIDES && w.hearts[w.turn].active == 1 { w.survey(w.turn) }
+        let sides: u64 = if w.twinned() { SIDES } else { RIVALS }
+        w.turn = (w.turn + 1) % (if roams(w.vessel) { sides * 2 } else { sides })
+        if w.turn < sides && w.hearts[w.turn].active == 1 { w.survey(w.turn) }
     }
     for p: u64 in 0..SIDES {
         if w.hearts[p].active == 1 && w.brains[p].on == 1 { w.think(p, SUBSTEP * 2.0) }
@@ -236,7 +238,7 @@ pub fn World.steer(mut w: World, p: u64, dt: f32) {
     let thick: f32 = 0.0
     for k: u64 in 0..n {
         let j: u64 = near[k].to_u64()
-        if w.owner[j] == 0 || w.owner[j] == side || w.flight[j] > 0.0 || w.phase != PLAYING { continue }
+        if w.owner[j] == 0 || related(w.owner[j], side) || w.flight[j] > 0.0 || w.phase != PLAYING { continue }
         let dx: f32 = h.x - w.x[j]
         let dy: f32 = h.y - w.y[j]
         let d: f32 = length(dx, dy) + 0.01
@@ -309,7 +311,7 @@ priv fn World.clash(mut w: World) {
             w.hearts[a].vy = 0.0 - ny * bounce
             w.hearts[b].vx = nx * bounce
             w.hearts[b].vy = ny * bounce
-            if ha.clash_wait > 0.0 || hb.clash_wait > 0.0 { continue }
+            if kin(a, b) || ha.clash_wait > 0.0 || hb.clash_wait > 0.0 { continue }
             w.hearts[a].clash_wait = 1.0
             w.hearts[b].clash_wait = 1.0
             w.clashes += 1
@@ -406,7 +408,7 @@ pub fn World.land_jets(mut w: World, dt: f32) {
             continue
         }
         w.punch[i] -= length(w.vx[i], w.vy[i]) * dt * PUNCH_FADE
-        if w.strike_heart(i, mine) { continue }
+        if w.feed_twin(i, mine) || w.strike_heart(i, mine) { continue }
         let n: u64 = w.neighbours(w.x[i], w.y[i], 3.6, mut near)
         for k: u64 in 0..n {
             let j: u64 = near[k].to_u64()
@@ -417,7 +419,7 @@ pub fn World.land_jets(mut w: World, dt: f32) {
                 if w.punch[i] < ONE_PUNCH { w.loosen(i, w.vx[i] * 0.2, w.vy[i] * 0.2) }
                 break
             }
-            if theirs == 0 || theirs == mine || w.flight[j] > 0.0 { continue }
+            if theirs == 0 || related(theirs, mine) || w.flight[j] > 0.0 { continue }
             if w.throw_back(i, theirs.to_u64() - 1) { break }
             let first: bool = w.soak[i] > 0.0
             if first {
@@ -510,7 +512,7 @@ pub fn World.cut_loose(mut w: World, dt: f32) {
     let queue: [u32; 2000] = [0; 2000]
     let last: u64 = 0
     // The pool nearest a heart is its main one, even if the heart has just been knocked out of it.
-    let reach: [f32; 4] = [1.0e9; 4]
+    let reach: [f32; 5] = [1.0e9; 5]
     for i: u64 in 0..DROPS {
         let o: u64 = w.owner[i].to_u64()
         if o == 0 || o > SIDES || w.flight[i] > 0.0 { continue }
@@ -567,7 +569,7 @@ priv fn World.rattle(mut w: World, p: u64) {
 priv fn World.strike_heart(mut w: World, i: u64, mine: u8) -> bool {
     for p: u64 in 0..SIDES {
         let h: Heart = w.hearts[p]
-        if h.active == 0 || (p + 1).to_u8() == mine { continue }
+        if h.active == 0 || related((p + 1).to_u8(), mine) { continue }
         if length(w.x[i] - h.x, w.y[i] - h.y) > HEART_RADIUS { continue }
         w.hearts[p].vx += w.vx[i] * 0.03
         w.hearts[p].vy += w.vy[i] * 0.03
@@ -587,7 +589,7 @@ pub fn slack(vessel: u32) -> f32 { if vessel == HEART { SLACK_HEART } else if ro
 /// Loose blood joins whichever single side it has been touching. Contested blood stays loose, and
 /// blood dragged too far from its heart comes loose.
 pub fn World.soak_up(mut w: World, dt: f32) {
-    let leash: [f32; 4] = [0.0; 4]
+    let leash: [f32; 5] = [0.0; 5]
     let slack: f32 = slack(w.vessel)
     for p: u64 in 0..SIDES { leash[p] = w.reach(p) * 1.7 + slack }
     for i: u64 in 0..DROPS {
@@ -617,6 +619,7 @@ pub fn World.soak_up(mut w: World, dt: f32) {
 
 /// Knocks out drained hearts, and ends the round on time or when one heart is left.
 priv fn World.judge(mut w: World) {
+    w.carry_on()
     let alive: u32 = 0
     let last: u32 = 0
     for p: u64 in 0..SIDES {
@@ -625,6 +628,8 @@ priv fn World.judge(mut w: World) {
             w.hearts[p].active = 0
             continue
         }
+        // You and your twin win or lose as one.
+        if p == TWIN && last == 1 { continue }
         alive += 1
         last = (p + 1).to_u32()
     }
@@ -637,8 +642,8 @@ priv fn World.judge(mut w: World) {
     if w.time_left > 0.0 && w.hearts[0].active == 1 { return }
     w.phase = FINISHED
     let best: f32 = 0.0
-    for p: u64 in 0..SIDES {
-        let held: f32 = if w.hearts[p].active == 1 { w.blood(p) } else { 0.0 }
+    for p: u64 in 0..RIVALS {
+        let held: f32 = if w.hearts[p].active == 1 { w.side_blood(p) } else { 0.0 }
         if held > best {
             best = held
             w.winner = (p + 1).to_u32()

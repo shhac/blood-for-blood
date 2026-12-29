@@ -16,7 +16,7 @@ const DEMO_SKILL: f32 = 0.8
 @export("duel_start")
 pub fn duel_start(mut w: duel.World, seed: u32, vessel: u32, carried: u32, skill: u32, tall: u32, pour: u32, demo: u32) {
     w = duel.World.start(seed.to_u64(), vessel, carried, tall)
-    for p: u64 in 1..duel.SIDES {
+    for p: u64 in 1..duel.RIVALS {
         if w.hearts[p].active == 1 { w.add_rival(p, if demo == 1 { DEMO_SKILL } else { std.num.min(skill, 100).to_f32() / 100.0 }) }
     }
     if demo == 1 { w.add_rival(0, DEMO_SKILL) } else { w.arm_rivals() }
@@ -185,6 +185,7 @@ pub fn duel_heart(w: duel.World, side: u32, field: u32) -> f32 {
 /// turned, the Star's next arm and its warning, the arm being flushed and how hard, holes open, the jar
 /// that broke, shots thrown back and by whom, and hearts brought back and whose. Last,
 /// the Syringe's plunger, how hard it's moving and which way its needle points, scabs cracked so far, and drops drunk by a leech.
+/// Then whether you've split in two, how often you've carried on as your twin, and drops you've fed each other.
 @export("duel_match")
 pub fn duel_match(w: duel.World, field: u32) -> f32 {
     match field {
@@ -230,7 +231,10 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         39 => w.stroke
         40 => w.needle
         41 => w.cracks.to_f32()
-        _ => w.drunk.to_f32()
+        42 => w.drunk.to_f32()
+        43 => w.parted.to_f32()
+        44 => w.carried_on.to_f32()
+        _ => w.shared.to_f32()
     }
 }
 

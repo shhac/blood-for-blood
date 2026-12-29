@@ -11,6 +11,8 @@ const LATCH: u32 = 3
 /// How near two drops have to be to touch.
 const TOUCHING: f32 = 5.0
 pub const VEINS: u64 = 6
+/// You and your twin grow your own, and each drinks this much of what one heart would.
+const TWO_MOUTHS: f32 = 0.6
 /// How far apart veins sit, how far one follows the front as it moves, and how fast it grows or lets go.
 const VEIN_APART: f32 = 15.0
 const VEIN_REACH: f32 = 12.0
@@ -48,14 +50,14 @@ pub fn World.drink(mut w: World, p: u64, dt: f32) {
         let n: u64 = w.neighbours(w.x[i], w.y[i], TOUCHING, mut near)
         for k: u64 in 0..n {
             let j: u64 = near[k].to_u64()
-            if w.owner[j] == 0 || w.owner[j] == mine || w.owner[j] == GONE || w.flight[j] > 0.0 { continue }
+            if w.owner[j] == 0 || related(w.owner[j], mine) || w.owner[j] == GONE || w.flight[j] > 0.0 { continue }
             front[long.to_u64()] = j.to_u32()
             long += 1
             break
         }
     }
-    w.spread_veins(front, long, dt)
-    w.thirsts[p] += sips(long) * w.gift(p, LEECH) * dt
+    w.spread_veins(p, front, long, dt)
+    w.thirsts[p] += sips(long) * w.gift(p, LEECH) * (if w.twinned() { TWO_MOUTHS } else { 1.0 }) * dt
     while w.thirsts[p] >= 1.0 && long > 0 {
         w.thirsts[p] -= 1.0
         let j: u64 = front[(w.random(0.0, 1.0) * (long.to_f32() - 0.01)).to_u64()].to_u64()
@@ -68,9 +70,10 @@ pub fn World.drink(mut w: World, p: u64, dt: f32) {
 }
 
 /// Keeps each vein on the front as it moves, lets go of any that lost it, and grows new ones along it.
-priv fn World.spread_veins(mut w: World, front: [u32; 2000], long: u32, dt: f32) {
+priv fn World.spread_veins(mut w: World, p: u64, front: [u32; 2000], long: u32, dt: f32) {
     let latched: bool = long >= LATCH
-    for v: u64 in 0..VEINS {
+    let base: u64 = if p == TWIN { VEINS } else { 0 }
+    for v: u64 in base..(base + VEINS) {
         let best: f32 = VEIN_REACH
         let found: u64 = DROPS
         if latched && w.veins[v].on > 0.0 {
@@ -94,7 +97,7 @@ priv fn World.spread_veins(mut w: World, front: [u32; 2000], long: u32, dt: f32)
         if !latched || w.veins[v].on > 0.0 { continue }
         let j: u64 = front[(w.random(0.0, 1.0) * (long.to_f32() - 0.01)).to_u64()].to_u64()
         let clear: bool = true
-        for o: u64 in 0..VEINS {
+        for o: u64 in base..(base + VEINS) {
             if o != v && w.veins[o].on > 0.0 && length(w.x[j] - w.veins[o].x, w.y[j] - w.veins[o].y) < VEIN_APART { clear = false }
         }
         if clear { w.veins[v] = Vein { x: w.x[j], y: w.y[j], foe: w.owner[j].to_u32() - 1, on: 0.05 } }

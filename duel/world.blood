@@ -4,7 +4,7 @@ namespace duel
 
 /// Room for the biggest vessel. `World.filled` says how many drops this one really holds.
 pub const DROPS: u64 = 2000
-pub const SIDES: u64 = 4
+pub const SIDES: u64 = 5
 pub const START_HELD: u64 = 500
 /// The size of every vessel that fits on the screen. `World.wide` and `World.high` are the real size.
 pub const WIDTH: f32 = 320.0
@@ -110,14 +110,14 @@ pub struct World {
     vy: [f32; 2000]
     /// Seconds a jet drop or a spray of loose blood has left in the air; 0 for settled drops.
     flight: [f32; 2000]
-    /// 0 for loose blood, otherwise the side number, 1 to 4.
+    /// 0 for loose blood, otherwise the side number, 1 to 5.
     owner: [u8; 2000]
     /// Distance to the vessel's wall, sampled every two units.
     wall: [f32; 66521]
     /// Seconds a held drop has been cut off from its heart's pool, or a loose one has been drying in the Wound.
     cut: [f32; 2000]
     spots: [u8; 3621]
-    trails: [f32; 14484]
+    trails: [f32; 18105]
     pipes: [Pipe; 3]
     gates: [Gate; 4]
     pipe_count: u32
@@ -172,25 +172,30 @@ pub struct World {
     jar_count: u32
     broken: u32
     /// How many of each power-up each heart has, one heart after another.
-    gifts: [u32; 36]
+    gifts: [u32; 50]
     /// Whether a clot has a crust that throws shots back, how long it's still doing that, and how long
     /// until the next one. Then the second hearts each side has left.
-    crust: [u32; 4]
-    parry: [f32; 4]
-    crust_wait: [f32; 4]
-    spares: [u32; 4]
+    crust: [u32; 5]
+    parry: [f32; 5]
+    crust_wait: [f32; 5]
+    spares: [u32; 5]
     /// Whose blood has thickened: 1 or 0 for each side.
-    thick: [u32; 4]
+    thick: [u32; 5]
     /// How many more shots each heart's callus will soften, whether it's softening one now, how many
     /// drops of that shot have hit so far, and how long since the last of them.
-    callus: [u32; 4]
-    braced: [u32; 4]
-    felt: [u32; 4]
-    unhurt: [f32; 4]
+    callus: [u32; 5]
+    braced: [u32; 5]
+    felt: [u32; 5]
+    unhurt: [f32; 5]
     /// Where the leech has hold, how much of its next drop each heart has drunk, and drops drunk so far.
-    veins: [Vein; 6]
-    thirsts: [f32; 4]
+    veins: [Vein; 12]
+    thirsts: [f32; 5]
     drunk: u32
+    /// Whether you've split in two yet this duel, how often you've carried on as your twin, and drops you
+    /// two have fed each other.
+    parted: u32
+    carried_on: u32
+    shared: u32
     /// Shots thrown back and hearts brought back so far, and who did it last.
     parries: u32
     parried: u32
@@ -219,9 +224,9 @@ pub struct World {
     old_y: [f32; 2000]
     cell_start: [u32; 6433]
     cell_drop: [u32; 2000]
-    hearts: [Heart; 4]
-    inputs: [Input; 4]
-    brains: [Brain; 4]
+    hearts: [Heart; 5]
+    inputs: [Input; 5]
+    brains: [Brain; 5]
     rng: u64
     time_left: f32
     phase: u32
@@ -266,7 +271,7 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
     let (wide, high) = vessel_size(vessel, tall)
     let w = World {
         x: [0.0; 2000], y: [0.0; 2000], vx: [0.0; 2000], vy: [0.0; 2000], flight: [0.0; 2000],
-        owner: [0; 2000], wall: [0.0; 66521], cut: [0.0; 2000], spots: [0; 3621], trails: [0.0; 14484], pipes: [no_pipe(); 3], gates: [no_gate(); 4],
+        owner: [0; 2000], wall: [0.0; 66521], cut: [0.0; 2000], spots: [0; 3621], trails: [0.0; 18105], pipes: [no_pipe(); 3], gates: [no_gate(); 4],
         pipe_count: 0, gate_count: 0, wide, high, filled: vessel_drops(vessel),
         field_cols: ((wide + FIELD_PAD * 2.0) / FIELD_PITCH).to_u64() + 1, field_rows: ((high + FIELD_PAD * 2.0) / FIELD_PITCH).to_u64() + 1,
         cell_cols: (wide / NEAR).to_u64() + 1, cell_rows: (high / NEAR).to_u64() + 1,
@@ -274,24 +279,24 @@ pub fn World.start(seed: u64, vessel: u32, carried: u32, tall: u32) -> World {
         view_x: 0.0, view_y: 0.0, view_w: 0.0, view_h: 0.0, vessel, tall, age: 0.0, swing: 0.0, beat: 0.0, beats: 0, squeeze: 0.0,
         turned: 0.0, drum_way: [0.0; 6], needle: if tall == 1 { -1.0 } else { 1.0 }, press: PLUNGER_OUT, stroke: 0.0, cracks: 0, arm: 1, warn: 0.0, flushing: 0, surge: 0.0, holes: [no_hole(); 2], hole_count: 0,
         jars: [no_jar(); 2], jar_count: 0, broken: 0,
-        gifts: [0; 36], crust: [0; 4], parry: [0.0; 4], crust_wait: [0.0; 4], spares: [0; 4], thick: [0; 4], callus: [0; 4], braced: [0; 4], felt: [0; 4], unhurt: [9.0; 4], veins: [no_vein(); 6], thirsts: [0.0; 4], drunk: 0, parries: 0, parried: 0, revivals: 0, revived: 0,
+        gifts: [0; 50], crust: [0; 5], parry: [0.0; 5], crust_wait: [0.0; 5], spares: [0; 5], thick: [0; 5], callus: [0; 5], braced: [0; 5], felt: [0; 5], unhurt: [9.0; 5], veins: [no_vein(); 12], thirsts: [0.0; 5], drunk: 0, parted: 0, carried_on: 0, shared: 0, parries: 0, parried: 0, revivals: 0, revived: 0,
         gone: 0, pending: 0, choice: 0, poured: 0.0, idle: 0.0, lure: 0.0, lean: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0,
         touch: [0; 2000], punch: [0.0; 2000], soak: [0.0; 2000],
         old_x: [0.0; 2000], old_y: [0.0; 2000], cell_start: [0; 6433], cell_drop: [0; 2000],
-        hearts: [no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 4], brains: [no_brain(); 4],
+        hearts: [no_heart(), no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 5], brains: [no_brain(); 5],
         rng: std.rand.splitmix_mix(seed + 1), time_left: round_seconds(vessel), phase: PLAYING, winner: 0,
         jets: 0, hits: 0, heart_hits: 0, absorbed: 0, clashes: 0, smashes: 0, smasher: 0, torn: 0, clash_x: 0.0, clash_y: 0.0,
         aim: no_forecast(),
     }
     w.build()
     let rivals: u32 = 0
-    for p: u64 in 1..SIDES { if lives_in(vessel, p) { rivals += 1 } }
+    for p: u64 in 1..RIVALS { if lives_in(vessel, p) { rivals += 1 } }
     let loose: u32 = if vessel == HEART { 200 } else if vessel == CENTRIFUGE { 360 } else if vessel == STAR { 340 } else if vessel == WOUND { 580 } else { 200 }
     let mine: u32 = std.num.min(std.num.max(carried, CARRY_MIN), CARRY_MAX)
     let each: u32 = if rivals > 0 { (w.filled - loose - mine) / rivals } else { 0 }
     let from: u64 = w.place_heart(0, 0, mine, 0)
     let nth: u64 = 1
-    for p: u64 in 1..SIDES {
+    for p: u64 in 1..RIVALS {
         if !lives_in(vessel, p) { continue }
         from = w.place_heart(p, nth, each, from)
         nth += 1
@@ -456,7 +461,7 @@ pub fn World.random(mut w: World, lo: f32, hi: f32) -> f32 {
 
 /// Recounts what each heart holds. Drops in a jet belong to nobody's total until they land.
 pub fn World.count_held(mut w: World) {
-    let held: [u32; 5] = [0; 5]
+    let held: [u32; 6] = [0; 6]
     for i: u64 in 0..DROPS {
         if w.flight[i] <= 0.0 && w.owner[i] != GONE { held[w.owner[i].to_u64()] += 1 }
     }

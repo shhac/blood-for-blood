@@ -10,6 +10,10 @@ const TURN_SECONDS: f32 = 16.0
 const ROCK_SECONDS: f32 = 9.0
 /// How strongly the Drain swallows blood a heart is still holding.
 const SWALLOW_HELD: f32 = 0.02
+/// How much of what it took in all it gives back to whoever wins there.
+const GIVES_BACK: f32 = 0.5
+/// How fast that comes back up, in drops a step.
+const WELLS_A_STEP: u32 = 1
 /// How hard an open valve of the Heart drags on the chamber behind it.
 const SWEEP: f32 = 230.0
 const PULL_DOWN: f32 = 260.0
@@ -194,6 +198,29 @@ pub fn World.swallow(mut w: World) {
         if w.flight[i] > 0.0 || w.owner[i] == GONE { continue }
         if length(w.x[i] - WIDTH * 0.5, w.y[i] - HEIGHT * 0.5) > HOLE { continue }
         if w.owner[i] == 0 || w.random(0.0, 1.0) < SWALLOW_HELD { w.lose(i) }
+    }
+}
+
+/// How much of what the hole swallowed the winner of the Drain gets back.
+pub fn World.owed(w: World) -> u32 { if w.vessel == DRAIN { (w.gone.to_f32() * GIVES_BACK).to_u32() } else { 0 } }
+
+/// Brings that blood back up out of the hole, already yours.
+pub fn World.well_up(mut w: World) {
+    let sent: u32 = 0
+    for i: u64 in 0..DROPS {
+        if w.pending == 0 || sent >= WELLS_A_STEP { return }
+        if w.owner[i] != GONE { continue }
+        let turn: f32 = w.random(0.0, 6.2832)
+        let speed: f32 = w.random(60.0, 170.0)
+        w.owner[i] = 1
+        w.cut[i] = 0.0
+        w.x[i] = WIDTH * 0.5 + turn.cos() * HOLE * 0.6
+        w.y[i] = HEIGHT * 0.5 + turn.sin() * HOLE * 0.6
+        w.vx[i] = turn.cos() * speed
+        w.vy[i] = turn.sin() * speed
+        w.pending -= 1
+        w.gone -= 1
+        sent += 1
     }
 }
 

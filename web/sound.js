@@ -247,6 +247,8 @@ export function makeSound() {
     // A callus setting: a dry creak that tightens. Then one cracking: a dull knock and a few flakes.
     harden() { if (ready()) { for (let i = 0; i < 7; i++) thump(ctx.currentTime + 0.05 + i * (0.05 - i * 0.004), 190 + i * 42, 170 + i * 42, 0.035, 0.14, 'triangle'); wet(420, 1300, 0.22, 0.10, 2.4); } },
     chip() { if (ready()) { const at = ctx.currentTime; thump(at, 240, 90, 0.10, 0.6, 'triangle'); for (let i = 0; i < 5; i++) thump(at + 0.02 + Math.random() * 0.12, 900 + Math.random() * 1100, 620, 0.03, 0.09, 'triangle'); } },
+    // One heart tears into two, and they beat one after the other.
+    split() { if (ready()) { const at = ctx.currentTime; wet(260, 1500, 0.34, 0.15, 1.6); for (const [after, pitch] of [[0.10, 92], [0.27, 118], [0.62, 92], [0.79, 118]]) thump(at + after, pitch, pitch * 0.55, 0.13, 0.6); } },
     // A sip through a vein, quiet because it goes on and on.
     leech() { if (ready()) sip(300 + Math.random() * 160, 760 + Math.random() * 240, 0.13, 0.13, 17); },
     // Your second heart: two huge beats out of nothing.

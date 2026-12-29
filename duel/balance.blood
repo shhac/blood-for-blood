@@ -13,7 +13,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.
     let first: u64 = std.num.parse_u64(args[2])?
     let rounds: u64 = std.num.parse_u64(args[3])?
     let skill: f32 = if args.len() > 4 { std.num.parse_u64(args[4])?.to_f32() / 100.0 } else { 0.8 }
-    let line = if args[0] == "bleed" {
+    let line = if args[0] == "campaign" { campaign(first, kind) } else if args[0] == "bleed" {
         let carried: u32 = if args.len() > 5 { std.num.parse_u64(args[5])?.to_u32() } else { 450 }
         let gifts: u64 = if args.len() > 7 { std.num.parse_u64(args[7])? } else { 0 }
         bleeding(kind, first, rounds, skill, carried, gifts)
@@ -343,7 +343,7 @@ priv fn ram(w: duel.World, plain: duel.Input, foe: u64, style: u32, f: u64) -> d
 /// touches anything, 1 only swims, 3 stands still but keeps firing, and 2 and 5 smash.
 priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, style: u32, gifts: u64) -> str {
     let won: [u64; 5] = [0; 5]
-    let held: [u64; 4] = [0; 4]
+    let held: [u64; 5] = [0; 5]
     let early: u64 = 0
     let out: u64 = 0
     let hits: u64 = 0
@@ -357,7 +357,7 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, 
     let full: f32 = duel.round_seconds(vessel)
     for s: u64 in first..(first + rounds) {
         let w = duel.World.start(s + 900, vessel, carried, 0)
-        for p: u64 in 1..duel.SIDES { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
+        for p: u64 in 1..duel.RIVALS { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
         w.arm_rivals()
         let left: u64 = gifts
         for k: u64 in 0..duel.GIFTS {
@@ -392,7 +392,7 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, 
         gone += w.gone.to_u64()
         seconds += full - w.time_left
     }
-    "vessel $vessel skill ${(skill * 100.0).to_u64()} carried $carried: won ${won[1]} of $rounds (black ${won[2]}, yellow ${won[3]}, phlegm ${won[4]}), ended early $early, you drained $out, held ${held[0] / rounds} / ${held[1] / rounds} ${held[2] / rounds} ${held[3] / rounds}, seconds ${(seconds / rounds.to_f32()).to_u64()}, jets ${jets / rounds}, hits ${hits / rounds}, gone ${gone / rounds}, clashes $clashes, smashes by you $landed, by rivals $taken, torn $torn\n"
+    "vessel $vessel skill ${(skill * 100.0).to_u64()} carried $carried: won ${won[1]} of $rounds (black ${won[2]}, yellow ${won[3]}, phlegm ${won[4]}), ended early $early, you drained $out, held ${held[0] / rounds} + ${held[4] / rounds} / ${held[1] / rounds} ${held[2] / rounds} ${held[3] / rounds}, seconds ${(seconds / rounds.to_f32()).to_u64()}, jets ${jets / rounds}, hits ${hits / rounds}, gone ${gone / rounds}, clashes $clashes, smashes by you $landed, by rivals $taken, torn $torn\n"
 }
 
 /// Where a casual player's blood goes, by how much they're holding: 0 to 200 drops, 200 to 400 and so on.
@@ -412,7 +412,7 @@ priv fn bleeding(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32,
     let won: u32 = 0
     for s: u64 in first..(first + rounds) {
         let w = duel.World.start(s + 900, vessel, carried, 0)
-        for p: u64 in 1..duel.SIDES { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
+        for p: u64 in 1..duel.RIVALS { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
         w.arm_rivals()
         let rest: u64 = gifts
         for k: u64 in 0..duel.GIFTS {
@@ -473,5 +473,72 @@ priv fn bleeding(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32,
     for b: u64 in 0..5 {
         line.push("  band $b seconds ${time[b].to_u64()} cut ${cut[b]} left ${left[b]} knocked ${knocked[b]} fired ${fired[b]} soaked ${soaked[b]} big ${big[b]}\n")
     }
+    line
+}
+
+/// Which skill each vessel's rivals have in web/run.js.
+priv fn set_skill(v: u32) -> f32 {
+    match v {
+        0 => 0.45
+        1 => 0.80
+        2 => 0.45
+        3 => 0.92
+        4 => 0.40
+        5 => 0.64
+        6 => 0.78
+        7 => 0.70
+        9 => 0.65
+        _ => 0.60
+    }
+}
+
+/// One whole run with random turnings: levels, jars and the last way out. `kind` 0 is the casual
+/// player and 1 lets a skilled CPU play your side.
+priv fn campaign(seed: u64, kind: u32) -> str {
+    let dice = duel.World.basin(seed * 7919 + 13)
+    let second: [u32; 4] = [1, 2, 3, 9]
+    let third: [u32; 4] = [4, 5, 6, 10]
+    let gifts: [u32; 10] = [0; 10]
+    let carried: u32 = 500
+    let thick: bool = false
+    let line = "run"
+    for stage: u32 in 0..4 {
+        let pick: u64 = std.num.min(dice.random(0.0, 4.0).to_u64(), 3)
+        let v: u32 = if stage == 0 { 0 } else if stage == 1 { second[pick] } else if stage == 2 { third[pick] } else { 7 }
+        let brought: u32 = carried
+        let tries: u32 = 0
+        let won: bool = false
+        while tries < 2 && !won {
+            let w = duel.World.start(seed * 97 + (stage * 2 + tries).to_u64() + 5000, v, brought, 0)
+            for p: u64 in 1..duel.RIVALS { if w.hearts[p].active == 1 { w.add_rival(p, set_skill(v)) } }
+            w.arm_rivals()
+            for k: u64 in 0..duel.GIFTS { w.give(0, k, gifts[k]) }
+            if thick { w.thicken(0) }
+            if kind == 1 { w.add_rival(0, 0.9) }
+            let person = someone()
+            let f: u64 = 0
+            while w.phase == duel.PLAYING {
+                if kind == 0 { w.inputs[0] = w.casually(mut person, f) }
+                w.frame()
+                f += 1
+            }
+            tries += 1
+            if w.winner == 1 {
+                won = true
+                carried = std.num.min(w.side_held(0) + w.owed(), duel.CARRY_MAX)
+            }
+        }
+        line.push(" $v:$brought:$tries:${if won { 1u32 } else { 0u32 }}")
+        if !won || stage == 3 { break }
+        let skip: bool = stage == 2 && v != 6 && dice.random(0.0, 1.0) < 0.5
+        if skip { thick = true } else {
+            let k: u64 = std.num.min(dice.random(0.0, 10.0).to_u64(), 9)
+            while gifts[k] >= 2 { k = (k + 1) % 10 }
+            gifts[k] += 1
+        }
+    }
+    line.push(" gifts ")
+    for k: u64 in 0..duel.GIFTS { line.push("${gifts[k]}") }
+    line.push(" thick ${if thick { 1u32 } else { 0u32 }}\n")
     line
 }

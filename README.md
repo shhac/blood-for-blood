@@ -29,7 +29,7 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 | Duel | Vessel | Rivals | What it does |
 |---|---|---|---|
 | 1 | Basin | Black bile | Nothing. Learn to fight |
-| 2 | Drain | Yellow bile | Loose blood runs away down a hole |
+| 2 | Drain | Yellow bile | Loose blood runs away down a hole. Win, and half of it comes back up to you |
 | 2 | Hourglass | Phlegm | Blood runs from bulb to bulb, and the glass keeps turning |
 | 2 | Sieve | Black bile | Pegs break up shots |
 | 2 | Syringe | Yellow bile | A plunger pushes in and draws back, a little deeper each time. Pushing squirts loose blood out of the needle, and drawing back sucks it in again |
@@ -47,7 +47,7 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 - **Lose, and you get one more try.** Each win gives you a new one.
 - **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Tithe, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=001020000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
+To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=0010200000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
 
 ## Power-ups
 
@@ -64,6 +64,7 @@ You can hold each of these twice, and you keep them until the run ends.
 | Second heart | Nearly drained, you come back once each duel | Twice |
 | Callus | A shot that hurts you hardens your blood, so the next one knocks a third less loose | So do the next two |
 | Leech | You drink from any rival's pool that yours is touching, a little faster along a longer front | Twice as fast |
+| Twin | You split into two hearts that share a score. The other follows and defends you, shots at it feed it, and if yours drains you carry on as the other | It fights much better |
 
 ## Rules
 

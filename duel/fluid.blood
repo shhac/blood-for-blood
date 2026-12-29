@@ -67,13 +67,13 @@ priv fn World.pull(mut w: World, dt: f32) {
     let bend: f32 = if w.vessel == CENTRIFUGE { BEND * w.swing * dt } else { 0.0 }
     let winding: bool = w.winding()
     // How much open room each heart has round it. Nothing nearer than that can be behind a wall.
-    let room: [f32; 4] = [0.0; 4]
+    let room: [f32; 5] = [0.0; 5]
     if winding { for p: u64 in 0..SIDES { if w.hearts[p].active == 1 { room[p] = 0.0 - w.wall_at(w.hearts[p].x, w.hearts[p].y) } } }
     let keeping: bool = w.phase == TIPPING && w.choice == 0
     // In the Heart a pool mostly goes where its heart does. If every drop felt only its own spot, a wide
     // pool would be dragged to several valves at once and lose a quarter of itself on every beat.
-    let along_x: [f32; 4] = [0.0; 4]
-    let along_y: [f32; 4] = [0.0; 4]
+    let along_x: [f32; 5] = [0.0; 5]
+    let along_y: [f32; 5] = [0.0; 5]
     let together: bool = w.vessel == HEART && w.phase == PLAYING
     if together {
         for p: u64 in 0..SIDES {
@@ -203,7 +203,7 @@ priv fn World.relax(mut w: World) {
             move_x -= ux * back
             move_y -= uy * back
             if mine == 0 && theirs > 0 {
-                w.touch[i] = if w.touch[i] == 0 || w.touch[i] == theirs { theirs } else { 255 }
+                w.touch[i] = if w.touch[i] == 0 || related(w.touch[i], theirs) { theirs } else { 255 }
             }
         }
         w.x[i] = xi + move_x

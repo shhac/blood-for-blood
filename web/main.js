@@ -3,17 +3,17 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
-import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, LEECH, SIDES, STAR, SYRINGE, THICK, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, LEECH, SIDES, STAR, SYRINGE, THICK, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17, callus: 18 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45 };
 const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
 // What the forecast says about your shot, from ../duel/forecast.blood.
-const MISS = 0, FEEDS = 1, PAYS = 2, HEART_SHOT = 3;
+const MISS = 0, FEEDS = 1, PAYS = 2, HEART_SHOT = 3, SHARES = 4;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const touchy = matchMedia('(hover: none) and (pointer: coarse)');
 const query = new URLSearchParams(location.search);
@@ -56,6 +56,9 @@ const heart = (side, field) => blood.duel_heart(world, side, field);
 const match = (field) => blood.duel_match(world, field);
 // Who's in this duel, and which of them are still in it. You're always 0.
 let rivals = [1];
+/// What you hold altogether: with a twin, you share a score.
+const yours = () => heart(0, HEART.held) + heart(TWIN, HEART.held);
+const twinned = () => heart(TWIN, HEART.active) > 0;
 const living = () => rivals.filter((p) => heart(p, HEART.active));
 const strongest = () => !rivals.length ? 1 : rivals.reduce((a, b) => heart(b, HEART.held) > heart(a, HEART.held) ? b : a);
 /// The rival to aim at: the closest one you can see, if you can see any.
@@ -261,7 +264,7 @@ function padMenus() {
 // ── A run: Basin, two choices, then the Heart, with a dish of jars after each win ────────────
 // `play` is a duel, `room` is the dish and `pour` is any way from one vessel to the next.
 let screen = 'loading', before = 'play', demo = true, intro = 0, outro = 0;
-let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1, cappedUntil = 0, glory = 0, shell = 0, chords = 0, prize = null;
+let run = newRun(), pan = null, going = 0, ruleAge = 0, conquered = -1, cappedUntil = 0, givenUntil = 0, glory = 0, shell = 0, twinShell = 0, carriedUntil = 0, chords = 0, prize = null;
 const live = () => screen === 'play' || screen === 'pour' || screen === 'room';
 function show(name) {
   screen = name;
@@ -286,7 +289,7 @@ function reset(isDemo, pour) {
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, quality: MISS };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, at: [0, 0], callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = 0;
@@ -317,15 +320,18 @@ function begin() {
 /// The duel is won or a jar is broken, so the vessel lets you out. A win leads to the jars. A big vessel
 /// has a second way out that fills you up instead, and the dish leads on to the next duel.
 function tip() {
-  const held = heart(0, HEART.held);
-  run.carried = Math.min(held, CARRY_MAX);
-  cappedUntil = run.vessel !== DISH && held > CARRY_MAX ? clock + 2600 : 0;
+  const held = yours();
   if (run.vessel === DISH) run.exits = nextUp(run).map((to) => ({ to }));
   else {
     run.exits = [{ to: DISH }];
     if (BIG.includes(run.vessel)) run.exits.splice(Math.random() < 0.5 ? 0 : 1, 0, { to: HEART_VESSEL, thick: true });
   }
   blood.duel_tip(world, run.exits.length, view.turned ? 1 : 0);
+  // The Drain owes you some of what it swallowed, and it's yours however fast you leave.
+  const owed = match(MATCH.pending);
+  run.carried = Math.min(held + owed, CARRY_MAX);
+  givenUntil = owed ? clock + 3600 : 0;
+  cappedUntil = run.vessel !== DISH && held + owed > CARRY_MAX ? Math.max(clock, givenUntil) + 2600 : 0;
   seen.gone = match(MATCH.gone);
   flow = going = 0;
   gushed = false;
@@ -360,7 +366,7 @@ function arrive() {
 function pause() { if (live()) { before = screen; show('paused'); sound.charging(0); sound.pour(0); $('resume').focus(); } }
 function resume() { dropInput(); clock = performance.now(); show(before); $('resume').blur(); }
 function finish() {
-  const you = heart(0, HEART.held), top = strongest(), them = heart(top, HEART.held), winner = match(MATCH.winner);
+  const you = yours(), top = strongest(), them = heart(top, HEART.held), winner = match(MATCH.winner);
   if (winner === 1 && run.vessel !== HEART_VESSEL) { tip(); return; }
   const out = match(MATCH.time) > 0, tied = winner === 0, last = winner === 1;
   $('trophy').src = `art/${SIDES[0].art}${last || tied ? '' : '-cracked'}.webp`;
@@ -421,6 +427,7 @@ function rules() {
   const told = run.told ??= {}, list = [[VESSELS[run.vessel].rule, 8]];
   if (camera.roams && (told.edge ??= run.vessel) === run.vessel) list.push(['A glow at the edge shows where a rival is', 5]);
   if (rivals.length > 1 && (told.many ??= run.vessel) === run.vessel) list.push(['Beat each rival’s score, not their total', 5]);
+  if (twinned() && (told.twin ??= run.vessel) === run.vessel) list.unshift(['Your twin fights beside you. Aim at it to share your blood', 6]);
   let at = ruleAge;
   for (const [text, long] of list) { if (at < long) return text; at -= long; }
   return '';
@@ -454,13 +461,36 @@ const ear = (x) => Math.max(-1, Math.min(1, (x / land.wide) * 2 - 1)) * 0.6;
 function feel() {
   const loud = !demo;
   const jets = match(MATCH.jets), hits = match(MATCH.hits), heartHits = match(MATCH.heartHits), clashes = match(MATCH.clashes);
-  const all = [0, ...rivals];
+  if (match(MATCH.parted) > seen.parted) {
+    // Your heart tears in two.
+    seen.parted = seen.active[TWIN] = 1;
+    for (const p of [0, TWIN]) { steady[p] = heart(p, HEART.held); splashes.push({ x: heart(p, HEART.x), y: heart(p, HEART.y), age: p ? -0.1 : 0 }); }
+    trauma = Math.max(trauma, 0.35);
+    if (loud) { sound.split(); buzz(40); }
+  }
+  if (match(MATCH.carriedOn) > seen.carriedOn) {
+    // Your heart is gone, so the other one is yours now.
+    seen.carriedOn = match(MATCH.carriedOn);
+    fallen.push({ p: 0, x: seen.at[0], y: seen.at[1], age: 0 });
+    splashes.push({ x: heart(0, HEART.x), y: heart(0, HEART.y), age: 0 }, { x: heart(0, HEART.x), y: heart(0, HEART.y), age: -0.12 });
+    seen.active[TWIN] = seen.charge[0] = seen.charge[TWIN] = 0;
+    seen.callus = heart(0, HEART.callus);
+    seen.shot = null;
+    steady[0] = heart(0, HEART.held);
+    trauma = 1;
+    freeze = 0.14;
+    flash = 1;
+    carriedUntil = clock + 3400;
+    if (loud) { sound.revive(); buzz(140); }
+  }
+  seen.at = [heart(0, HEART.x), heart(0, HEART.y)];
+  const all = twinned() || seen.active[TWIN] ? [0, TWIN, ...rivals] : [0, ...rivals];
   for (const p of all) {
     const now = heart(p, HEART.charge), was = seen.charge[p];
     if (now === 0 && was > 0 && jets > seen.jets) {
       if (p === 0) {
         seen.fired = true;
-        seen.shot = { age: 0, dealt: heart(0, HEART.dealt), fed: heart(0, HEART.fed), held: rivals.map((q) => heart(q, HEART.held)) };
+        seen.shot = { age: 0, dealt: heart(0, HEART.dealt), fed: heart(0, HEART.fed), shared: match(MATCH.shared), held: rivals.map((q) => heart(q, HEART.held)) };
       }
       trauma = Math.max(trauma, 0.08 + was * 0.16);
       if (loud) sound.jet(was, ear(heart(p, HEART.x)));
@@ -470,16 +500,17 @@ function feel() {
   // A round can end with a shot still wound up.
   if (loud) sound.charging(match(MATCH.phase) === FINISHED ? 0 : heart(0, HEART.charge));
   // A soft ping and a tick when the shot you're charging turns good.
-  const quality = match(MATCH.shot);
-  if (loud && quality >= PAYS && seen.quality < PAYS) { sound.good(); buzz(12); }
-  seen.quality = quality;
+  const quality = match(MATCH.shot), pays = quality === PAYS || quality === HEART_SHOT;
+  if (loud && pays && !seen.pays) { sound.good(); buzz(12); }
+  seen.pays = pays;
   // How your shot turned out, once it has landed.
   if (seen.shot && (seen.shot.age += STEP) > 0.6) {
     const dealt = heart(0, HEART.dealt) - seen.shot.dealt, fed = heart(0, HEART.fed) - seen.shot.fed;
     const [icon, text] = dealt + fed < 3 ? ['miss', ''] : dealt > fed * 1.2 ? ['burst', `${dealt - fed}`] : ['shield', `+${fed}`];
     // It belongs to whichever rival it cost the most, or gave the most to.
     const change = rivals.map((q, i) => (heart(q, HEART.held) - seen.shot.held[i]) * (icon === 'shield' ? 1 : -1));
-    floatUp(icon === 'miss' ? nearest() : rivals[change.indexOf(Math.max(...change))], { text, icon });
+    // A shot that fed your twin isn't a miss, and its blood says so by itself.
+    if (icon !== 'miss' || match(MATCH.shared) - seen.shot.shared < 3) floatUp(icon === 'miss' ? nearest() : rivals[change.indexOf(Math.max(...change))], { text, icon });
     seen.shot = null;
   }
   for (const p of all) {
@@ -612,8 +643,10 @@ function heartbeat(dt) {
   // It sets slowly and breaks at once.
   const hard = demo || match(MATCH.phase) !== PLAYING ? 0 : [0, 0.6, 1][heart(0, HEART.callus)];
   shell += (hard - shell) * Math.min(1, dt * (hard > shell ? 6 : 22));
+  const other = !twinned() || match(MATCH.phase) !== PLAYING ? 0 : [0, 0.6, 1][heart(TWIN, HEART.callus)];
+  twinShell += (other - twinShell) * Math.min(1, dt * (other > twinShell ? 6 : 22));
   // From 0, safe, to 1, about to lose: nearly drained, or behind with the clock running out.
-  const all = [0, ...rivals], held = SIDES.map((_, p) => heart(p, HEART.held)), left = match(MATCH.time);
+  const all = [0, ...rivals], held = SIDES.map((_, p) => p ? heart(p, HEART.held) : yours()), left = match(MATCH.time);
   for (const p of all) {
     const behind = Math.max(...all.filter((q) => q !== p).map((q) => held[q])) - held[p];
     const low = (200 - held[p]) / 170, losing = (behind / 500) * 0.6, late = left < 20 && behind > 0 ? 0.55 + 0.45 * (1 - left / 20) : 0;
@@ -655,6 +688,16 @@ const load1 = (src) => {
   return i;
 };
 const ART = SIDES.map(({ art }) => [load1(art), load1(`${art}-cracked`)]);
+// Your twin's heart is yours, flushed pink so you never mistake it for the one you're steering.
+for (const img of ART[TWIN]) img.addEventListener('load', () => {
+  const c = document.createElement('canvas'), ink = c.getContext('2d');
+  [c.width, c.height] = [img.naturalWidth, img.naturalHeight];
+  ink.drawImage(img, 0, 0);
+  ink.globalCompositeOperation = 'source-atop';
+  ink.fillStyle = 'rgb(214 44 62 / .42)';
+  ink.fillRect(0, 0, c.width, c.height);
+  img.src = c.toDataURL();
+}, { once: true });
 const RELICS = GIFTS.map(({ art }) => load1(art)), JAR = load1('jar');
 
 function outlined(path, fill, size) {
@@ -683,6 +726,7 @@ function sign(kind, x, y, r, color) {
     for (let i = 0; i < 16; i++) { const a = (i * Math.PI) / 8, d = i % 2 ? r * 0.5 : r * 1.05; pen.lineTo(Math.sin(a) * d, -Math.cos(a) * d); }
     pen.closePath();
   }, { color, solid: true }, r);
+  if (kind === 'gift') outlined(() => { pen.moveTo(0, -r * 0.8); pen.lineTo(0, r * 0.8); pen.moveTo(-r * 0.8, 0); pen.lineTo(r * 0.8, 0); }, { color }, r * 1.3);
   if (kind === 'heart') outlined(() => {
     pen.moveTo(0, r * 0.95);
     pen.bezierCurveTo(-r * 1.4, 0, -r * 0.95, -r * 1.1, 0, -r * 0.4);
@@ -696,11 +740,12 @@ const SHOTS = [
   { color: '#ff9c98', icon: 'shield' },
   { color: '#ffc65a', icon: 'burst' },
   { color: '#ffc65a', icon: 'heart' },
+  { color: '#ffb9b4', icon: 'gift' },
 ];
 
 function drawAim(p, x, y, ax, ay, charge) {
   const u = view.scale, hx = heart(p, HEART.x), hy = heart(p, HEART.y), [wx, wy] = turnIn(ax, ay);
-  const shot = p === 0 ? SHOTS[match(MATCH.shot)] : null, good = p === 0 && match(MATCH.shot) >= PAYS;
+  const shot = p === 0 ? SHOTS[match(MATCH.shot)] : null, good = p === 0 && (match(MATCH.shot) === PAYS || match(MATCH.shot) === HEART_SHOT);
   const color = shot ? shot.color : SIDES[p].light;
   // Your line stops where the forecast says the jet will. The rival's just shows where it's aiming.
   const reach = p === 0 ? match(MATCH.depth) : (215 + 175 * charge) * (0.5 + 0.4 * charge) * 0.72;
@@ -742,7 +787,7 @@ function drawVeins() {
   if (demo || !run.gifts[LEECH] || match(MATCH.phase) !== PLAYING) return;
   const u = view.scale, now = performance.now() / 1000;
   pen.lineCap = 'round';
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 12; n++) {
     const on = blood.duel_vein(world, n, 3);
     if (on <= 0.05) continue;
     const foe = blood.duel_vein(world, n, 2), wx = blood.duel_vein(world, n, 0), wy = blood.duel_vein(world, n, 1), [x, y] = toScreen(wx, wy);
@@ -776,7 +821,7 @@ function drawVeins() {
 /// Holding fewer than this, a heart cracks. Rivals in a crowd start with less, so for them it's lower.
 const WEAK = 170;
 function drawHeart(p, back) {
-  if (!heart(p, HEART.active) || (p > 0 && conquered >= 0)) return;
+  if (!heart(p, HEART.active) || (p > 0 && p !== TWIN && conquered >= 0)) return;
   const u = view.scale, charge = heart(p, HEART.charge), held = heart(p, HEART.held), now = performance.now();
   const vx = heart(p, HEART.vx), vy = heart(p, HEART.vy);
   const [x, y] = toScreen(heart(p, HEART.x) - vx * back, heart(p, HEART.y) - vy * back);
@@ -800,7 +845,7 @@ function drawHeart(p, back) {
   }
   const throb = pulse * (0.07 + (fear[p] || 0) * 0.10);
   const tremble = calm.matches ? 0 : (charge >= 1 ? 0.4 : 0) + failing * 0.45;
-  const size = Math.max(u * 19, 30 * dpr) * (1 + throb - charge * 0.12);
+  const size = Math.max(u * 19, 30 * dpr) * (1 + throb - charge * 0.12) * (p === TWIN ? 0.86 : 1);
   pen.save();
   pen.translate(x + Math.sin(now / 15 + p) * u * tremble, y + Math.cos(now / 19) * u * tremble * 0.6);
   pen.rotate(Math.max(-0.35, Math.min(0.35, turnOut(vx, vy)[0] * 0.0025)));
@@ -1011,7 +1056,7 @@ function works() {
     holes: run.vessel === DRAIN ? [WIDTH / 2, HEIGHT / 2, 7.4] : run.vessel === SYRINGE && !(view.turned && match(MATCH.phase) === TIPPING) ? [WIDTH / 2 + needle * 144, HEIGHT / 2, 5] : drains,
     plunger: [match(MATCH.press), needle],
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
-    glory, thick: run.thick && !demo ? 1 : 0, callus: shell, vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
+    glory, thick: run.thick && !demo ? 1 : 0, callus: [shell, twinned() ? twinShell : -1], vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -1116,6 +1161,7 @@ function drawMarks(back, dt) {
   drawJars(dt);
   drawVeins();
   for (const p of rivals) drawHeart(p, back);
+  drawHeart(TWIN, back);
   drawHeart(0, back);
   drawShards(dt);
   if (!demo) for (const f of floats) {
@@ -1291,9 +1337,9 @@ function offerJars() {
   }));
 }
 function hud() {
-  const you = heart(0, HEART.held), top = strongest(), them = heart(top, HEART.held), left = Math.ceil(match(MATCH.time)), phase = match(MATCH.phase);
+  const you = yours(), top = strongest(), them = heart(top, HEART.held), left = Math.ceil(match(MATCH.time)), phase = match(MATCH.phase);
   // While you're between vessels, it says what you're taking with you.
-  put($('held-you'), String(phase === TIPPING ? run.carried : you));
+  put($('held-you'), String(phase !== TIPPING ? you : match(MATCH.choice) ? run.carried : Math.min(run.carried, you)));
   put($('clock'), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
   const lead = you - them, fighting = phase === PLAYING;
   $('clock').classList.toggle('late', fighting && left <= 20 && lead < 0);
@@ -1330,11 +1376,12 @@ function hud() {
   // Trouble comes before lessons.
   let hint = '', urgent = false;
   if (playing && intro <= 0 && outro <= 0) {
-    if (you < WEAK) { hint = 'Nearly drained. Soak up loose blood'; urgent = true; }
+    if (clock < carriedUntil) { hint = 'Your heart drained. You’re your twin now'; urgent = true; }
+    else if (you < WEAK) { hint = 'Nearly drained. Soak up loose blood'; urgent = true; }
     else if (left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
     else hint = LESSONS[lesson]?.text() ?? rules();
   } else if (screen === 'pour' && !pan) {
-    if (phase === TIPPING && match(MATCH.choice) === 0) hint = clock < cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? 'Swim to the hole you want' : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
+    if (phase === TIPPING && match(MATCH.choice) === 0) hint = clock < givenUntil ? 'The hole gives back half the blood it took' : clock < cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? 'Swim to the hole you want' : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
     else if (phase === ARRIVING) hint = VESSELS[run.vessel].rule;
   }
   if (screen === 'room') hint = prize ? GIFTS[prize.kind].does[run.gifts[prize.kind] - 1] : VESSELS[DISH].rule;

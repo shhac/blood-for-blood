@@ -14,7 +14,7 @@ layout(location=7) in float cut; // Seconds since it was cut off from its pool, 
 uniform float back, mist, grace; uniform vec4 seen; // The part of the world being drawn: its corner, then its size.
 out vec2 uv; flat out vec4 kind; flat out vec4 other;
 void main() {
-  if (owner > 4.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+  if (owner > 5.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
   vec2 v = vec2(vx, vy);
   float speed = length(v);
   bool flying = flight > 0.0;
@@ -54,7 +54,7 @@ void main() {
   vec2 p = vec2(px, py) - v * back - lag + off;
   uv = corner;
   // Yours, black bile, loose and all of them together; then yellow bile, phlegm, the shade and how dry it is.
-  kind = vec4(owner == 1.0, owner == 2.0, owner == 0.0, 1.0);
+  kind = vec4(owner == 1.0 || owner == 5.0, owner == 2.0, owner == 0.0, 1.0);
   other = vec4(owner == 3.0, owner == 4.0, shade, scab ? 1.0 : owner == 0.0 ? 0.42 * smoothstep(0.6, 3.5, cut) : 0.0);
   // Blood that's been cut off pales until it's nobody's.
   if (cut > 0.15 * grace && owner > 0.0) {
@@ -156,7 +156,7 @@ const LOOK_FS = `#version 300 es
 precision highp float;
 uniform sampler2D field, rest, stain, ware, shape;
 uniform vec2 origin; uniform mat2 toWorld; uniform vec2 light; uniform float gain, px, flash, time, veil; uniform bool floating;
-uniform vec4 hearts[4]; // x, y, seconds since the last beat, strength
+uniform vec4 hearts[5]; // x, y, seconds since the last beat, strength. The last is your twin.
 uniform int vessel, pipeCount, gateCount;
 uniform vec2 world, grid; uniform vec4 seen;
 uniform vec4 pipes[3]; // x, y, way, width
@@ -166,7 +166,7 @@ uniform vec2 drum[3]; // The Centrifuge's: which way each piece of its wall lies
 uniform vec3 holes[2]; uniform int holeCount; // x, y, size
 uniform vec2 plunger; // The Syringe's: how far in its plunger is, and which way the needle points.
 uniform float thick; // 1 once your blood has thickened.
-uniform float callus; // How far the edge of your blood has hardened.
+uniform vec2 callus; // How far the edge of your blood has hardened, then your twin's, which is -1 if you have none.
 uniform float glory; // How far the gold has spread through the table, once the Heart is yours.
 uniform vec3 warned, flushed; // Arms of the Star, or tears in the Wound: which way they lie, then how far along the warning or the flush is.
 out vec4 color;
@@ -399,7 +399,7 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   // Thick blood stands taller, moves slower and is a richer red.
   float rich = thick * share.r;
   vec2 tilt = -lip * mix(1.7, 0.95, share.b) * (1.0 + 0.7 * rich) - swell * mix(0.42, 0.10, share.b) - ruffle * 0.18 * deep * (1.0 - 0.6 * rich);
-  tilt += (ripple(w, hearts[0]) * share.r * (1.0 - 0.5 * thick) + ripple(w, hearts[1]) * share.g + ripple(w, hearts[2]) * extra.x + ripple(w, hearts[3]) * extra.y) * deep;
+  tilt += ((ripple(w, hearts[0]) + ripple(w, hearts[4])) * share.r * (1.0 - 0.5 * thick) + ripple(w, hearts[1]) * share.g + ripple(w, hearts[2]) * extra.x + ripple(w, hearts[3]) * extra.y) * deep;
   vec3 n = normalize(vec3(tilt, 1.0));
 
   vec3 crimson = mix(vec3(0.88, 0.075, 0.09), vec3(0.50, 0.004, 0.028), deep);
@@ -437,9 +437,11 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   float thread = smoothstep(EDGE + 0.10, EDGE + 0.22, t) * (1.0 - smoothstep(EDGE + 0.42, EDGE + 0.62, t)) * smoothstep(0.75, 0.95, share.r) * thick;
   body = mix(body, GOLD * (0.55 + 0.75 * max(dot(n, l), 0.0)), thread * 0.85);
   // A callus: the edge of your blood sets into cracked horn, which stays put as your heart moves.
-  vec2 h = (w - hearts[0].xy) * 0.22;
-  float grain = cloud(h), seam = abs(cloud(h * 0.9 + 7.0) - 0.5), rind = total(w - swell / (length(swell) + 0.02) * 7.5 * callus);
-  float shell = (1.0 - smoothstep(0.75, 1.0, rind + (grain - 0.5) * 1.1)) * smoothstep(0.55, 0.85, share.r) * smoothstep(0.0, 0.25, callus);
+  bool twins = callus.y >= 0.0 && distance(w, hearts[4].xy) < distance(w, hearts[0].xy);
+  float hard = twins ? callus.y : callus.x;
+  vec2 h = (w - (twins ? hearts[4].xy : hearts[0].xy)) * 0.22;
+  float grain = cloud(h), seam = abs(cloud(h * 0.9 + 7.0) - 0.5), rind = total(w - swell / (length(swell) + 0.02) * 7.5 * hard);
+  float shell = (1.0 - smoothstep(0.75, 1.0, rind + (grain - 0.5) * 1.1)) * smoothstep(0.55, 0.85, share.r) * smoothstep(0.0, 0.25, hard);
   vec2 ridge = vec2(cloud(h + vec2(0.3, 0.0)) - grain, cloud(h + vec2(0.0, 0.3)) - grain);
   vec3 plate = normalize(vec3(-lip * 1.6 - ridge * 2.2, 1.0));
   vec3 horn = mix(vec3(0.23, 0.060, 0.045), vec3(0.56, 0.27, 0.17), smoothstep(0.2, 0.75, grain)) * (0.35 + 0.95 * max(dot(plate, l), 0.0));
@@ -813,7 +815,7 @@ export function makeRenderer(canvas) {
     gl.uniform4fv(look.u.seen, seen);
     gl.uniform1i(look.u.vessel, works.vessel);
     gl.uniform1f(look.u.thick, works.thick);
-    gl.uniform1f(look.u.callus, works.callus);
+    gl.uniform2fv(look.u.callus, works.callus);
     gl.uniform1i(look.u.pipeCount, works.pipes.length / 4);
     if (works.pipes.length) gl.uniform4fv(look.u['pipes[0]'], works.pipes);
     gl.uniform1i(look.u.gateCount, works.gap.length);

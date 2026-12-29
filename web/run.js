@@ -28,8 +28,11 @@ export const GIFTS = [
   { name: 'Second heart', art: 'relic-second', does: ['Down to 40 drops, it pulls 150 back. Once a duel', 'Down to 40 drops, it pulls 150 back. Twice a duel'] },
   { name: 'Callus', art: 'relic-callus', does: ['After a shot hurts you, the next takes a third less', 'After a shot hurts you, the next two take a third less'] },
   { name: 'Leech', art: 'relic-leech', does: ['Drink from any pool you’re touching', 'Drink twice as fast from any pool you’re touching'] },
+  { name: 'Twin', art: 'relic-twin', does: ['Split into two hearts that share a score. The other fights for you', 'Your other heart fights much better'] },
 ];
 export const GIFT_MOST = 2, LEECH = 8;
+/// Your second heart's place in the duel, after you and the three rivals. Only the Twin jar gives you one.
+export const TWIN = 4;
 // What you get if you leave the jars alone. `worth` is the same as THICK_WORTH in ../duel/gifts.blood.
 export const THICK = { worth: 1.15, does: 'Your blood counts for 15% more and is harder to knock loose' };
 // You're blood. The rivals are the other three humours, each in its own colour.
@@ -38,11 +41,12 @@ export const SIDES = [
   { name: 'Black bile', art: 'heart-rival', light: '#cdb8ff', ring: '#a874ff', edge: [88, 44, 190], halo: 'rgb(120 80 230 / .38)', vial: 'linear-gradient(#5b4a86, #0c0a0f 50%)' },
   { name: 'Yellow bile', art: 'heart-yellow', light: '#ffd98a', ring: '#ffb52e', edge: [236, 142, 0], halo: 'rgb(60 28 0 / .6)', vial: 'linear-gradient(#ffd66b, #c07a08 50%, #7a4600)' },
   { name: 'Phlegm', art: 'heart-phlegm', light: '#b4e8f6', ring: '#4cc4ea', edge: [18, 132, 190], halo: 'rgb(0 28 48 / .6)', vial: 'linear-gradient(#a9dcea, #2a7a9c 50%, #0e4a66)' },
+  { name: 'Your twin', art: 'heart-you', light: '#ffb9b4', ring: '#ff4552', edge: [255, 69, 82], halo: 'rgb(40 0 6 / .75)' },
 ];
 const TIERS = [[], [DRAIN, 2, 3, SYRINGE], [CENTRIFUGE, STAR, CRADLE, WOUND]];
 
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
-/// `&gifts=001020000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
+/// `&gifts=0010200000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
 export function newRun(query) {
   const vessel = Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = vessel === HEART_VESSEL ? 3 : Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));

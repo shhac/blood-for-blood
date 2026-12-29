@@ -11,7 +11,9 @@ pub const THIRST: u64 = 5
 pub const SECOND: u64 = 6
 pub const CALLUS: u64 = 7
 pub const LEECH: u64 = 8
-pub const GIFTS: u64 = 9
+/// The jar that gives you a twin: see twin.blood.
+pub const KINDRED: u64 = 9
+pub const GIFTS: u64 = 10
 pub const GIFT_MOST: u32 = 2
 
 /// Ram's horn: how much sooner a run-up is ready, and how much more a smash tears away.
@@ -55,7 +57,7 @@ pub fn signature(p: u64) -> u64 { if p == 1 { TITHE } else if p == 2 { BACKDRAFT
 
 pub fn World.arm_rivals(mut w: World) {
     if w.vessel == BASIN { return }
-    for p: u64 in 1..SIDES { if w.hearts[p].active == 1 { w.give(p, signature(p), 1) } }
+    for p: u64 in 1..RIVALS { if w.hearts[p].active == 1 { w.give(p, signature(p), 1) } }
 }
 
 /// Thickens a heart's blood: it counts for more without taking up more room, and it's harder to knock loose.
@@ -169,7 +171,7 @@ pub fn World.revive(mut w: World, p: u64) {
         let best: f32 = 1.0e9
         let found: u64 = DROPS
         for i: u64 in 0..DROPS {
-            if w.owner[i] == GONE || w.owner[i].to_u64() == p + 1 || w.flight[i] > 0.0 { continue }
+            if w.owner[i] == GONE || related(w.owner[i], (p + 1).to_u8()) || w.flight[i] > 0.0 { continue }
             let d: f32 = length(w.x[i] - h.x, w.y[i] - h.y)
             if d < best {
                 best = d
@@ -182,7 +184,7 @@ pub fn World.revive(mut w: World, p: u64) {
         w.soak[found] = 0.0
     }
     for q: u64 in 0..SIDES {
-        if q == p || w.hearts[q].active == 0 { continue }
+        if kin(p, q) || w.hearts[q].active == 0 { continue }
         let dx: f32 = w.hearts[q].x - h.x
         let dy: f32 = w.hearts[q].y - h.y
         let d: f32 = length(dx, dy) + 0.001
