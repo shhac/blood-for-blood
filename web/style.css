@@ -212,7 +212,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .aside:hover { box-shadow: inset 0 0 0 1.5px var(--bone); }
 .practising[data-screen="play"] #skip, [data-screen="title"] #practise:not([hidden]) { display: block; }
 /* The practice round has no clock to watch or run to follow. */
-.practising #route { visibility: hidden; }
+.practising #route, .site #route, .site .crown { visibility: hidden; }
 .practising #clock { font-size: 28px; }
 #tools { position: fixed; right: var(--edge); bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 4px; }
 #tools button { width: 44px; height: 44px; padding: 10px; border-radius: 50%; background: none; color: var(--bone-dim); touch-action: manipulation; }

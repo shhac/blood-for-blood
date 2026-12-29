@@ -27,6 +27,31 @@ pub fn duel_start(mut w: duel.World, seed: u32, vessel: u32, carried: u32, skill
 @export("duel_practice")
 pub fn duel_practice(mut w: duel.World) { w.go_easy() }
 
+/// Stitch `s` of the cut in the skin: where it is, and how far it has knitted.
+@export("duel_stitch")
+pub fn duel_stitch(w: duel.World, s: u32, field: u32) -> f32 {
+    let (x, y) = w.stitch_at(s.to_u64())
+    match field {
+        0 => x
+        1 => y
+        _ => w.mend[s.to_u64()]
+    }
+}
+
+/// Germ `g`: where it is, where it's going, what's left of it (0 when it isn't there), and its age.
+@export("duel_germ")
+pub fn duel_germ(w: duel.World, g: u32, field: u32) -> f32 {
+    let b = w.germs[g.to_u64()]
+    match field {
+        0 => b.x
+        1 => b.y
+        2 => b.vx
+        3 => b.vy
+        4 => if b.on == 1 { b.life } else { 0.0 }
+        _ => b.age
+    }
+}
+
 /// Tips the vessel once a duel is over, over one spout or two. The screen may have turned since the
 /// duel began.
 @export("duel_tip")
@@ -323,7 +348,11 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         55 => w.biter.to_f32()
         56 => w.bite_size.to_f32()
         57 => w.bite_x
-        _ => w.bite_y
+        58 => w.bite_y
+        59 => w.knitted.to_f32()
+        60 => w.burst.to_f32()
+        61 => w.divided.to_f32()
+        _ => w.shut().to_f32()
     }
 }
 
@@ -338,6 +367,7 @@ pub fn root(flag: u32) -> f32 {
     duel_give(mut w, 0, 0, 0)
     duel_thicken(mut w, 1)
     odd *= duel_hole(w, 0, 2) + duel_vein(w, 0, 3) + duel_jar(w, 0, 2) + duel_kink(w, 0, 0, 1) + duel_swerve(w, 9.0) + duel_jaw(w, 0, 5) + duel_puddle(w, 0, 3)
+    odd *= duel_stitch(w, 0, 2) + duel_germ(w, 0, 4)
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)
     duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)

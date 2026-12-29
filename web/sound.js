@@ -413,6 +413,9 @@ export function makeSound() {
       s.connect(f).connect(g).connect(stick).connect(front);
       for (const n of [s, judder]) { n.start(at); n.stop(at + 0.75); }
     },
+    // A stitch drawing shut: a dry tug, and a note that climbs as the cut closes. A germ going: a wet pop.
+    knit(n) { if (ready()) { const at = ctx.currentTime; wet(520, 980, 0.09, 0.3, 4, 0, { at, into: front }); ring(at + 0.05, 330 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26][(n - 1) % 12] / 12), 0.55); } },
+    pop(pan) { if (ready()) { const at = ctx.currentTime; thump(at, 190, 620, 0.06, 0.4); wet(1500, 420, 0.16, 0.6, 1.4, pan, { body: true, into: front }); bubble(0.08); } },
     // Blood setting: a small dry tick.
     clot() { if (ready()) { thump(ctx.currentTime, 620, 410, 0.05, 0.10, 'triangle'); thump(ctx.currentTime + 0.05, 900, 700, 0.04, 0.06, 'triangle'); } },
     // The end of a duel, struck on the rim of the basin: up if you won, down if you lost.

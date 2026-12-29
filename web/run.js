@@ -1,6 +1,6 @@
 // A run through the vessels: what they're called, who waits in them, and which come next.
 // Numbers match the constants in ../duel/vessel.blood and ../duel/gifts.blood.
-export const BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_VESSEL = 7, DISH = 8, SYRINGE = 9, WOUND = 10;
+export const SKIN = 11, BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_VESSEL = 7, DISH = 8, SYRINGE = 9, WOUND = 10;
 // `skill` runs from 0 to 100. See tools/balance.ps1 for how a casual player fares in each.
 export const VESSELS = [
   { name: 'Basin', skill: 40, rule: '' },
@@ -14,6 +14,7 @@ export const VESSELS = [
   { name: 'The dish', skill: 0, rule: 'Smash or shoot a jar to keep what’s inside' },
   { name: 'Syringe', skill: 65, rule: 'The plunger closes in. Mind the needle' },
   { name: 'Wound', skill: 60, rule: 'Spilled blood sets hard. Shoot through it' },
+  { name: 'Skin', skill: 0, rule: 'Close the cut before the time runs out' },
 ];
 /// The ones where the view follows you. They drain through holes in the floor instead of tipping.
 export const BIG = [CENTRIFUGE, STAR, HEART_VESSEL, WOUND];
@@ -54,7 +55,7 @@ export const TIERS = [[BASIN], SMALL, WIDE, WIDE, [HEART_VESSEL]], LAST = TIERS.
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
 /// `&gifts=00102000000000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
 export function newRun(query) {
-  const vessel = Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
+  const vessel = query?.has('body') ? SKIN : Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
   return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[BASIN, DRAIN, CENTRIFUGE, STAR].slice(0, stage), vessel], exits: [], jars: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
 }

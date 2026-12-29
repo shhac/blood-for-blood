@@ -361,6 +361,16 @@ vec3 porcelain(vec2 w, float d) {
     float tick = (1.0 - smoothstep(0.45 - px, 0.45 + px + 0.15, abs(s - n * 11.0))) * smoothstep(64.0 - 11.0 * big - px, 64.0 - 11.0 * big + px, side) * (1.0 - smoothstep(72.0 - px, 72.0 + px, side));
     base = mix(base, vec3(0.13, 0.22, 0.27), tick * in_ * 0.62);
   }
+  if (vessel == 11) {
+    // Skin: warm, creased and mottled, and sore round the cut.
+    mat2 lean = mat2(0.80, 0.60, -0.60, 0.80);
+    float crease = cloud(lean * w * vec2(0.05, 0.13) + cloud(w * 0.035) * 3.0), mottle = cloud(lean * w * 0.045 + 7.0);
+    base = mix(base, base * vec3(0.98, 0.80, 0.70), 0.75);
+    base *= 1.0 - 0.07 * smoothstep(0.30, 0.75, crease);
+    base = mix(base, base * vec3(1.03, 0.90, 0.86), smoothstep(0.35, 0.75, mottle) * 0.7);
+    float sore = 1.0 - smoothstep(6.0, 46.0, abs(w.y - world.y * 0.5 - 20.0 * sin((w.x - world.x * 0.5) / 100.0 * 2.7 + 0.4)));
+    base = mix(base, base * vec3(1.02, 0.66, 0.60), 0.75 * sore * (1.0 - smoothstep(98.0, 122.0, abs(w.x - world.x * 0.5))));
+  }
   if (vessel == 10) {
     // Raw flesh, redder and rougher towards the edge.
     float grain = cloud(w * vec2(0.05, 0.16) + cloud(w * 0.04) * 4.0);
@@ -719,6 +729,45 @@ void main() {
   vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
   vec3 l = normalize(vec3(light, 0.85));
   if (kind > 0.5) {
+    if (kind > 8.5) {
+      // A germ: a glassy bag with a dark heart to it, hairs all round and a wobble as it goes.
+      float r = length(side), way = atan(side.y, side.x), rim = 0.80 + 0.05 * sin(way * 3.0 + time * 3.1 + full * 5.0) + 0.04 * sin(way * 5.0 - time * 4.3 + full);
+      float hair = smoothstep(0.35, 0.75, sin(way * 17.0 + sin(time * 5.0 + full) * 0.8 + r * 2.0)) * smoothstep(rim + 0.34, rim, r) * step(rim - 0.05, r);
+      if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.34 * (1.0 - smoothstep(0.6, 1.25, r)) * fade); return; }
+      vec2 q = side / rim;
+      vec3 n = normalize(vec3((norm * q.x + vec2(-norm.y, norm.x) * q.y) * 1.15, sqrt(max(1.0 - dot(q, q), 0.0)) + 0.2));
+      float inside = 1.0 - smoothstep(rim - px / half_, rim + px / half_, r);
+      vec2 core_ = side - vec2(0.16 * sin(time * 1.7 + full * 3.0), 0.13 * cos(time * 1.3 + full));
+      float heart_ = smoothstep(0.42, 0.24, length(core_ * vec2(0.8, 1.15))), specks = smoothstep(0.60, 0.72, cloud(side * 3.6 + full * 9.0 + time * 0.15));
+      vec3 bag = mix(mix(vec3(0.55, 0.10, 0.05), tint, bone), tint * 1.35, smoothstep(0.45, 0.95, r / rim));
+      bag = mix(bag, tint * 0.45, specks * 0.6);
+      bag = mix(bag, vec3(0.10, 0.17, 0.05), heart_ * 0.88);
+      vec3 body = bag * (0.48 + 0.75 * max(dot(n, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.85;
+      float k = max(inside * (0.80 + 0.20 * max(heart_, smoothstep(0.6, 1.0, r / rim))), hair * 0.75 * (1.0 - inside)) * fade;
+      color = vec4(mix(tint * 0.75, body, inside) * k, k);
+      return;
+    }
+    if (kind > 7.5) {
+      // The cut: skin standing up round a red gap. It closes to a seam of gold, like a mended cup.
+      if (shadow) { color = vec4(0.0); return; }
+      float s = side.x, a = abs(s) + (cloud(vec2(side.y * 0.16, sign(s) * 4.0)) - 0.5) * 0.30, gap = mix(0.50, 0.0, smoothstep(0.0, 0.95, full));
+      float grain = cloud(vec2(side.y * 0.55, s * 2.6)), shut_ = smoothstep(0.80, 1.0, full), wander = s + (cloud(vec2(side.y * 0.34, 7.0)) - 0.5) * 0.5, seam = shut_ * (1.0 - smoothstep(0.13, 0.13 + 2.0 * px / half_, abs(wander)));
+      float lip = smoothstep(gap - 0.06, gap + 0.10, a) * (1.0 - smoothstep(gap + 0.16, 0.98, a));
+      float slope = (1.0 - smoothstep(gap + 0.05, gap + 0.22, a)) * -1.7 * smoothstep(gap - 0.08, gap, a) + smoothstep(gap + 0.2, 0.75, a) * (1.0 - smoothstep(0.75, 1.0, a)) * 1.3;
+      vec3 n = normalize(vec3(normalize(norm) * sign(s) * slope * (1.0 - 0.6 * shut_), 1.0));
+      float lit = max(dot(n, l), 0.0);
+      vec3 wet = mix(vec3(0.10, 0.0, 0.01), vec3(0.46, 0.02, 0.03), smoothstep(0.0, gap, a)) + room(reflect(vec3(0.0, 0.0, -1.0), normalize(vec3((grain - 0.5) * 1.6, s * 0.7, 1.0)))) * 0.35;
+      vec3 skin = mix(vec3(0.80, 0.33, 0.28), vec3(0.93, 0.66, 0.57), smoothstep(gap, 0.95, a)) * (0.40 + 0.85 * lit) + pow(lit, 24.0) * 0.12;
+      vec3 body = mix(wet, skin, smoothstep(gap - 0.10, gap + 0.05, a));
+      // Threads reach across first, then the gold runs along them.
+      float thread = smoothstep(0.86, 0.97, sin(side.y * 1.9 + s * 0.6)) * smoothstep(0.05, 0.35, full) * (1.0 - smoothstep(0.55, 0.72, a)) * (1.0 - shut_);
+      vec3 m = normalize(vec3(normalize(norm) * wander * 6.0, 1.0));
+      body = mix(body, vec3(0.62, 0.05, 0.06) * (0.6 + 0.8 * lit), thread * 0.9);
+      body = mix(body, GOLD * (0.55 + 0.75 * max(dot(m, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), m)) * vec3(1.0, 0.80, 0.45), seam);
+      float k = (1.0 - smoothstep(0.62, 1.0, a)) * fade * (1.0 - (0.62 - 0.3 * seam) * under);
+      color = vec4(body * k, k);
+      return;
+    }
     if (kind > 6.5) {
       // A tongue of blood in the air.
       float s = side.x, a = abs(s);

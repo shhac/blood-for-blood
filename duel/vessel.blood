@@ -15,6 +15,7 @@ pub const HEART: u32 = 7
 pub const DISH: u32 = 8
 pub const SYRINGE: u32 = 9
 pub const WOUND: u32 = 10
+pub const SKIN: u32 = 11
 
 /// The grid reaches this far past the edge of the world, so rims and pipes have somewhere to go.
 pub const FIELD_PAD: f32 = 20.0

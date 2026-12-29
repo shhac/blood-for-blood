@@ -3,14 +3,15 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { makePractice } from './practice.js';
+import { makeSite } from './site.js';
 import { fontReady, writeTitle } from './title.js';
 import { INSIDE, ease, proboscis, taproot, weave } from './veins.js';
-import { BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { SKIN, BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
 const HEART = { x: 0, y: 1, vx: 2, vy: 3, charge: 4, held: 5, active: 6, aimX: 7, aimY: 8, clashWait: 9, dealt: 10, fed: 11, strikes: 12, spoiled: 13, clot: 14, rush: 15, crust: 16, spares: 17, callus: 18, struck: 19 };
-const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45, lunges: 46, latches: 47, snaps: 48, snapper: 49, sucked: 50, nose: 51, burnt: 52, snapped: 53, bites: 54, biter: 55, bitten: 56, biteX: 57, biteY: 58 };
+const MATCH = { time: 0, phase: 1, winner: 2, jets: 3, hits: 4, heartHits: 5, absorbed: 6, clashes: 7, clashX: 8, clashY: 9, shot: 10, depth: 11, knock: 12, cost: 13, swing: 14, squeeze: 15, beats: 16, pipes: 17, gates: 18, gone: 19, choice: 20, poured: 21, pending: 22, smashes: 23, smasher: 24, torn: 25, filled: 26, turned: 27, arm: 28, warn: 29, flushing: 30, surge: 31, holes: 32, broken: 33, parries: 34, parried: 35, revivals: 36, revived: 37, press: 38, stroke: 39, needle: 40, cracks: 41, drunk: 42, parted: 43, carriedOn: 44, shared: 45, lunges: 46, latches: 47, snaps: 48, snapper: 49, sucked: 50, nose: 51, burnt: 52, snapped: 53, bites: 54, biter: 55, bitten: 56, biteX: 57, biteY: 58, knitted: 59, burst: 60, divided: 61, shut: 62 };
 const CARRY_MAX = 620;
 const HEAD_ON = 9; // The same as HEAD_ON in ../duel/rules.blood.
 const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
@@ -72,6 +73,7 @@ const nearest = () => living().sort((a, b) => onScreen(b) - onScreen(a) || away(
 /// What a plain press aims at: the nearest rival, or the nearer jar.
 const target = () => {
   if (rivals.length) return [heart(nearest(), HEART.x), heart(nearest(), HEART.y)];
+  if (run.vessel === SKIN) return site.target();
   const at = [0, 1].map((k) => [blood.duel_jar(world, k, 0), blood.duel_jar(world, k, 1)]), far = ([x, y]) => Math.hypot(x - heart(0, HEART.x), y - heart(0, HEART.y));
   return far(at[0]) < far(at[1]) ? at[0] : at[1];
 };
@@ -292,12 +294,13 @@ function reset(isDemo, pour) {
   camera.pull = 0;
   document.body.classList.toggle('roams', camera.roams);
   document.body.classList.toggle('resting', run.vessel === DISH);
+  document.body.classList.toggle('site', run.vessel === SKIN);
   frame();
   follow(-1);
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), struck: each((p) => heart(p, HEART.struck)), landed: 0, rung: {}, since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, burst: 0, knitted: 0, split: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), struck: each((p) => heart(p, HEART.struck)), landed: 0, rung: {}, since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
   floats.length = splashes.length = fallen.length = shards.length = broken.length = spray.length = flakes.length = gashes.length = 0;
@@ -327,7 +330,8 @@ function square() {
   reset(false, false);
   intro = 2.1;
   ruleAge = 0;
-  lesson = run.stage > 0 ? LESSONS.length : learned();
+  lesson = run.stage > 0 || run.vessel === SKIN ? LESSONS.length : learned();
+  site.start();
   lessonAge = 0;
   show('play');
   document.activeElement?.blur();
@@ -390,8 +394,21 @@ function arrive() {
 }
 function pause() { if (live()) { before = screen; show('paused'); sound.charging(0); sound.pour(0); $('resume').focus(); } }
 function resume() { dropInput(); clock = performance.now(); show(before); $('resume').blur(); }
+const left = () => { const s = Math.ceil(match(MATCH.time)); return s === 1 ? '1 second' : `${s} seconds`; };
 function finish() {
   const you = yours(), top = strongest(), them = heart(top, HEART.held), winner = match(MATCH.winner);
+  if (run.vessel === SKIN) {
+    const healed = winner === 1, dry = match(MATCH.time) > 0;
+    $('trophy').src = `art/${SIDES[0].art}${healed ? '' : '-cracked'}.webp`;
+    $('verdict').textContent = healed ? 'Healed' : dry ? 'Bled dry' : 'Infected';
+    $('tally').textContent = healed ? `The cut closed with ${left()} to spare. You have ${you} drops left and burst ${match(MATCH.burst)} germs.` : `You closed ${site.shut()} of 12 stitches.`;
+    $('again').textContent = healed ? 'Go again' : 'Try again';
+    $('again').onclick = () => begin();
+    $('over').hidden = true;
+    show('result');
+    $('again').focus({ preventScroll: true });
+    return;
+  }
   if (winner === 1 && run.vessel !== HEART_VESSEL) { tip(); return; }
   const out = match(MATCH.time) > 0, tied = winner === 0, last = winner === 1;
   $('trophy').src = `art/${SIDES[0].art}${last || tied ? '' : '-cracked'}.webp`;
@@ -441,6 +458,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 
 // ── First-match hints: each one waits until you've done it ───────────────────────────────────
 const how = (keys, touch, pad) => gamepad ? pad : touchy.matches ? touch : keys;
+const site = makeSite({ stitch: (s, f) => blood.duel_stitch(world, s, f), germ: (g, f) => blood.duel_germ(world, g, f), match, heart, HEART, MATCH });
 const practice = makePractice({ heart, match, views, how, HEART, MATCH });
 // The ones marked `drilled` come up in the practice round.
 const LESSONS = [
@@ -583,6 +601,13 @@ function feel() {
   if (struck > 0) trauma = Math.min(1, trauma + struck * 0.012);
   if (wounds > 0) { trauma = Math.min(1, trauma + 0.1); freeze = Math.max(freeze, 0.02); }
   // A shot arrives as a stream of drops, so only the first of them rings out.
+  if (run.vessel === SKIN) {
+    const burst = match(MATCH.burst), knitted = match(MATCH.knitted), split = match(MATCH.divided);
+    if (burst > seen.burst) { const x = match(MATCH.clashX), y = match(MATCH.clashY); splashes.push({ x, y, age: 0 }); spatter(x, y, 0, 3.14, 12, [[0.42, 0.62, 0.10]], 130); if (loud) sound.pop(ear(x)); buzz(20); trauma = Math.min(1, trauma + 0.2); }
+    if (knitted > seen.knitted && loud) sound.knit(knitted);
+    if (split > seen.split && loud) sound.leech();
+    Object.assign(seen, { burst, knitted, split });
+  }
   const landed = [0, TWIN].reduce((n, p) => n + heart(p, HEART.strikes), 0);
   for (const p of all) {
     const now = heart(p, HEART.struck), new_ = now > seen.struck[p], mine = p === 0 || p === TWIN;
@@ -1112,6 +1137,7 @@ function veins(back, dt) {
   const { done, strip, disc, flake } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
   if (demo) return done();
   leeches(strip, now, still, dt);
+  if (run.vessel === SKIN) site.draw(strip, disc);
   drawSplashes(strip, disc);
   drawGashes(strip, dt);
   drawFlakes(flake, dt, still);
@@ -1617,7 +1643,16 @@ function buildScores() {
     el.append(crown.cloneNode(true), b, name, img);
     return el;
   }));
-  $('rivals').dataset.count = rivals.length;
+  $('rivals').dataset.count = rivals.length || 1;
+  if (run.vessel === SKIN) {
+    // Nobody to beat here, so it says how much of the cut is shut.
+    const el = document.createElement('div'), b = document.createElement('b'), name = document.createElement('span');
+    el.className = 'score rival';
+    b.id = 'stitched';
+    name.textContent = 'Stitches';
+    el.append(b, name);
+    $('rivals').replaceChildren(el);
+  }
   $('vial').replaceChildren(...['you', 'loose', 'empty', ...rivals].map((k) => {
     const i = document.createElement('i');
     i.id = `vial-${k}`;
@@ -1707,6 +1742,7 @@ function hud() {
   const you = yours(), top = strongest(), them = heart(top, HEART.held), left = Math.ceil(match(MATCH.time)), phase = match(MATCH.phase);
   // While you're between vessels, it says what you're taking with you.
   put($('held-you'), String(phase !== TIPPING ? you : match(MATCH.choice) ? run.carried : Math.min(run.carried, you)));
+  if (run.vessel === SKIN && $('stitched')) put($('stitched'), `${site.shut()}/12`);
   put($('clock'), run.practice ? 'Practice' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
   const lead = you - them, fighting = phase === PLAYING;
   $('clock').classList.toggle('late', fighting && left <= 20 && lead < 0);
@@ -1746,8 +1782,8 @@ function hud() {
   else if (playing && intro <= 0 && outro <= 0) {
     if (clock < carriedUntil) { hint = 'Your heart drained. You’re your twin now'; urgent = true; }
     else if (you < WEAK) { hint = 'Nearly drained. Soak up loose blood'; urgent = true; }
-    else if (left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
-    else hint = LESSONS[lesson]?.text() ?? rules();
+    else if (run.vessel !== SKIN && left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
+    else hint = run.vessel === SKIN ? site.hint(heart(0, HEART.clot), 1 / 60) : LESSONS[lesson]?.text() ?? rules();
   } else if (screen === 'pour' && !pan) {
     if (phase === TIPPING && match(MATCH.choice) === 0) hint = clock < givenUntil ? 'The hole gives back half the blood it took' : clock < cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? (run.exits.length > 1 ? 'Swim to the hole you want' : 'Swim to the hole. The jars are down there') : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
     else if (phase === ARRIVING) hint = VESSELS[run.vessel].rule;
@@ -1933,7 +1969,7 @@ try {
   show('title');
   $('start').focus({ preventScroll: true });
   // For tests and for poking at the match from the console. Set `duel.pilot` to a function to steer with it.
-  window.duel = { heart, match, tube, vein: (n, f) => blood.duel_vein(world, n, f), HEART, MATCH, views, begin, slot: () => run, run: (n) => { while (n-- > 0) step(); }, get screen() { return screen; } };
+  window.duel = { heart, match, tube, vein: (n, f) => blood.duel_vein(world, n, f), stitch: (s, f) => blood.duel_stitch(world, s, f), germ: (g, f) => blood.duel_germ(world, g, f), HEART, MATCH, views, begin, slot: () => run, run: (n) => { while (n-- > 0) step(); }, get screen() { return screen; } };
   clock = performance.now();
   requestAnimationFrame(loop);
 } catch (e) {
