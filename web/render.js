@@ -693,7 +693,8 @@ uniform vec2 screen, drop;
 out vec2 w; out vec2 side; out vec2 norm; out vec4 look; out vec3 tint; out vec4 more;
 void main() {
   w = a.zw; side = b.xy; norm = b.zw; look = c; more = d; tint = e;
-  vec2 p = (a.xy + drop) / screen * 2.0 - 1.0;
+  // A flake in the air throws its shadow further off.
+  vec2 p = (a.xy + drop * (d.x > 3.5 ? 0.35 + c.w * 0.75 : 1.0)) / screen * 2.0 - 1.0;
   gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
 }`;
 const VEIN_FS = `#version 300 es
@@ -718,6 +719,31 @@ void main() {
   vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
   vec3 l = normalize(vec3(light, 0.85));
   if (kind > 0.5) {
+    if (kind > 3.5) {
+      // A flake of callus: a chip with six broken sides, horn on top and still wet and red underneath.
+      float m = 0.0, second = 0.0; vec2 out_ = vec2(0.0);
+      for (int i = 0; i < 6; i++) {
+        float q = hash(vec2(full * 7.1 + float(i) * 3.7, full * 1.3)), way = (float(i) + (q - 0.5) * 0.9) * 1.0472;
+        vec2 d = vec2(cos(way), sin(way));
+        float to = dot(side, d) / (0.40 + 0.55 * hash(vec2(q * 91.0, full)));
+        if (to > m) { second = m; m = to; out_ = d; } else second = max(second, to);
+      }
+      float soft = max(fwidth(m), 0.02), cut = 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.5, m);
+      if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.42 / (1.0 + horn * 0.12) * (1.0 - smoothstep(0.7, 1.15, m)) * fade); return; }
+      float broke = smoothstep(0.80, 0.90, m), grain = cloud(side * 2.3 + full * 13.0);
+      vec2 rough = vec2(cloud(side * 2.3 + full * 13.0 + vec2(0.4, 0.0)) - grain, cloud(side * 2.3 + full * 13.0 + vec2(0.0, 0.4)) - grain);
+      vec3 n = normalize(vec3(out_ * broke * 0.9 - rough * 1.8, 1.0));
+      // Turn it over with the chip, and look at whichever face is up.
+      float back = step(bone, 0.0);
+      n = vec3(n.x * abs(bone) + n.z * tight * (1.0 - 2.0 * back), n.y, max(n.z * abs(bone) - n.x * tight * (1.0 - 2.0 * back), 0.05));
+      n = normalize(vec3(norm * n.x + vec2(-norm.y, norm.x) * n.y, n.z));
+      float lit = max(dot(n, l), 0.0), glint = pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 40.0);
+      vec3 top = mix(vec3(0.36, 0.13, 0.085), vec3(0.62, 0.31, 0.19), smoothstep(0.2, 0.75, grain)) * mix(0.6, 1.0, smoothstep(0.0, 0.035, abs(grain - 0.47)));
+      top = mix(top, vec3(0.74, 0.46, 0.30), broke * 0.55) * (0.40 + 0.95 * lit) + glint * 0.25;
+      vec3 under_ = mix(vec3(0.44, 0.04, 0.04), vec3(0.26, 0.06, 0.05), grain) * (0.45 + 0.90 * lit) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.28 + glint * 0.2;
+      color = vec4(mix(top, under_, back), 1.0) * cut * fade;
+      return;
+    }
     float r = length(side), edge = 1.0 - smoothstep(1.0 - px / half_, 1.0 + px / half_, r);
     if (kind > 2.5) { float k = max(1.0 - r * r, 0.0); color = shadow ? vec4(0.0) : vec4(tint * k * k * fade, 0.0); return; }
     if (shadow) { color = vec4(0.0, 0.0, 0.0, kind > 1.5 ? 0.0 : 0.30 * (1.0 - smoothstep(0.5, 1.3, r)) * fade); return; }

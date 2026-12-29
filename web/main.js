@@ -294,10 +294,10 @@ function reset(isDemo, pour) {
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
   const each = (f) => SIDES.map((_, p) => f(p));
-  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
+  seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
-  floats.length = splashes.length = fallen.length = shards.length = broken.length = spray.length = 0;
+  floats.length = splashes.length = fallen.length = shards.length = broken.length = spray.length = flakes.length = 0;
   prize = null;
   freeze = trauma = flash = outro = going = 0;
   conquered = -1;
@@ -483,7 +483,7 @@ function feel() {
     fallen.push({ p: 0, x: seen.at[0], y: seen.at[1], age: 0 });
     splashes.push({ x: heart(0, HEART.x), y: heart(0, HEART.y), age: 0 }, { x: heart(0, HEART.x), y: heart(0, HEART.y), age: -0.12 });
     seen.active[TWIN] = seen.charge[0] = seen.charge[TWIN] = 0;
-    seen.callus = heart(0, HEART.callus);
+    seen.callus = heart(0, HEART.callus); seen.twinCallus = 0;
     seen.shot = null;
     steady[0] = heart(0, HEART.held);
     trauma = 1;
@@ -594,13 +594,12 @@ function feel() {
   drinking(loud);
   biting(loud);
   // Your blood hardens after a shot hurts you, and cracks as it takes the next.
-  const hard = heart(0, HEART.callus);
-  if (hard > seen.callus && loud) sound.harden();
-  if (hard < seen.callus) {
-    splashes.push({ x: heart(0, HEART.x), y: heart(0, HEART.y), age: 0, chipped: true });
-    if (loud) sound.chip();
+  for (const [p, was] of [[0, 'callus'], [TWIN, 'twinCallus']]) {
+    const hard = p && !twinned() ? 0 : heart(p, HEART.callus);
+    if (hard > seen[was] && loud) sound.harden();
+    if (hard < seen[was] && heart(p, HEART.active)) { flakeOff(p, hard === 0); if (loud) sound.chip(); }
+    seen[was] = hard;
   }
-  seen.callus = hard;
   if (match(MATCH.parries) > seen.parries) {
     const p = match(MATCH.parried);
     splashes.push({ x: heart(p, HEART.x), y: heart(p, HEART.y), age: 0, thrown: true });
@@ -915,6 +914,43 @@ function spatter(x, y, way, wide, n, tints, fast) {
     spray.push({ x: x + Math.cos(a) * out, y: y + Math.sin(a) * out, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 1.0 + 3.0 * Math.random() ** 3, age: 0, life: 0.35 + 0.3 * Math.random(), tint: tints[i % tints.length] });
   }
 }
+/// A shot has cracked the callus round `p`, so chips of it break off the rim: most where the shot came in,
+/// and from all the way round if it was the last of it.
+const flakes = [];
+function flakeOff(p, last) {
+  const [px, py, , , flight, owner, cut] = views(), hx = heart(p, HEART.x), hy = heart(p, HEART.y), BINS = 40, rim = Array(BINS).fill(null);
+  let ix = 0, iy = 0;
+  for (let i = 0; i < drops; i++) {
+    const dx = px[i] - hx, dy = py[i] - hy, d = Math.hypot(dx, dy);
+    if (d > 110 || d < 1) continue;
+    if (flight[i] > 0) { ix += dx / d; iy += dy / d; continue; }
+    if (owner[i] !== p + 1 || cut[i] > 0) continue;
+    const b = Math.floor((Math.atan2(dy, dx) / 6.2832 + 0.5) * BINS) % BINS;
+    if (!rim[b] || d > rim[b].d) rim[b] = { x: px[i], y: py[i], d };
+  }
+  if (Math.hypot(ix, iy) < 2) { const q = nearest(); ix = heart(q, HEART.x) - hx; iy = heart(q, HEART.y) - hy; }
+  const hit = Math.atan2(iy, ix);
+  for (const at of rim) {
+    if (!at || at.d < 14) continue;
+    const way = Math.atan2(at.y - hy, at.x - hx), facing = 0.5 + 0.5 * Math.cos(way - hit), many = facing ** 3 * 1.0 + (last ? 0.38 : 0.05);
+    for (let n = Math.floor(many + Math.random()); n > 0; n--) {
+      const a = way + (Math.random() - 0.5) * 1.3, to = [Math.cos(a), Math.sin(a)], most = 7 + (12 + 22 * facing) * Math.random();
+      // It comes down before it gets to a wall.
+      let far = 0;
+      while (far < most && blood.duel_wall(world, at.x + to[0] * (far + 3), at.y + to[1] * (far + 3)) < -3) far += 3;
+      flakes.push({ x: at.x, y: at.y, to, far: Math.min(far, most), age: -0.05 * Math.random(), air: 0.34 + most * 0.009, stay: 0.8 + 0.7 * Math.random(), r: 2.6 + 2.6 * Math.random() ** 1.5, long: 1.1 + 0.9 * Math.random(), seed: Math.random() * 40, spin: (2 + Math.floor(Math.random() * 4)) * Math.PI });
+    }
+  }
+}
+/// They tumble through the air, drop flat, lie there a moment and sink.
+function drawFlakes(flake, dt, still) {
+  for (let i = flakes.length - 1; i >= 0; i--) {
+    const f = flakes[i], t = Math.min(1, Math.max(0, f.age += dt) / f.air), over = (f.age - f.air) / f.stay, go = f.far * (1 - (1 - t) ** 2);
+    if (over >= 1) { flakes.splice(i, 1); continue; }
+    const sunk = ease(0.55, 1, over);
+    flake(f.x + f.to[0] * go, f.y + f.to[1] * go, f.r * (1 - 0.25 * sunk), { to: f.to, turn: f.spin * t * still + (1 - t) * 0.3, seed: f.seed, long: f.long, high: 9 * 4 * t * (1 - t) * still, fade: 1 - sunk });
+  }
+}
 /// It breaks at the pinch: both ends whip back, and what was in it goes everywhere.
 function breakTube(p) {
   const was = lines[p];
@@ -954,9 +990,10 @@ function leeches(strip, now, still, dt) {
 }
 /// Everything the renderer lays over the liquid.
 function veins(back, dt) {
-  const { done, strip, disc } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
+  const { done, strip, disc, flake } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
   if (demo) return done();
   leeches(strip, now, still, dt);
+  drawFlakes(flake, dt, still);
   for (const p of [0, TWIN]) {
     gulps[p] = gulps[p].map((g) => g - dt / 0.42).filter((g) => g > 0);
     const state = run.gifts[PROBOSCIS] ? tube(p, 0) : 0, latched = state === 2;
@@ -1331,13 +1368,6 @@ function drawMarks(back, dt) {
       pen.strokeStyle = '#ffc65a';
       pen.lineWidth = u * 3 * (1 - t);
       for (let i = 0; i < 6; i++) { const a = i * 1.047; pen.beginPath(); pen.arc(x, y, u * (21 + 24 * t), a - 0.4, a + 0.4); pen.stroke(); }
-    } else if (s.chipped) {
-      // Flakes of callus fly off.
-      pen.fillStyle = '#d9a066';
-      for (let i = 0; i < 9; i++) {
-        const a = i * 0.698 + 0.3, r = u * (16 + (20 + (i % 3) * 7) * t), k = u * (2.6 + (i % 3)) * (1 - t);
-        pen.beginPath(); pen.moveTo(x + Math.cos(a) * (r + k), y + Math.sin(a) * (r + k)); pen.lineTo(x + Math.cos(a + 0.13) * r, y + Math.sin(a + 0.13) * r); pen.lineTo(x + Math.cos(a - 0.10) * (r - k * 0.5), y + Math.sin(a - 0.10) * (r - k * 0.5)); pen.fill();
-      }
     } else if (s.bitten) {
       // A snap rakes dark gashes back towards the jaw, and either kind of bite flicks blood out.
       const [wx, wy] = turnOut(Math.cos(s.way), Math.sin(s.way)), pull = 1 - (1 - Math.min(1, t * 2.5)) ** 2;

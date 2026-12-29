@@ -38,7 +38,16 @@ export function weave(toScreen, toWorld, scale) {
     const [a, b, c, d] = [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(corner);
     put(a, b, c, c, b, d);
   };
-  return { done: () => corners.subarray(0, used), strip, disc };
+  /// A chip of horn, turning over about the line across `to`. `seed` cuts its shape, `long` stretches it along
+  /// that line, and `high` is how far up it is.
+  const flake = (x, y, r, { to, turn, seed, long = 1, high = 0, fade = 1 }) => {
+    const [cx, cy] = toScreen(x, y), [tx, ty] = toScreen(x + to[0], y + to[1]), l = Math.hypot(tx - cx, ty - cy) || 1, ax = (tx - cx) / l, ay = (ty - cy) / l, c = Math.cos(turn), s = Math.sin(turn);
+    // Edge on, it still has some thickness to it.
+    const flat = Math.max(Math.abs(c), 0.16) * r * scale, up = high * 1.3 * scale;
+    const [a, b, d, e] = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => { const px = cx + ax * u * flat - ay * v * r * long * scale, py = cy + ay * u * flat + ax * v * r * long * scale - up; return [px, py, ...toWorld(px, py), u, v, ax, ay, seed, c, s, high, 4, 0, fade, r, 0, 0, 0]; });
+    put(a, b, d, d, b, e);
+  };
+  return { flake, done: () => corners.subarray(0, used), strip, disc };
 }
 
 /// How long the needle on the end of a tube this long is.
