@@ -152,6 +152,19 @@ void main() {
   color = vec4(mottle(w * 0.15), mottle(w * 0.15 + 31.0), mottle(w * 0.045 + 5.0), min(crack(w) / 6.0, 1.0));
 }`;
 
+const ROOM = `float box(vec2 p, vec2 b, float soft) {
+  vec2 d = abs(p) - b;
+  return (1.0 - smoothstep(-soft, soft, d.x)) * (1.0 - smoothstep(-soft, soft, d.y));
+}
+// The room, as seen in a wet surface: a tall window to the upper left, a dim lamp opposite.
+vec3 room(vec3 r) {
+  float along = dot(r.xy, light), over = dot(r.xy, vec2(-light.y, light.x));
+  float pane = box(vec2(along - 0.58, abs(over) - 0.17), vec2(0.17, 0.135), 0.03);
+  float glow = exp(-dot(vec2(along - 0.55, over) * 1.7, vec2(along - 0.55, over) * 1.7));
+  float lamp = exp(-dot(vec2(along + 0.72, over - 0.25) * 4.0, vec2(along + 0.72, over - 0.25) * 4.0));
+  return vec3(1.0, 0.97, 0.93) * (pane * 0.85 + glow * 0.16) + vec3(1.0, 0.62, 0.36) * lamp * 0.30;
+}`;
+
 const LOOK_FS = `#version 300 es
 precision highp float;
 uniform sampler2D field, rest, stain, ware, shape;
@@ -220,12 +233,7 @@ float wall(vec2 w) {
 vec2 wallSlope(vec2 w) {
   return 0.5 * vec2(wall(w + vec2(1.0, 0.0)) - wall(w - vec2(1.0, 0.0)), wall(w + vec2(0.0, 1.0)) - wall(w - vec2(0.0, 1.0)));
 }
-${NOISE}float box(vec2 p, vec2 b, float soft) {
-  vec2 d = abs(p) - b;
-  return (1.0 - smoothstep(-soft, soft, d.x)) * (1.0 - smoothstep(-soft, soft, d.y));
-}
-
-// Spilled blood creeps unevenly over the glaze, so its edge wanders where a held pool's is taut.
+${NOISE}// Spilled blood creeps unevenly over the glaze, so its edge wanders where a held pool's is taut.
 vec2 ragged(vec2 w, vec4 f) {
   float loose = f.b / max(f.a, 0.001);
   if (floating || f.a < 0.02 || loose < 0.05) return w;
@@ -261,15 +269,7 @@ vec2 ripple(vec2 w, vec4 h) {
   return q / r * cos(front * 0.62) * exp(-front * front * 0.012) * exp(-h.z * 2.6) * h.w;
 }
 
-// The room, as seen in a wet surface: a tall window to the upper left, a dim lamp opposite.
-vec3 room(vec3 r) {
-  float along = dot(r.xy, light), over = dot(r.xy, vec2(-light.y, light.x));
-  float pane = box(vec2(along - 0.58, abs(over) - 0.17), vec2(0.17, 0.135), 0.03);
-  float glow = exp(-dot(vec2(along - 0.55, over) * 1.7, vec2(along - 0.55, over) * 1.7));
-  float lamp = exp(-dot(vec2(along + 0.72, over - 0.25) * 4.0, vec2(along + 0.72, over - 0.25) * 4.0));
-  return vec3(1.0, 0.97, 0.93) * (pane * 0.85 + glow * 0.16) + vec3(1.0, 0.62, 0.36) * lamp * 0.30;
-}
-
+${ROOM}
 vec2 ring(vec2 q, float r) {
   float x = length(q) - r;
   return normalize(q + 0.001) * x * exp(-x * x * 1.6);
@@ -681,6 +681,97 @@ void main() {
   color = vec4(c, 1.0);
 }`;
 
+// Veins: the proboscis, its needle, a leech's roots, a hole someone's drinking from and the drops that fly
+// off when it breaks. They're strips and discs built by veins.js, laid over the liquid once it's drawn.
+/// Numbers in each corner of a strip: where it is on screen and in the world; how far across the strip, how
+/// far along, and which way is across on screen; how full, bony, tight and horny it is; what kind of thing it
+/// is, whether it's reeling in, how solid, and half its width; and the colour of what's inside.
+export const VEIN_FLOATS = 19;
+const VEIN_VS = `#version 300 es
+layout(location=0) in vec4 a; layout(location=1) in vec4 b; layout(location=2) in vec4 c; layout(location=3) in vec4 d; layout(location=4) in vec3 e;
+uniform vec2 screen, drop;
+out vec2 w; out vec2 side; out vec2 norm; out vec4 look; out vec3 tint; out vec4 more;
+void main() {
+  w = a.zw; side = b.xy; norm = b.zw; look = c; more = d; tint = e;
+  vec2 p = (a.xy + drop) / screen * 2.0 - 1.0;
+  gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
+}`;
+const VEIN_FS = `#version 300 es
+precision highp float;
+uniform sampler2D field, rest; uniform vec4 seen; uniform vec2 light; uniform float gain, time, px, ember, collars; uniform bool shadow;
+in vec2 w; in vec2 side; in vec2 norm; in vec4 look; in vec3 tint; in vec4 more;
+out vec4 color;
+const float EDGE = 0.62;
+const vec3 GOLD = vec3(0.83, 0.60, 0.25);
+${NOISE}${ROOM}
+void main() {
+  float full = look.x, bone = look.y, tight = look.z, horn = look.w, kind = more.x, reel = more.y, fade = more.z, half_ = max(more.w, 0.1);
+  vec2 at = (w - seen.xy) / seen.zw;
+  vec4 f = texture(field, at) / gain, o = texture(rest, at) / gain;
+  float t = max(f.a, 0.001), under = smoothstep(EDGE, EDGE + 0.9, f.a);
+  // A tube lies under your own blood and over everyone else's. A leech's roots go under it all.
+  float yours = kind < -0.5 ? 1.0 : smoothstep(0.35, 0.65, f.r / t);
+  // The colour of whatever pool this is under.
+  vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
+  vec3 l = normalize(vec3(light, 0.85));
+  if (kind > 0.5) {
+    float r = length(side), edge = 1.0 - smoothstep(1.0 - px / half_, 1.0 + px / half_, r);
+    if (kind > 2.5) { float k = max(1.0 - r * r, 0.0); color = shadow ? vec4(0.0) : vec4(tint * k * k * fade, 0.0); return; }
+    if (shadow) { color = vec4(0.0, 0.0, 0.0, kind > 1.5 ? 0.0 : 0.30 * (1.0 - smoothstep(0.5, 1.3, r)) * fade); return; }
+    if (kind > 1.5) {
+      // The hole: their blood sinks towards the needle and wells up round it with each gulp.
+      float wave = cos(r * 11.0 - time * 9.0) * 0.28 * (1.0 - r), dip = smoothstep(0.75, 0.30, r) * smoothstep(0.0, 0.25, r);
+      vec3 n = normalize(vec3(-side * (dip * 1.9 - smoothstep(0.55, 0.75, r) * smoothstep(1.0, 0.75, r) * 1.5) + side * wave, 1.0));
+      vec3 body = pool * (0.40 + 0.80 * max(dot(n, l), 0.0)) * smoothstep(0.05, 0.50, r) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.8 * smoothstep(0.15, 0.4, r);
+      float k = (1.0 - smoothstep(0.62, 1.0, r)) * fade * under;
+      color = vec4(body * k, k);
+      return;
+    }
+    // A drop in the air.
+    vec3 n = normalize(vec3((norm * side.x + vec2(-norm.y, norm.x) * side.y) * 1.1, sqrt(max(1.0 - r * r, 0.0)) + 0.15));
+    vec3 body = tint * (0.45 + 0.85 * max(dot(n, l), 0.0)) + room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.75;
+    color = vec4(body, 1.0) * edge * fade;
+    return;
+  }
+  float s = side.x, u = side.y, a = abs(s), aa = px / half_, core = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, a);
+  if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.34 * (1.0 - smoothstep(0.4, 1.2, a)) * (1.0 - 0.35 * under * yours) * fade); return; }
+  vec2 across = normalize(norm), ahead = vec2(across.y, -across.x);
+  vec3 n = normalize(vec3(across * s + ahead * (cloud(vec2(u * 0.22, 3.0)) - 0.5) * 0.5 * (1.0 - tight) * (1.0 - bone), sqrt(max(1.0 - s * s, 0.0)) * 0.95 + 0.14));
+  float lit = max(dot(n, l), 0.0), glint = pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 90.0);
+  // What's inside runs back towards your heart, in clots and threads.
+  float flow = cloud(vec2(u * 0.30 + time * 7.0, s * 1.3 + 4.0)) * 0.6 + cloud(vec2(u * 0.85 + time * 13.0, s * 2.6)) * 0.4;
+  vec3 blood = tint * (0.50 + 0.80 * lit) * (0.72 + 0.62 * flow);
+  // With a backdraft, embers ride along in it.
+  blood = mix(blood, vec3(1.0, 0.50, 0.10) * (0.7 + 0.5 * lit), ember * step(-0.5, kind) * 0.85 * smoothstep(0.50, 0.85, flow));
+  float filled = (1.0 - smoothstep(full - 0.12, full + 0.04, a)) * step(0.02, full);
+  vec3 skin = mix(vec3(0.98, 0.76, 0.71), vec3(1.0, 0.95, 0.90), tight) * (0.42 + 0.70 * lit);
+  vec3 body = mix(skin, blood, filled * 0.94);
+  float solid = max(mix(0.26, 0.86, a * a * a), filled * 0.95);
+  body *= 1.0 - 0.38 * smoothstep(0.72, 1.0, a);
+  // A second jar's gold collars, and a callus's plates of horn.
+  float ring = collars * step(-0.5, kind) * (1.0 - bone) * (1.0 - smoothstep(0.075, 0.075 + px * 0.12, abs(fract(u / 12.0) - 0.5)));
+  body = mix(body, GOLD * (0.45 + 0.95 * lit), ring);
+  float plate = horn * (1.0 - bone) * smoothstep(0.30, 0.42, a + (cloud(vec2(u * 0.7, s * 3.0)) - 0.5) * 0.35) * (1.0 - smoothstep(0.34, 0.40, abs(fract(u / 5.5) - 0.5)));
+  body = mix(body, mix(vec3(0.27, 0.085, 0.055), vec3(0.62, 0.34, 0.21), cloud(w * 0.6)) * (0.45 + 0.90 * lit), plate);
+  // Ram's horn: gold runs back along it as you reel them in.
+  float chevron = reel * (1.0 - bone) * (1.0 - smoothstep(0.10, 0.20, abs(fract((u + a * 4.0) / 15.0 + time * 1.7) - 0.5)));
+  body = mix(body, vec3(1.0, 0.80, 0.42) * (0.6 + 0.6 * lit), chevron * 0.9);
+  solid = max(solid, max(ring, max(plate, chevron * 0.9)));
+  // The needle is the same cracked china as the hearts and the fangs.
+  vec3 china = vec3(0.99, 0.965, 0.92) * (0.50 + 0.76 * lit) * (1.0 - 0.28 * smoothstep(0.55, 1.0, a));
+  float crack = abs(s * half_ - sin(u * 0.95) * 0.42 - sin(u * 2.3) * 0.18);
+  china = mix(china, GOLD * (0.6 + 0.8 * lit), (1.0 - smoothstep(0.14, 0.14 + max(px * 1.4, 0.18), crack)) * smoothstep(0.9, 1.3, half_));
+  body = mix(body, china, smoothstep(0.35, 0.65, bone));
+  solid = max(solid, smoothstep(0.35, 0.65, bone));
+  // It floats half out of your pool, with blood climbing its sides.
+  under *= yours;
+  float drowned = under * (kind < -0.5 ? mix(0.25, 0.50, a) : mix(0.04, 0.55, a * a * a)) * (1.0 - 0.45 * max(ring, plate));
+  body = mix(body, pool * (0.42 + 0.95 * lit), drowned);
+  solid = mix(solid, max(solid, 0.50), under) * mix(1.0, 1.0 - 0.45 * smoothstep(0.75, 1.0, a), under);
+  body += room(reflect(vec3(0.0, 0.0, -1.0), n)) * 0.72 + glint * 0.55;
+  color = vec4(body * solid, solid) * core * fade;
+}`;
+
 export function makeRenderer(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -724,12 +815,19 @@ export function makeRenderer(canvas) {
     return { tex: all[0], rest: all[1], fb, w, h, ok: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE };
   };
 
-  let splat, look, mark, ink, letters, page, over, field, shape, walls, stain, ware, gain, quad, buffers, vao, plain;
+  let splat, look, mark, ink, vein, strips, threads, letters, page, over, field, shape, walls, stain, ware, gain, quad, buffers, vao, plain;
   const setup = () => {
     splat = program(SPLAT_VS, SPLAT_FS);
     look = program(FULL_VS, LOOK_FS);
     mark = program(FULL_VS, STAIN_FS);
     ink = program(FULL_VS, INK_FS);
+    vein = program(VEIN_VS, VEIN_FS);
+    threads = gl.createBuffer();
+    strips = gl.createVertexArray();
+    gl.bindVertexArray(strips);
+    gl.bindBuffer(gl.ARRAY_BUFFER, threads);
+    [4, 4, 4, 4, 3].forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, VEIN_FLOATS * 4, i * 16); });
+    gl.bindVertexArray(null);
     // Half floats keep the surface smooth. Without them, squeeze the same range into 8 bits.
     const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     field = float ? target(gl.RGBA16F, gl.HALF_FLOAT, fw, fh, 2) : { ok: false };
@@ -949,6 +1047,33 @@ export function makeRenderer(canvas) {
     gl.uniform1f(look.u.veil, title.veil);
     gl.uniform1i(look.u.floating, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (works.veins.length) {
+      gl.bindVertexArray(strips);
+      gl.bindBuffer(gl.ARRAY_BUFFER, threads);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(works.veins), gl.DYNAMIC_DRAW);
+      gl.useProgram(vein.p);
+      gl.uniform1i(vein.u.field, 0);
+      gl.uniform1i(vein.u.rest, 3);
+      gl.uniform4fv(vein.u.seen, seen);
+      gl.uniform2f(vein.u.screen, canvas.width, canvas.height);
+      gl.uniform2f(vein.u.light, -0.65, -0.76);
+      gl.uniform1f(vein.u.gain, gain);
+      gl.uniform1f(vein.u.time, (performance.now() / 1000) % 1000);
+      gl.uniform1f(vein.u.px, 0.75 / view.scale);
+      gl.uniform1f(vein.u.ember, works.ember);
+      gl.uniform1f(vein.u.collars, works.collars);
+      gl.enable(gl.BLEND);
+      gl.blendEquation(gl.FUNC_ADD);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      for (const shadow of [1, 0]) {
+        gl.uniform1i(vein.u.shadow, shadow);
+        gl.uniform2f(vein.u.drop, shadow * 1.7 * view.scale, shadow * 2.1 * view.scale);
+        gl.drawArrays(gl.TRIANGLES, 0, works.veins.length / VEIN_FLOATS);
+      }
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(plain);
+      if (titled) gl.useProgram(look.p);
+    }
     if (!titled) return;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, over.tex);

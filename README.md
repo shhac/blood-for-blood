@@ -141,6 +141,7 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `duel/rival.blood` | The CPU rivals |
 | `duel/balance.blood` | Simulated matches for tuning |
 | `web/` | The page, renderer, input and sound |
+| `web/veins.js` | The shape of the proboscis, for the renderer to lay over the liquid |
 | `web/run.js` | The order of the vessels, their difficulty and their portraits |
 | `web/title.js` | Writes the title as liquid for the renderer |
 | `web/art/` | The four hearts, whole and cracked, the jar and the power-ups |

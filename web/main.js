@@ -3,6 +3,7 @@
 import { makeRenderer, WIDTH, HEIGHT } from './render.js';
 import { makeSound } from './sound.js';
 import { fontReady, writeTitle } from './title.js';
+import { INSIDE, ease, proboscis, weave } from './veins.js';
 import { ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
@@ -296,7 +297,7 @@ function reset(isDemo, pour) {
   seen = { jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
-  floats.length = splashes.length = fallen.length = shards.length = 0;
+  floats.length = splashes.length = fallen.length = shards.length = broken.length = spray.length = 0;
   prize = null;
   freeze = trauma = flash = outro = going = 0;
   conquered = -1;
@@ -650,15 +651,15 @@ function drinking(loud) {
   if (match(MATCH.latches) > seen.latches) {
     seen.latches = match(MATCH.latches);
     const p = [0, TWIN].filter((q) => tube(q, 0) === 2).sort((a, b) => tube(a, 3) - tube(b, 3))[0] ?? 0, deep = tube(p, 4) > 0;
-    splashes.push({ x: tube(p, 1), y: tube(p, 2), age: 0, stuck: true });
+    const x = tube(p, 1), y = tube(p, 2);
+    spatter(x, y, Math.atan2(heart(p, HEART.y) - y, heart(p, HEART.x) - x), 3.4, deep ? 14 : 9, [INSIDE[tube(p, 5)]], 110);
     trauma = Math.max(trauma, deep ? 0.45 : 0.28);
     freeze = Math.max(freeze, deep ? 0.07 : 0.04);
     if (loud) { sound.latch(deep); buzz(deep ? 45 : 25); }
   }
   if (match(MATCH.snaps) > seen.snaps) {
     seen.snaps = match(MATCH.snaps);
-    const p = match(MATCH.snapper), x = tube(p, 1), y = tube(p, 2);
-    splashes.push({ x, y, age: 0, broken: true }, { x, y, age: 0, stuck: true });
+    breakTube(match(MATCH.snapper));
     trauma = Math.max(trauma, 0.5);
     freeze = Math.max(freeze, 0.05);
     if (loud) { sound.snap(); buzz(60); }
@@ -925,16 +926,6 @@ function teeth(back) {
   }
   return out;
 }
-/// The proboscis, from your heart to its tip: a ringed tube that swells with each gulp on its way back,
-/// goes slack when they swim at you, and turns pale and shakes when it's about to break.
-const gulps = { 0: [], [TWIN]: [] };
-/// A smooth line through the middles of these points.
-function bend(points) {
-  points.forEach(([x, y], i) => {
-    const [bx, by] = points[Math.min(i + 1, points.length - 1)];
-    if (i) pen.quadraticCurveTo(x, y, (x + bx) / 2, (y + by) / 2); else pen.moveTo(x, y);
-  });
-}
 /// `n + 1` even steps along a path, with its corners rounded off.
 function trace(path, n) {
   const long = path.slice(1).map(([x, y], i) => Math.hypot(x - path[i][0], y - path[i][1])), all = long.reduce((s, d) => s + d, 0);
@@ -947,143 +938,95 @@ function trace(path, n) {
   if (path.length > 2) for (let pass = 0; pass < 6; pass++) line = line.map((v, i) => (i && i < n ? v.map((c, a) => (line[i - 1][a] + c * 2 + line[i + 1][a]) / 4) : v));
   return line;
 }
-function drawTubes(back, dt) {
-  const u = view.scale, now = performance.now() / 1000, many = demo ? 0 : run.gifts[PROBOSCIS];
+/// The proboscis, from your heart to its needle: a glassy vein you can see their blood run down. It sags
+/// when they swim at you, goes thin, straight and pale as it's pulled, and pinches when it's about to break.
+/// `gulps` are swallows on their way down each one, and `drunkTo` how far their blood has come. `lines` is
+/// where each one last lay, `broken` the halves left in somebody, and `spray` the drops in the air.
+const gulps = { 0: [], [TWIN]: [] }, drunkTo = { 0: 0, [TWIN]: 0 }, lines = {}, broken = [], spray = [];
+/// Flings drops out from a place, towards `way` give or take `wide`.
+function spatter(x, y, way, wide, n, tints, fast) {
+  for (let i = 0; i < n; i++) {
+    const a = way + (Math.random() - 0.5) * wide, v = fast * (0.1 + 1.05 * Math.random());
+    const out = 11 * Math.random();
+    spray.push({ x: x + Math.cos(a) * out, y: y + Math.sin(a) * out, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 1.0 + 3.0 * Math.random() ** 3, age: 0, life: 0.35 + 0.3 * Math.random(), tint: tints[i % tints.length] });
+  }
+}
+/// It breaks at the pinch: both ends whip back, and what was in it goes everywhere.
+function breakTube(p) {
+  const was = lines[p];
+  if (!was) return;
+  broken.push({ ...was, age: 0, p });
+  const [x, y] = was.spine[Math.round(was.spine.length * 0.52)], [ax, ay] = was.spine[0], [bx, by] = was.spine.at(-1), way = Math.atan2(by - ay, bx - ax);
+  spatter(x, y, way, 1.5, 9, [INSIDE[was.foe], INSIDE[was.foe], INSIDE[0]], 120);
+  spatter(x, y, way + Math.PI, 1.5, 9, [INSIDE[0], INSIDE[0], INSIDE[was.foe]], 120);
+}
+/// Everything the renderer lays over the liquid.
+function veins(back, dt) {
+  const { out, strip, disc } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
+  if (demo) return out;
   for (const p of [0, TWIN]) {
     gulps[p] = gulps[p].map((g) => g - dt / 0.42).filter((g) => g > 0);
-    const state = many ? tube(p, 0) : 0;
-    if (!state) { gulps[p].length = 0; continue; }
-    const latched = state === 2, foe = tube(p, 5), strain = latched ? tube(p, 3) : 0, drift = latched ? back : 0;
-    const [rx, ry] = toScreen(heart(p, HEART.x) - heart(p, HEART.vx) * back, heart(p, HEART.y) - heart(p, HEART.vy) * back);
-    const [tx, ty] = toScreen(tube(p, 1) - heart(foe, HEART.vx) * drift, tube(p, 2) - heart(foe, HEART.vy) * drift);
+    const state = run.gifts[PROBOSCIS] ? tube(p, 0) : 0, latched = state === 2;
+    drunkTo[p] = latched ? Math.min(1, drunkTo[p] + dt / 0.3) : state === 3 ? Math.max(0, drunkTo[p] - dt / 0.25) : 0;
+    if (!state) { gulps[p].length = 0; delete lines[p]; continue; }
+    const foe = tube(p, 5), strain = latched ? tube(p, 3) : 0, drift = latched ? back : 0;
+    const root = [heart(p, HEART.x) - heart(p, HEART.vx) * back, heart(p, HEART.y) - heart(p, HEART.vy) * back], tip = [tube(p, 1) - heart(foe, HEART.vx) * drift, tube(p, 2) - heart(foe, HEART.vy) * drift];
     // With a bloodhound it can go round corners, so it's a path, not a line.
-    const path = [[rx, ry]];
-    for (let k = 0; k < tube(p, 7); k++) path.push(toScreen(blood.duel_kink(world, p, k, 0), blood.duel_kink(world, p, k, 1)));
-    path.push([tx, ty]);
-    const N = 34, line = trace(path, N);
-    if (Math.hypot(tx - rx, ty - ry) < u * 8 && path.length < 3) continue;
-    const [ex, ey] = line[N - 2], l = Math.hypot(tx - ex, ty - ey) || 1, ux = (tx - ex) / l, uy = (ty - ey) / l, tight = Math.max(0, (strain - 0.45) / 0.55), jolt = latched ? tube(p, 6) : 0;
-    const wave = u * (state === 1 ? 1.6 : state === 3 ? 6 : 4.2 * (1 - tight) + 0.8), pace = state === 2 ? 3.2 : 15;
-    const shiver = calm.matches ? 0 : u * 1.1 * tight, whip = calm.matches ? 0 : u * 7 * jolt * jolt, spine = [];
-    for (let i = 0; i <= N; i++) {
-      const t = i / N, hold = Math.sin(t * Math.PI), off = Math.sin(t * 6 - now * pace + p) * wave * hold + Math.sin(now * 95 + i * 1.3) * shiver * hold + Math.sin(t * 15 - now * 42) * whip * hold;
-      const [x, y] = line[i], [ax, ay] = line[Math.max(0, i - 1)], [bx, by] = line[Math.min(N, i + 1)], m = Math.hypot(bx - ax, by - ay) || 1;
-      spine.push([x - (by - ay) / m * off, y + (bx - ax) / m * off]);
-    }
-    const thick = (t) => u * (5.2 - 3.1 * t + 0.4 * Math.sin(t * N * 2.1)) * (1 - 0.22 * tight) + gulps[p].reduce((s, g) => s + u * 3.1 * Math.exp(-(((t - g) / 0.055) ** 2)), 0);
-    const side = spine.map(([x, y], i) => {
-      const [ax, ay] = spine[Math.max(0, i - 1)], [bx, by] = spine[Math.min(N, i + 1)], l = Math.hypot(bx - ax, by - ay) || 1;
-      return [x, y, -(by - ay) / l, (bx - ax) / l, thick(i / N)];
+    let path = [root];
+    for (let k = 0; k < tube(p, 7); k++) path.push([blood.duel_kink(world, p, k, 0), blood.duel_kink(world, p, k, 1)]);
+    path.push(tip);
+    // After a break, all you get back is your half.
+    const lost = state === 3 && broken.find((b) => b.p === p && b.age < 0.6), N = 48;
+    let line = trace(path, N), long = line.slice(1).reduce((s, [x, y], i) => s + Math.hypot(x - line[i][0], y - line[i][1]), 0);
+    if (lost && long > lost.long * 0.52) { path = line.slice(0, Math.max(2, Math.round((N * lost.long * 0.52) / long))); line = trace(path, N); long = line.slice(1).reduce((s, [x, y], i) => s + Math.hypot(x - line[i][0], y - line[i][1]), 0); }
+    if (long < 9) continue;
+    const tight = Math.max(0, (strain - 0.45) / 0.55), jolt = latched ? tube(p, 6) : 0;
+    const wave = Math.min(1, long / 70) * (state === 1 ? 1.6 : state === 3 ? 6 : 5 * (1 - tight) ** 1.5 + 0.3), pace = latched ? 2.6 : 15;
+    const spine = line.map(([x, y], i) => {
+      const t = i / N, hold = Math.sin(t * Math.PI), [ax, ay] = line[Math.max(0, i - 1)], [bx, by] = line[Math.min(N, i + 1)], m = Math.hypot(bx - ax, by - ay) || 1;
+      const off = hold * (Math.sin(t * 6 - now * pace + p) * wave + still * Math.min(1, long / 90) * (Math.sin(now * 95 + t * 11) * 0.9 * tight + Math.sin(t * 11 - now * 42) * 6 * jolt * jolt));
+      return [x - (by - ay) / m * off, y + (bx - ax) / m * off];
     });
-    const skin = (grow, lift = 0) => {
-      pen.beginPath();
-      bend([...side.map(([x, y, nx, ny, w]) => [x + nx * (w + grow), y + ny * (w + grow) + lift]), ...side.map(([x, y, nx, ny, w]) => [x - nx * (w + grow), y - ny * (w + grow) + lift]).reverse()]);
-      pen.closePath();
-      pen.fill();
-    };
-    if (latched) drawWound(p, foe, tx, ty, ux, uy, now);
-    pen.lineCap = pen.lineJoin = 'round';
-    pen.fillStyle = 'rgb(30 4 8 / .34)';
-    skin(u * 0.5, u * 2.6);
-    // Backdraft: the tube smoulders, and you've more of a say.
-    if (run.gifts[BACKDRAFT]) { pen.fillStyle = `rgb(255 150 50 / ${0.24 + 0.12 * Math.sin(now * 9)})`; skin(u * 1.9); }
-    pen.fillStyle = '#26040a';
-    skin(u * 1.0);
-    const mix = (a, b) => a.map((v, i) => Math.round(v + (b[i] - v) * tight)), flesh = mix(p ? [246, 150, 150] : [232, 116, 110], [255, 236, 222]);
-    pen.fillStyle = `rgb(${flesh})`;
-    skin(0);
-    // Rings all the way down it. A second one has gold bands, and a callus gives it plates of horn.
-    const horn = heart(p, HEART.callus) > 0;
-    side.forEach(([x, y, nx, ny, w], i) => {
-      if (!i || i === N) return;
-      const band = many > 1 && i % 6 === 3;
-      pen.strokeStyle = band ? '#f0bd55' : horn && i % 2 ? '#b98253' : 'rgb(120 18 30 / .75)';
-      pen.lineWidth = u * (band ? 1.5 : horn && i % 2 ? 1.3 : 0.55);
-      pen.beginPath();
-      pen.moveTo(x + nx * w, y + ny * w);
-      pen.quadraticCurveTo(x + ny * w * 0.7, y - nx * w * 0.7, x - nx * w, y - ny * w);
-      pen.stroke();
-    });
-    // The light catches it along the top.
-    pen.strokeStyle = 'rgb(255 240 232 / .85)';
-    pen.lineWidth = u * 0.9;
-    pen.beginPath();
-    const lit = uy * 0.65 - ux * 0.76 < 0 ? 1 : -1;
-    bend(side.slice(1, -2).map(([x, y, nx, ny, w]) => [x - nx * w * 0.48 * lit, y - ny * w * 0.48 * lit]));
-    pen.stroke();
-    // Ram's horn: arrowheads run back along it while you swim at them and reel them in.
-    const [ix, iy] = [heart(p, HEART.vx), heart(p, HEART.vy)], [vx, vy] = turnOut(ix, iy);
-    if (latched && run.gifts[RAM] && vx * ux + vy * uy > 14) {
-      pen.strokeStyle = '#ffd37a';
-      pen.lineWidth = u * 1.1;
-      for (let k = 0; k < 3; k++) {
-        const [x, y, nx, ny, w] = side[Math.round((1 - ((now * 1.6 + k / 3) % 1)) * (N - 4)) + 2], s = w + u * 1.5;
-        pen.beginPath(); pen.moveTo(x + (ny + nx) * s, y + (ny - nx) * s); pen.lineTo(x - ny * s * 0.4, y + nx * s * 0.4); pen.lineTo(x + (ny - nx) * s, y - (nx + ny) * s); pen.stroke();
+    const [ex, ey] = spine[N - 3], way = Math.atan2(tip[1] - ey, tip[0] - ex), ux = Math.cos(way), uy = Math.sin(way);
+    if (latched) {
+      disc(...tip, 11 + Math.sin(now * 13) * 0.7, { what: 'hole' });
+      // A leech puts down roots.
+      const leech = run.gifts[LEECH], grown = drunkTo[p];
+      for (let k = 0; leech && k < 4 + leech * 2; k++) {
+        const a = way + (k - (3 + leech * 2) / 2) * 0.62, far = (13 + ((k * 7) % 5) * 2.6) * Math.min(1, 0.55 + 0.45 * leech) * grown;
+        strip(Array.from({ length: 11 }, (_, i) => { const t = i / 10, off = Math.sin(t * 5 + k * 1.7 + now * 1.8) * t * far * 0.18; return [tip[0] + Math.cos(a) * far * t - Math.sin(a) * off, tip[1] + Math.sin(a) * far * t + Math.cos(a) * off]; }),
+          (_, left) => ({ half: 0.25 + 1.75 * (left / far) ** 0.8, full: 0.95, tint: [0.80, 0.03, 0.07] }), { kind: -1 });
       }
     }
-    // A gold needle at the end, out of sight once it's in.
-    if (!latched) {
-      const [ex, ey, nx, ny, w] = side[N];
-      pen.fillStyle = '#ffd98a';
-      pen.strokeStyle = '#26040a';
-      pen.lineWidth = u * 0.6;
-      pen.beginPath(); pen.moveTo(ex + nx * w * 1.2, ey + ny * w * 1.2); pen.lineTo(ex + ux * u * 9, ey + uy * u * 9); pen.lineTo(ex - nx * w * 1.2, ey - ny * w * 1.2); pen.closePath(); pen.stroke(); pen.fill();
-    }
+    if (run.gifts[BACKDRAFT]) for (let i = 2; i < N - 8; i += 3) disc(...spine[i], 13, { what: 'glow', tint: [1, 0.36, 0.05], fade: 0.15 + 0.04 * Math.sin(now * 9 + i) });
+    const pull = latched && run.gifts[RAM] && heart(p, HEART.vx) * ux + heart(p, HEART.vy) * uy > 14 ? 1 : 0;
+    strip(spine, proboscis(INSIDE[foe], { long, tight, strain, front: drunkTo[p], gulps: gulps[p], torn: !!lost }), { tight, horn: heart(p, HEART.callus) > 0 ? 1 : 0, reel: pull });
+    if (latched) lines[p] = { spine, long, foe };
   }
-  drawBarbs(now);
-}
-/// Where it went in: a dark puncture that pulses as you drink, with veins spreading from it if you've a leech.
-function drawWound(p, foe, x, y, ux, uy, now) {
-  const u = view.scale, beat = 0.5 + 0.5 * Math.sin(now * 13), leech = run.gifts[LEECH];
-  if (leech) for (let k = 0; k < 4 + leech * 2; k++) {
-    const a = Math.atan2(uy, ux) + (k - (3 + leech * 2) / 2) * 0.62, long = u * (12 + ((k * 7) % 5) * 2.2) * Math.min(1, 0.55 + 0.45 * leech);
-    for (const [w, c] of [[2.3, 'rgb(38 2 8 / .7)'], [1.15, '#d3162c']]) {
-      pen.strokeStyle = c;
-      for (let i = 1; i < 7; i++) {
-        const at = (j) => { const t = j / 6, off = Math.sin(t * 5 + k * 1.7 + now * 1.8) * t * long * 0.18; return [x + Math.cos(a) * long * t - Math.sin(a) * off, y + Math.sin(a) * long * t + Math.cos(a) * off]; };
-        pen.lineWidth = u * w * (1 - i / 8);
-        pen.beginPath(); pen.moveTo(...at(i - 1)); pen.lineTo(...at(i)); pen.stroke();
-      }
-    }
+  for (const b of broken) {
+    b.age += dt;
+    // The other half springs back into whoever it's in.
+    const k = Math.min(1, b.age / 0.42), from = Math.round(b.spine.length * (0.52 + 0.40 * k * k)), rest = b.spine.slice(from).reverse();
+    if (k >= 1 || rest.length < 3) continue;
+    const whip = rest.map(([x, y], i) => { const t = i / rest.length, off = still * Math.sin(t * 7 + b.age * 50) * 7 * (1 - k) * t; return [x + off, y - off * 0.6]; });
+    strip(whip.reverse(), proboscis(INSIDE[b.foe], { long: b.long, front: 0.9 }), { fade: 1 - k ** 3 });
   }
-  const r = u * (5.2 + beat * 1.1), hole = pen.createRadialGradient(x, y, 0, x, y, r * 1.7);
-  hole.addColorStop(0, 'rgb(12 0 4 / .95)');
-  hole.addColorStop(0.55, 'rgb(40 0 8 / .7)');
-  hole.addColorStop(1, 'rgb(40 0 8 / 0)');
-  pen.fillStyle = hole;
-  pen.beginPath(); pen.arc(x, y, r * 1.7, 0, 7); pen.fill();
-  pen.strokeStyle = SIDES[foe]?.light ?? '#fff1dc';
-  pen.globalAlpha = 0.55 * (1 - beat);
-  pen.lineWidth = u * 0.8;
-  pen.beginPath(); pen.arc(x, y, r * (1.1 + beat * 1.5), 0, 7); pen.stroke();
-  pen.globalAlpha = 1;
-}
-/// A splinter left in someone: a gold sliver that works its way out as its time runs down.
-function drawBarbs(now) {
-  const u = view.scale;
-  if (!demo) for (const q of rivals) {
+  while (broken[0]?.age > 0.7) broken.shift();
+  for (const s of spray) {
+    s.age += dt;
+    const k = s.age / s.life, go = (1 - Math.exp(-5 * s.age)) / 5;
+    if (k < 1) disc(s.x + s.vx * go, s.y + s.vy * go, s.r * (1 - 0.45 * k), { tint: s.tint, fade: 1 - ease(0.7, 1, k), to: [s.vx, s.vy], long: 1 + 0.45 * Math.exp(-6 * s.age) });
+  }
+  while (spray[0]?.age > 0.7) spray.shift();
+  // A splinter left in someone: a broken needle that works its way out as its time runs down.
+  for (const q of rivals) {
     const left = blood.duel_barb(world, q, 0);
     if (left <= 0) continue;
-    const [x, y] = toScreen(blood.duel_barb(world, q, 1), blood.duel_barb(world, q, 2)), [hx, hy] = toScreen(heart(q, HEART.x), heart(q, HEART.y));
-    const a = Math.atan2(y - hy, x - hx) + Math.sin(now * 21) * 0.10, fade = Math.min(1, left / 0.5), long = u * 13;
-    pen.save();
-    pen.globalAlpha = fade;
-    pen.translate(x, y);
-    pen.rotate(a);
-    pen.fillStyle = 'rgb(30 0 6 / .8)';
-    pen.beginPath(); pen.ellipse(0, 0, u * 4.6, u * 3.4, 0, 0, 7); pen.fill();
-    pen.lineJoin = 'round';
-    pen.strokeStyle = '#26040a';
-    pen.lineWidth = u * 1.3;
-    pen.beginPath(); pen.moveTo(-u * 2, -u * 1.1); pen.lineTo(long * 0.45, -u * 2); pen.lineTo(long * 0.6, -u * 0.8); pen.lineTo(long, -u * 1.3); pen.lineTo(long * 0.8, u * 0.6); pen.lineTo(long * 0.5, u * 1.8); pen.lineTo(-u * 2, u * 1.1); pen.closePath();
-    pen.stroke();
-    pen.fillStyle = '#e8b04c';
-    pen.fill();
-    pen.strokeStyle = '#fff0c4';
-    pen.lineWidth = u * 0.5;
-    pen.beginPath(); pen.moveTo(0, -u * 0.5); pen.lineTo(long * 0.8, -u * 0.7); pen.stroke();
-    pen.restore();
+    const x = blood.duel_barb(world, q, 1), y = blood.duel_barb(world, q, 2), a = Math.atan2(y - heart(q, HEART.y), x - heart(q, HEART.x)) + Math.sin(now * 21) * 0.10 * still;
+    disc(x, y, 8, { what: 'hole', fade: Math.min(1, left / 0.5) });
+    strip([-2, 1, 4, 7, 10, 12, 13].map((d) => [x + Math.cos(a) * d, y + Math.sin(a) * d]), (from) => ({ half: from < 14 ? 0.3 + 2.1 * (from / 14) ** 0.7 : 1.1, bone: 1 }), { fade: Math.min(1, left / 0.5) });
   }
+  return out;
 }
 /// Holding fewer than this, a heart cracks. Rivals in a crowd start with less, so for them it's lower.
 const WEAK = 170;
@@ -1325,7 +1268,7 @@ function puddles() {
   return out;
 }
 /// The parts of the vessel that move, for the renderer.
-function works(back) {
+function works(back, dt) {
   const list = (n, count, get) => Array.from({ length: n }, (_, i) => Array.from({ length: count }, (_, f) => get(world, i, f)));
   const gates = list(match(MATCH.gates), 5, blood.duel_gate), turned = match(MATCH.turned), drains = list(match(MATCH.holes), 3, blood.duel_hole).flat(), needle = match(MATCH.needle);
   return {
@@ -1334,7 +1277,7 @@ function works(back) {
     plunger: [match(MATCH.press), needle],
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
     glory, thick: run.thick && !demo ? 1 : 0, callus: [shell, twinned() ? twinShell : -1], vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
-    acid: puddles(), teeth: teeth(back),
+    acid: puddles(), teeth: teeth(back), veins: veins(back, dt), ember: run.gifts[BACKDRAFT] && !demo ? 1 : 0, collars: run.gifts[PROBOSCIS] > 1 ? 1 : 0,
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -1419,13 +1362,6 @@ function drawMarks(back, dt) {
         const b = Math.atan2(-wy, -wx) + ((i * 0.618) % 1 - 0.5) * 2.4, r = u * (4 + (s.hard ? 30 : 13) * (1 - (1 - t) ** 2) * (0.6 + (i % 4) * 0.2));
         pen.beginPath(); pen.ellipse(x + Math.cos(b) * r, y + Math.sin(b) * r, u * (2 - (i % 3) * 0.4) * (1 - t), u * (1.1 - (i % 3) * 0.2) * (1 - t), b, 0, 7); pen.fill();
       }
-    } else if (s.stuck) {
-      // Blood jumps out round the wound.
-      pen.fillStyle = '#ff5a63';
-      for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.4, r = u * (4 + (17 + (i % 3) * 8) * (1 - (1 - t) ** 2)); pen.beginPath(); pen.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, u * (2 - (i % 3) * 0.4) * (1 - t), 0, 7); pen.fill(); }
-      pen.strokeStyle = '#ffd9d2';
-      pen.lineWidth = u * 2.2 * (1 - t);
-      pen.beginPath(); pen.arc(x, y, u * (4 + 20 * t), 0, 7); pen.stroke();
     } else if (s.smash) {
       // Torn blood sprays back over whoever landed it.
       pen.strokeStyle = '#ffc65a';
@@ -1461,7 +1397,6 @@ function drawMarks(back, dt) {
   drawWarning();
   drawJars(dt);
   drawVeins();
-  drawTubes(back, dt);
   for (const p of rivals) drawHeart(p, back);
   drawHeart(TWIN, back);
   drawHeart(0, back);
@@ -1849,7 +1784,7 @@ function loop(now) {
   renderer.draw(views(), back, view, calm.matches || onTitle ? 0 : flash, still || freeze > 0, rings, {
     amount, veil: 0.7 * (onTitle ? amount : amount ** 4), draining: !onTitle, time: calm.matches ? 0 : now / 1000,
     hearts: title.page.hearts.flatMap((at) => [...at, sinceBeat, beating]),
-  }, works(back));
+  }, works(back, still || freeze > 0 ? 0 : dt));
   drawMarks(back, still ? 0 : dt);
   hud();
 }
