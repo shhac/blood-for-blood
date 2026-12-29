@@ -4,7 +4,7 @@ namespace duel
 
 pub const TRAIL_PITCH: f32 = 8.0
 /// Room for the paths of the biggest vessel.
-const TRAIL_SPOTS: u64 = 3621
+const TRAIL_SPOTS: u64 = 4524
 const FAR: f32 = 1.0e6
 
 priv fn World.spot_place(w: World, i: u64) -> (f32, f32) { ((i % w.trail_cols).to_f32() * TRAIL_PITCH, (i / w.trail_cols).to_f32() * TRAIL_PITCH) }

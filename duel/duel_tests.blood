@@ -478,15 +478,17 @@ test "winning the Drain brings half the blood it swallowed back up to you" {
 
 test "the Heart's side passages stay open, and its beat carries a still heart round" {
     let w = World.start(6, HEART, 400, 0)
-    for side: f32 in [-1.0f32, 1.0] {
-        let (x, y) = w.framed(side * 254.0, CROSS_Y)
+    // Down the left, down the right, and over the top.
+    let ways: [f32; 6] = [-250.0f32, -12.0, 252.0, -18.0, -12.0, -204.0]
+    for k: u64 in 0..3 {
+        let (x, y) = w.framed(ways[k * 2], ways[k * 2 + 1])
         assert w.wall_at(x, y) < 0.0 - HEART_RADIUS
     }
-    let (_u, before) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
-    assert before < CROSS_Y
+    let (u0, v0) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
+    assert chamber(u0, v0) == 0
     w.play(60 * 12)
     let (u, v) = w.on_screen(w.hearts[0].x, w.hearts[0].y)
-    assert u > 0.0 || v > CROSS_Y
+    assert chamber(u, v) != 0
 }
 
 test "only places on screen count as seen in a vessel bigger than it" {

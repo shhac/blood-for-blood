@@ -37,7 +37,7 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 | 3, 4 | Star | Yellow bile and phlegm | Blood gathers in five deep arms. An arm lights up, then flushes everything in it out into the middle |
 | 3, 4 | Cradle | Black bile and phlegm | It rocks, and the blood sloshes |
 | 3, 4 | Wound | Black and yellow bile | Loose blood left lying dries into scabs, which block hearts, blood and shots until something cracks them. Every so often the whole wound tears open along a line |
-| 5 | Heart | All three | Four chambers, each as big as the screen. Every beat opens the valves and sweeps everyone round. The side passages never shut |
+| 5 | Heart | All three | Four lopsided chambers, each as big as the screen. Every beat opens the valves and sweeps everyone round. The vessels round the outside, and the aorta over the top, never shut |
 
 - **In the Wound you build your own cover.** Bleed on a spot and leave it, and it sets in a few seconds. A shot, a run-up or a tear turns it back into blood you can drink, and leaning on it wears through.
 - **The Centrifuge, the Star, the Wound and the Heart are bigger than the screen,** so the view follows you, and those duels last two minutes. A blur at the edge of the screen shows where a rival is: it's in their colour, grows as they get closer and flares when they charge. Nobody shoots at you from off screen.

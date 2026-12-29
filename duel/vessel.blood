@@ -19,6 +19,8 @@ pub const WOUND: u32 = 10
 /// The grid reaches this far past the edge of the world, so rims and pipes have somewhere to go.
 pub const FIELD_PAD: f32 = 20.0
 pub const FIELD_PITCH: f32 = 2.0
+/// Distances are kept as whole numbers of these to a unit, which takes half the room.
+const FINE: f32 = 64.0
 
 const MID_X: f32 = 160.0
 const MID_Y: f32 = 90.0
@@ -222,46 +224,71 @@ pub fn World.turn_drum(mut w: World, by: f32) {
     }
 }
 
-// The Heart, in screen units from its middle. It's four chambers, each about as big as the screen, and
-// lies the same way up however the screen is held.
-const LOBE_X: f32 = 106.0
-const LOBE_Y: f32 = -62.0
-const LOBE: f32 = 116.0
-const TIP_Y: f32 = 146.0
-const TIP: f32 = 42.0
-/// The wall between the upper and lower chambers, and how far from the centre line its valves run.
-pub const CROSS_Y: f32 = -20.0
-const VALVE_NEAR: f32 = 74.0
-const VALVE_FAR: f32 = 136.0
-/// Top and bottom of the valves in the wall down the middle.
-const UPPER_TOP: f32 = -122.0
-const UPPER_END: f32 = -66.0
+// The Heart, in screen units from its middle. It leans, as real ones do: four chambers, each about as big
+// as the screen, with its tip off to the right. It lies the same way up however the screen is held.
+
+/// How far across the wall down the middle is, at each height.
+priv fn septum(v: f32) -> f32 { 6.0 + 0.28 * v + 9.0 * (v / 48.0).sin() }
+
+/// How far down the wall between the upper and lower chambers is, all the way across.
+priv fn valve_plane(u: f32) -> f32 { 7.0 * (u / 58.0).sin() - 13.0 - 0.21 * u }
+
+// Where the valves are: heights in the wall down the middle, and distances along the wall across.
+const UPPER_TOP: f32 = -124.0
+const UPPER_END: f32 = -68.0
 const LOWER_TOP: f32 = 34.0
 const LOWER_END: f32 = 90.0
-/// The coronaries: a narrow way round the outside of each side's valve that never shuts.
-const CORONARY: f32 = 12.5
+const LEFT_FAR: f32 = -140.0
+const LEFT_NEAR: f32 = -80.0
+const RIGHT_NEAR: f32 = 76.0
+const RIGHT_FAR: f32 = 136.0
+/// Half the width of the passages that never shut: a vein down the left, an artery down the right, and
+/// the aorta over the top.
+const VEIN: f32 = 13.5
+const AORTA: f32 = 15.0
+
+/// Which chamber a place is in, as the valve that lets blood out of it.
+pub fn chamber(u: f32, v: f32) -> u64 { if v < valve_plane(u) { if u < septum(v) { 0 } else { 3 } } else if u < septum(v) { 2 } else { 1 } }
+
+/// The end of a gap that's nearer, for a place between them.
+priv fn nearer(a: f32, from: f32, to: f32) -> f32 { if a - from < to - a { from } else { to } }
+
+priv fn to_septum(u: f32, v: f32) -> f32 {
+    if (v > UPPER_TOP && v < UPPER_END) || (v > LOWER_TOP && v < LOWER_END) {
+        let end: f32 = if v < 0.0 { nearer(v, UPPER_TOP, UPPER_END) } else { nearer(v, LOWER_TOP, LOWER_END) }
+        return length(u - septum(end), v - end)
+    }
+    let lean: f32 = septum(v + 0.5) - septum(v - 0.5)
+    (u - septum(v)).abs() / (1.0 + lean * lean).sqrt()
+}
+
+priv fn to_plane(u: f32, v: f32) -> f32 {
+    if (u > LEFT_FAR && u < LEFT_NEAR) || (u > RIGHT_NEAR && u < RIGHT_FAR) {
+        let end: f32 = if u < 0.0 { nearer(u, LEFT_FAR, LEFT_NEAR) } else { nearer(u, RIGHT_NEAR, RIGHT_FAR) }
+        return length(u - end, v - valve_plane(end))
+    }
+    let lean: f32 = valve_plane(u + 0.5) - valve_plane(u - 0.5)
+    (v - valve_plane(u)).abs() / (1.0 + lean * lean).sqrt()
+}
 
 priv fn World.heart_shape(w: World, x: f32, y: f32) -> f32 {
     let (u, v) = w.on_screen(x, y)
-    let left: f32 = teardrop(u, v, 0.0 - LOBE_X, LOBE_Y, 0.0, TIP_Y, LOBE, TIP)
-    let right: f32 = teardrop(u, v, LOBE_X, LOBE_Y, 0.0, TIP_Y, LOBE, TIP)
-    let d: f32 = blend(left, right, 18.0)
-    // Everything else is the same on both sides.
-    let side: f32 = u.abs()
-    let wall: f32 = to_segment(u, v, 0.0, -260.0, 0.0, UPPER_TOP)
-    wall = std.f32.min(wall, to_segment(u, v, 0.0, UPPER_END, 0.0, LOWER_TOP))
-    wall = std.f32.min(wall, to_segment(u, v, 0.0, LOWER_END, 0.0, 260.0))
-    wall = std.f32.min(wall, to_segment(side, v, 0.0, CROSS_Y, VALVE_NEAR, CROSS_Y))
-    wall = std.f32.min(wall, to_segment(side, v, VALVE_FAR, CROSS_Y, 214.0, CROSS_Y))
-    // A ridge hangs from the roof of each upper chamber, and a muscle stands in each lower one: cover.
-    let ridge: f32 = to_segment(side, v, 96.0, -190.0, 92.0, -146.0)
-    let muscle: f32 = to_segment(side, v, 56.0, 104.0, 66.0, 72.0)
-    let room: f32 = 0.0 - blend(0.0 - d, std.f32.min(wall - LEAF, std.f32.min(ridge, muscle) - 5.5), 10.0)
-    let pipe: f32 = to_segment(side, v, 206.0, -100.0, 244.0, -84.0)
-    pipe = std.f32.min(pipe, to_segment(side, v, 244.0, -84.0, 254.0, -22.0))
-    pipe = std.f32.min(pipe, to_segment(side, v, 254.0, -22.0, 226.0, 40.0))
-    pipe = std.f32.min(pipe, to_segment(side, v, 226.0, 40.0, 132.0, 52.0))
-    blend(room, pipe - CORONARY, 12.0)
+    // The ventricles are one leaning egg with a swelling on each side, and the atria sit on top.
+    let low: f32 = blend(teardrop(u, v, 8.0, 34.0, 62.0, 152.0, 150.0, 62.0), std.f32.min(length(u - 112.0, v - 40.0) - 92.0, length(u + 110.0, v - 40.0) - 84.0), 44.0)
+    let high: f32 = blend(length(u + 114.0, v + 82.0) - 82.0, length(u - 100.0, v + 92.0) - 78.0, 10.0)
+    let d: f32 = blend(low, high, 34.0)
+    let wall: f32 = std.f32.min(to_septum(u, v), to_plane(u, v))
+    // Ridges hang from the roofs of the atria, and a muscle stands in each ventricle: cover.
+    wall = std.f32.min(wall, std.f32.min(to_segment(u, v, -134.0, -190.0, -122.0, -138.0), to_segment(u, v, 160.0, -180.0, 140.0, -134.0)))
+    wall = std.f32.min(wall, std.f32.min(to_segment(u, v, -44.0, 122.0, -60.0, 82.0), to_segment(u, v, 150.0, 104.0, 126.0, 70.0)))
+    // A shade thicker than the valves, so the gold along the top of a slanted wall doesn't break up.
+    let room: f32 = 0.0 - blend(0.0 - d, wall - LEAF - 0.6, 14.0)
+    let vein: f32 = std.f32.max(oval(u + 184.0, v + 12.0, 66.0, 86.0).abs() - VEIN, u + 176.0)
+    let artery: f32 = std.f32.max(oval(u - 184.0, v + 18.0, 68.0, 86.0).abs() - VEIN, 174.0 - u)
+    let aorta: f32 = std.f32.max(oval(u + 12.0, v + 136.0, 74.0, 68.0).abs() - AORTA, v + 140.0)
+    // Two more vessels that were cut short.
+    let stumps: f32 = std.f32.min(to_segment(u, v, -146.0, -130.0, -162.0, -204.0), to_segment(u, v, 92.0, -130.0, 112.0, -206.0)) - 14.0
+    blend(blend(blend(room, std.f32.min(vein, artery), 16.0), aorta, 16.0), stumps, 16.0)
 }
 
 /// Distance to the wall of a vessel before pipes and valves are added.
@@ -312,7 +339,7 @@ pub fn roams(vessel: u32) -> bool { vessel == CENTRIFUGE || vessel == STAR || ve
 pub fn World.build(mut w: World) {
     for r: u64 in 0..w.field_rows {
         for c: u64 in 0..w.field_cols {
-            w.wall[r * w.field_cols + c] = w.shape(c.to_f32() * FIELD_PITCH - FIELD_PAD, r.to_f32() * FIELD_PITCH - FIELD_PAD)
+            w.wall[r * w.field_cols + c] = (std.f32.clamp(w.shape(c.to_f32() * FIELD_PITCH - FIELD_PAD, r.to_f32() * FIELD_PITCH - FIELD_PAD), -500.0, 500.0) * FINE).to_i16()
         }
     }
     w.pipes = [no_pipe(); 3]
@@ -321,18 +348,21 @@ pub fn World.build(mut w: World) {
     w.turn_drum(0.0)
     if w.vessel != HEART { return }
     // Blood goes round: down on the left, across at the bottom, up on the right and back over the top.
-    w.gates[0] = w.valve(0.0 - VALVE_FAR, CROSS_Y, 0.0 - VALVE_NEAR, CROSS_Y, 0.0, 1.0)
-    w.gates[1] = w.valve(VALVE_NEAR, CROSS_Y, VALVE_FAR, CROSS_Y, 0.0, -1.0)
-    w.gates[2] = w.valve(0.0, LOWER_TOP, 0.0, LOWER_END, 1.0, 0.0)
-    w.gates[3] = w.valve(0.0, UPPER_TOP, 0.0, UPPER_END, -1.0, 0.0)
+    w.gates[0] = w.valve(LEFT_FAR, valve_plane(LEFT_FAR), LEFT_NEAR, valve_plane(LEFT_NEAR), 1.0)
+    w.gates[1] = w.valve(RIGHT_NEAR, valve_plane(RIGHT_NEAR), RIGHT_FAR, valve_plane(RIGHT_FAR), -1.0)
+    w.gates[2] = w.valve(septum(LOWER_TOP), LOWER_TOP, septum(LOWER_END), LOWER_END, -1.0)
+    w.gates[3] = w.valve(septum(UPPER_TOP), UPPER_TOP, septum(UPPER_END), UPPER_END, 1.0)
     w.gate_count = 4
 }
 
-priv fn World.valve(w: World, au: f32, av: f32, bu: f32, bv: f32, flow_u: f32, flow_v: f32) -> Gate {
+/// A valve between two places, which lets blood through square on: to the right of the way from one to the
+/// other on screen if `side` is 1, or to the left if it's -1.
+priv fn World.valve(w: World, au: f32, av: f32, bu: f32, bv: f32, side: f32) -> Gate {
     let (ax, ay) = w.framed(au, av)
     let (bx, by) = w.framed(bu, bv)
-    let (flow_x, flow_y) = w.turned(flow_u, flow_v)
-    Gate { ax, ay, bx, by, flow_x, flow_y, open: 0.0, half: length(bx - ax, by - ay) * 0.5 }
+    let long: f32 = length(bu - au, bv - av)
+    let (flow_x, flow_y) = w.turned((av - bv) / long * side, (bu - au) / long * side)
+    Gate { ax, ay, bx, by, flow_x, flow_y, open: 0.0, half: long * 0.5 }
 }
 
 /// Distance to the vessel's own wall, ignoring pipes and valves.
@@ -344,9 +374,11 @@ pub fn World.shell(w: World, x: f32, y: f32) -> f32 {
     let fx: f32 = gx - c.to_f32()
     let fy: f32 = gy - r.to_f32()
     let i: u64 = r * w.field_cols + c
-    let top: f32 = w.wall[i] + (w.wall[i + 1] - w.wall[i]) * fx
-    let low: f32 = w.wall[i + w.field_cols] + (w.wall[i + w.field_cols + 1] - w.wall[i + w.field_cols]) * fx
-    top + (low - top) * fy
+    let a: f32 = w.wall[i].to_f32()
+    let b: f32 = w.wall[i + w.field_cols].to_f32()
+    let top: f32 = a + (w.wall[i + 1].to_f32() - a) * fx
+    let low: f32 = b + (w.wall[i + w.field_cols + 1].to_f32() - b) * fx
+    (top + (low - top) * fy) / FINE
 }
 
 /// Distance to the nearest wall right now: negative inside the vessel, positive in the china.

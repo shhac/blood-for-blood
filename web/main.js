@@ -37,20 +37,20 @@ async function load() {
 }
 // The first arrays in the Blood `World` struct, read in place: x, y, vx, vy, flight, owner, then the walls,
 // then how long each drop has been cut off.
-const WALLS = 66521;
+const WALLS = 81426; // Two bytes each, counting 64ths of a unit.
 function views() {
   const { buffer } = blood.memory;
   if (arrays?.[0].buffer !== buffer) {
     arrays = [0, 1, 2, 3, 4].map((i) => new Float32Array(buffer, world + i * drops * 4, drops));
     arrays.push(new Uint8Array(buffer, world + 5 * drops * 4, drops));
-    arrays.push(new Float32Array(buffer, world + 21 * drops + WALLS * 4, drops));
+    arrays.push(new Float32Array(buffer, world + 21 * drops + WALLS * 2, drops));
   }
   return arrays;
 }
 /// How big a vessel's world is, and its grid of distances to the wall.
 function survey(w) {
   const [wide, high, cols, rows] = [0, 1, 2, 3].map((f) => blood.duel_land(w, f));
-  return { land: { wide, high, cols, rows }, field: new Float32Array(blood.memory.buffer, w + 21 * drops, cols * rows) };
+  return { land: { wide, high, cols, rows }, field: Float32Array.from(new Int16Array(blood.memory.buffer, w + 21 * drops, cols * rows), (v) => v / 64) };
 }
 const heart = (side, field) => blood.duel_heart(world, side, field);
 const match = (field) => blood.duel_match(world, field);
@@ -896,57 +896,34 @@ function drawVeins() {
     pen.beginPath(); pen.arc(stem[i][0] + (stem[i + 1][0] - stem[i][0]) * f, stem[i][1] + (stem[i + 1][1] - stem[i][1]) * f, u * (1.5 - t * 0.7) * on, 0, 7); pen.fill();
   }
 }
-/// The teeth: a gum along the edge of your blood on the side you're aiming, with a fang at each step.
-/// They draw back as you charge, jump out as they snap, and close together as they bite.
+/// The teeth: seven fangs that rise out of the edge of your blood on the side you're aiming, for the
+/// renderer to light. They draw back and spread as you charge, reach out as they snap, and close together
+/// red as they bite.
 const FANG_APART = 0.21; // The same as APART in ../duel/teeth.blood, and WIDER below.
-function drawTeeth(p, back) {
-  const n = demo ? 0 : run.gifts[TEETH], phase = match(MATCH.phase);
-  if (!n || !heart(p, HEART.active) || (phase !== PLAYING && phase !== RESTING)) return;
-  const u = view.scale, hx = heart(p, HEART.x) - heart(p, HEART.vx) * back, hy = heart(p, HEART.y) - heart(p, HEART.vy) * back;
-  const charge = heart(p, HEART.charge), snap = jaw(p, 2) / 0.45, bit = jaw(p, 3), full = jaw(p, 4), apart = FANG_APART * (n > 1 ? 1.25 : 1);
-  const chew = full && !calm.matches ? Math.sin(performance.now() / 55) * 0.05 : 0, out = -4.5 * charge + 7 * snap * snap + 4 * bit;
-  const root = [];
-  for (let k = -1; k <= 7; k++) {
-    const i = Math.max(0, Math.min(6, k)), end = k < 0 || k > 6, [wx, wy] = lean(jaw(p, 0), jaw(p, 1), (k - 3) * apart * (end ? 0.93 : 1)), r = jaw(p, 10 + i) - (end ? 7 : 2.5) + out * 0.5;
-    // Fangs shrink back into the gum where a wall is in their way.
-    const room = Math.min(1, Math.max(0, -blood.duel_wall(world, hx + wx * (r + 9), hy + wy * (r + 9)) / 6 + 0.35));
-    root.push({ at: toScreen(hx + wx * r, hy + wy * r), way: turnOut(wx, wy), k, room });
-  }
-  // Up against a wall, there's no room for a mouth at all.
-  if (root.every(({ room }) => room < 0.15)) return;
-  // The gum, dark underneath and wet on top.
-  pen.lineCap = pen.lineJoin = 'round';
-  for (const [wide, color, lift] of [[8.6, 'rgb(30 4 8 / .35)', 2.2], [7.8, '#2a0309', 0], [5.8, p ? '#c9565c' : '#a3121f', 0], [1.5, 'rgb(255 190 180 / .75)', -1.3]]) {
-    pen.strokeStyle = color;
-    pen.lineWidth = u * wide;
-    pen.beginPath();
-    bend(root.map(({ at: [x, y] }) => [x, y + u * lift]));
-    pen.stroke();
-  }
-  for (const { at: [x, y], way: [wx, wy], k, room } of root) {
-    if (k < 0 || k > 6 || room < 0.15) continue;
-    // The middle ones are longest, and they lean together as they close.
-    const mid = Math.abs(k - 3), long = u * (13.5 - mid * 1.5 + (k % 2 ? 1.6 : 0) + (n > 1 ? 1.6 : 0) + out * 0.6) * room, wide = u * (3.5 - mid * 0.18), shut = (k - 3) * (0.20 * bit - 0.10 * charge) + chew * (k % 2 ? 1 : -1);
-    const [tx, ty] = lean(wx, wy, -shut), sx = -wy, sy = wx, hook = Math.sign(k - 3 || 1) * -0.18;
-    const bx = x + wx * u * 1.2, by = y + wy * u * 1.2, ex = bx + tx * long + sx * long * hook * 0.5, ey = by + ty * long + sy * long * hook * 0.5;
-    pen.beginPath();
-    pen.moveTo(bx + sx * wide, by + sy * wide);
-    pen.quadraticCurveTo(bx + tx * long * 0.55 + sx * wide * 0.75, by + ty * long * 0.55 + sy * wide * 0.75, ex, ey);
-    pen.quadraticCurveTo(bx + tx * long * 0.55 - sx * wide * 0.75, by + ty * long * 0.55 - sy * wide * 0.75, bx - sx * wide, by - sy * wide);
-    pen.closePath();
-    const gold = k === (n > 1 ? 2 : 4) || (n > 1 && k === 4), paint = pen.createLinearGradient(bx, by, ex, ey);
-    for (const [at, c] of gold ? [[0, '#8a5a12'], [0.45, '#f2c25a'], [1, '#fff0b8']] : [[0, '#b98a62'], [0.35, '#efe0c6'], [1, '#fffaf0']]) paint.addColorStop(at, c);
-    pen.strokeStyle = '#26040a';
-    pen.lineWidth = u * 1.5;
-    pen.stroke();
-    pen.fillStyle = paint;
-    pen.fill();
-    // Fresh blood runs down from the tip after a bite.
-    if (bit > 0.05) {
-      pen.fillStyle = `rgb(190 10 26 / ${bit})`;
-      pen.beginPath(); pen.moveTo(ex, ey); pen.lineTo(bx + tx * long * 0.5 + sx * wide * 0.5, by + ty * long * 0.5 + sy * wide * 0.5); pen.lineTo(bx + tx * long * 0.5 - sx * wide * 0.5, by + ty * long * 0.5 - sy * wide * 0.5); pen.fill();
+const FANG_LONG = [10, 13, 20, 11.5, 20, 13, 10], FANG_WIDE = [2, 2.3, 3.1, 2.1, 3.1, 2.3, 2], bloodied = { 0: -9, [TWIN]: -9 };
+function teeth(back) {
+  const out = { fangs: [], looks: [], mouths: [] }, n = demo ? 0 : run.gifts[TEETH], phase = match(MATCH.phase), now = performance.now() / 1000;
+  if (!n || (phase !== PLAYING && phase !== RESTING)) return out;
+  for (const p of [0, TWIN]) {
+    if (!heart(p, HEART.active)) continue;
+    const hx = heart(p, HEART.x) - heart(p, HEART.vx) * back, hy = heart(p, HEART.y) - heart(p, HEART.vy) * back;
+    const charge = heart(p, HEART.charge), snap = jaw(p, 2) / 0.45, bit = jaw(p, 3), apart = FANG_APART * (n > 1 ? 1.25 : 1);
+    if (bit > 0.9) bloodied[p] = now;
+    const red = Math.max(0, 1 - (now - bloodied[p]) / 1.8), chew = jaw(p, 4) && !calm.matches ? Math.sin(now * 18) * 0.06 : 0;
+    let wide = 0;
+    for (let k = 0; k < 7; k++) {
+      const [wx, wy] = lean(jaw(p, 0), jaw(p, 1), (k - 3) * apart), r = jaw(p, 10 + k) - 3 - 1.5 * charge + 4 * snap * snap, side = Math.sign(k - 3);
+      // One shrinks back where a wall is in its way.
+      const room = Math.min(1, Math.max(0, -blood.duel_wall(world, hx + wx * (r + 11), hy + wy * (r + 11)) / 6 + 0.35));
+      const long = room < 0.15 ? 0 : (FANG_LONG[k] + (n > 1 ? 1.5 : 0) + 2 - 1.5 * charge + 5 * snap * snap + 2 * bit) * room;
+      const [tx, ty] = lean(wx, wy, (k - 3) * (0.10 * charge - 0.17 * bit) - side * 0.08 + chew * (k % 2 ? 1 : -1));
+      out.fangs.push(hx + wx * r, hy + wy * r, hx + wx * r + tx * long, hy + wy * r + ty * long);
+      out.looks.push(FANG_WIDE[k], side * 0.07, red);
+      wide = Math.max(wide, r + long);
     }
+    out.mouths.push(hx, hy, wide + 6);
   }
+  return out;
 }
 /// The proboscis, from your heart to its tip: a ringed tube that swells with each gulp on its way back,
 /// goes slack when they swim at you, and turns pale and shakes when it's about to break.
@@ -1348,7 +1325,7 @@ function puddles() {
   return out;
 }
 /// The parts of the vessel that move, for the renderer.
-function works() {
+function works(back) {
   const list = (n, count, get) => Array.from({ length: n }, (_, i) => Array.from({ length: count }, (_, f) => get(world, i, f)));
   const gates = list(match(MATCH.gates), 5, blood.duel_gate), turned = match(MATCH.turned), drains = list(match(MATCH.holes), 3, blood.duel_hole).flat(), needle = match(MATCH.needle);
   return {
@@ -1357,7 +1334,7 @@ function works() {
     plunger: [match(MATCH.press), needle],
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
     glory, thick: run.thick && !demo ? 1 : 0, callus: [shell, twinned() ? twinShell : -1], vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
-    acid: puddles(),
+    acid: puddles(), teeth: teeth(back),
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
   };
 }
@@ -1427,16 +1404,21 @@ function drawMarks(back, dt) {
         pen.beginPath(); pen.moveTo(x + Math.cos(a) * (r + k), y + Math.sin(a) * (r + k)); pen.lineTo(x + Math.cos(a + 0.13) * r, y + Math.sin(a + 0.13) * r); pen.lineTo(x + Math.cos(a - 0.10) * (r - k * 0.5), y + Math.sin(a - 0.10) * (r - k * 0.5)); pen.fill();
       }
     } else if (s.bitten) {
-      // Two rows of tooth marks close on the wound, and blood jumps out of it.
-      const shut = 1 - (1 - Math.min(1, t * 3)) ** 2, far = u * (s.hard ? 17 : 11), [wx, wy] = turnOut(Math.cos(s.way), Math.sin(s.way)), a = Math.atan2(wy, wx);
-      pen.fillStyle = s.hard ? '#ffe9c4' : '#fff6ee';
-      for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
-        const along = i * far * 0.34, off = side * far * (1.05 - 0.75 * shut) * (1 - i * i * 0.07), long = -side * far * 0.52 * (1 - t);
-        const at = (l, o) => [x + Math.cos(a) * l - Math.sin(a) * o, y + Math.sin(a) * l + Math.cos(a) * o];
-        pen.beginPath(); pen.moveTo(...at(along - far * 0.14, off)); pen.lineTo(...at(along, off + long)); pen.lineTo(...at(along + far * 0.14, off)); pen.fill();
+      // A snap rakes dark gashes back towards the jaw, and either kind of bite flicks blood out.
+      const [wx, wy] = turnOut(Math.cos(s.way), Math.sin(s.way)), pull = 1 - (1 - Math.min(1, t * 2.5)) ** 2;
+      if (s.hard) {
+        pen.fillStyle = '#2b0207';
+        for (let i = -2; i <= 2; i++) {
+          const off = i * 6.5, from = 13 - i * i * 1.6, to = from - (30 - i * i * 2) * pull, thick = 1.5 * (1 - t);
+          const at = (l, o) => [x + (wx * l - wy * o) * u, y + (wy * l + wx * o) * u];
+          pen.beginPath(); pen.moveTo(...at(from, off)); pen.quadraticCurveTo(...at((from + to) / 2, off * 0.86 + thick), ...at(to, off * 0.6)); pen.quadraticCurveTo(...at((from + to) / 2, off * 0.86 - thick), ...at(from, off)); pen.fill();
+        }
       }
-      pen.fillStyle = '#ff5a63';
-      for (let i = 0; i < (s.hard ? 11 : 5); i++) { const b = i * 0.9 + 0.4, r = u * (4 + (s.hard ? 26 : 15) * (1 - (1 - t) ** 2) * (0.7 + (i % 3) * 0.25)); pen.beginPath(); pen.arc(x + Math.cos(b) * r, y + Math.sin(b) * r, u * (2.2 - (i % 3) * 0.5) * (1 - t), 0, 7); pen.fill(); }
+      pen.fillStyle = '#c8152a';
+      for (let i = 0; i < (s.hard ? 13 : 4); i++) {
+        const b = Math.atan2(-wy, -wx) + ((i * 0.618) % 1 - 0.5) * 2.4, r = u * (4 + (s.hard ? 30 : 13) * (1 - (1 - t) ** 2) * (0.6 + (i % 4) * 0.2));
+        pen.beginPath(); pen.ellipse(x + Math.cos(b) * r, y + Math.sin(b) * r, u * (2 - (i % 3) * 0.4) * (1 - t), u * (1.1 - (i % 3) * 0.2) * (1 - t), b, 0, 7); pen.fill();
+      }
     } else if (s.stuck) {
       // Blood jumps out round the wound.
       pen.fillStyle = '#ff5a63';
@@ -1480,7 +1462,6 @@ function drawMarks(back, dt) {
   drawJars(dt);
   drawVeins();
   drawTubes(back, dt);
-  for (const p of [0, TWIN]) drawTeeth(p, back);
   for (const p of rivals) drawHeart(p, back);
   drawHeart(TWIN, back);
   drawHeart(0, back);
@@ -1868,7 +1849,7 @@ function loop(now) {
   renderer.draw(views(), back, view, calm.matches || onTitle ? 0 : flash, still || freeze > 0, rings, {
     amount, veil: 0.7 * (onTitle ? amount : amount ** 4), draining: !onTitle, time: calm.matches ? 0 : now / 1000,
     hearts: title.page.hearts.flatMap((at) => [...at, sinceBeat, beating]),
-  }, works());
+  }, works(back));
   drawMarks(back, still ? 0 : dt);
   hud();
 }

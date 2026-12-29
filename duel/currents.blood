@@ -139,8 +139,7 @@ pub fn World.current(w: World, x: f32, y: f32) -> (f32, f32) {
         7 => {
             // Each beat drags everything in a chamber towards the valve that lets it out.
             let (u, v) = w.on_screen(x, y)
-            let way: u64 = if v < CROSS_Y { if u < 0.0 { 0 } else { 3 } } else if u < 0.0 { 2 } else { 1 }
-            let out: Gate = w.gates[way]
+            let out: Gate = w.gates[chamber(u, v)]
             let ox: f32 = (out.ax + out.bx) * 0.5 - x
             let oy: f32 = (out.ay + out.by) * 0.5 - y
             let o: f32 = length(ox, oy) + 0.001

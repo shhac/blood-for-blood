@@ -10,7 +10,7 @@ export const VESSELS = [
   { name: 'Centrifuge', skill: 40, rule: 'Ride the rim for speed. Shots curve' },
   { name: 'Star', skill: 64, rule: 'Blood pools in the arms. Lit arms flush it out' },
   { name: 'Cradle', skill: 78, rule: 'It rocks. Let the blood come to you' },
-  { name: 'Heart', skill: 70, rule: 'Valves open on the beat. Side passages stay open' },
+  { name: 'Heart', skill: 70, rule: 'Valves open on the beat. The outer passages stay open' },
   { name: 'The dish', skill: 0, rule: 'Smash or shoot a jar to keep what’s inside' },
   { name: 'Syringe', skill: 65, rule: 'The plunger closes in. Mind the needle' },
   { name: 'Wound', skill: 60, rule: 'Spilled blood sets hard. Shoot through it' },

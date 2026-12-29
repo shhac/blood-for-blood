@@ -165,6 +165,9 @@ uniform vec2 down; uniform float squeeze, spin;
 uniform vec2 drum[3]; // The Centrifuge's: which way each piece of its wall lies.
 uniform vec3 holes[2]; uniform int holeCount; // x, y, size
 uniform vec3 acid[48]; uniform int acidCount; // Puddles: x, y and how wide.
+uniform vec4 fangs[14]; // Root and tip.
+uniform vec3 fangLook[14]; // Half as wide as it is at the root, how far it curves, and how much blood is on it.
+uniform vec3 mouths[2]; uniform int mouthCount; // A circle round each jaw's seven fangs.
 uniform vec2 plunger; // The Syringe's: how far in its plunger is, and which way the needle points.
 uniform float thick; // 1 once your blood has thickened.
 uniform vec2 callus; // How far the edge of your blood has hardened, then your twin's, which is -1 if you have none.
@@ -487,6 +490,48 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   return body;
 }
 
+// The nearest fang. Returns how far outside it this place is, how far up it, how far across it from -1
+// to 1, and which one it is.
+vec4 fang(vec2 w) {
+  vec4 best = vec4(1e3, 0.0, 0.0, 0.0);
+  for (int m = 0; m < mouthCount; m++) {
+    if (distance(w, mouths[m].xy) > mouths[m].z) continue;
+    for (int i = m * 7; i < m * 7 + 7; i++) {
+      vec2 d = fangs[i].zw - fangs[i].xy, q = w - fangs[i].xy;
+      float far = length(d);
+      if (far < 1.0) continue;
+      vec2 u = d / far;
+      float up = dot(q, u) / far, over = clamp(up, 0.0, 1.0), side = dot(q, vec2(-u.y, u.x)) - fangLook[i].y * far * 4.0 * over * (1.0 - over);
+      // It flares at the root, where blood climbs it.
+      float half_ = fangLook[i].x * (pow(1.0 - over, 0.75) + 1.1 * exp(-over * 11.0));
+      float off = up > 1.0 ? length(vec2(side, (up - 1.0) * far)) : max(abs(side) - half_, -up * far - 2.0);
+      if (off < best.x) best = vec4(off, up, clamp(side / max(half_, 0.05), -1.0, 1.0), float(i));
+    }
+  }
+  return best;
+}
+// A fang needs blood to grow out of.
+float rooted(vec4 f) { return smoothstep(EDGE * 0.4, EDGE, total(fangs[int(f.w + 0.5)].xy)); }
+// Its colour: wet blood at the root that sets into the same glazed china as the hearts, with a seam of gold.
+vec3 tooth(vec2 w, vec4 f, vec3 under) {
+  int i = int(f.w + 0.5);
+  vec2 u = normalize(fangs[i].zw - fangs[i].xy), across = vec2(-u.y, u.x);
+  float up = clamp(f.y, 0.0, 1.0), far = length(fangs[i].zw - fangs[i].xy);
+  vec3 n = normalize(vec3(across * f.z * 1.25 + u * (0.12 + 0.5 * up * up), 1.0)), l = normalize(vec3(light, 0.85));
+  float lit = max(dot(n, l), 0.0), grain = cloud(w * 0.9 + f.w * 7.0), streak = cloud(vec2(f.z * 1.6 + f.w * 9.0, up * 2.5));
+  vec3 china = mix(vec3(0.86, 0.66, 0.50), vec3(0.99, 0.965, 0.92), smoothstep(0.12, 0.60, up)) * (0.52 + 0.74 * lit);
+  china *= 1.0 - 0.30 * smoothstep(0.55, 1.0, abs(f.z)) * (1.0 - 0.6 * up);
+  if (far > 17.0) {
+    float seam = abs(f.z * fangLook[i].x * pow(1.0 - up, 0.75) - (sin(up * 17.0 + f.w * 2.0) * 0.55 + sin(up * 41.0 + f.w) * 0.22));
+    china = mix(china, GOLD * (0.6 + 0.8 * lit), (1.0 - smoothstep(0.14, 0.14 + max(px * 1.5, 0.18), seam)) * smoothstep(0.20, 0.34, up) * (1.0 - smoothstep(0.62, 0.80, up)));
+  }
+  vec3 wet = mix(vec3(0.50, 0.004, 0.028), vec3(0.80, 0.05, 0.07), lit) * (0.55 + 0.65 * lit);
+  float red = max(1.0 - smoothstep(0.06, 0.26, up + (grain - 0.5) * 0.16), fangLook[i].z * smoothstep(0.95 - 0.75 * fangLook[i].z, 1.05 - 0.55 * fangLook[i].z, up + (streak - 0.5) * 0.34));
+  vec3 body = mix(china, wet, red);
+  body += room(reflect(vec3(0.0, 0.0, -1.0), n)) * mix(0.42, 0.55, red) + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 120.0) * 0.5;
+  return mix(under, body, smoothstep(-0.12, 0.10, f.y));
+}
+
 // The plunger: a rubber stopper with two ribs on the end of a rod that runs out past the rim. Returns
 // its colour and how solid it is.
 vec4 stopper(vec2 w, float inside) {
@@ -621,6 +666,12 @@ void main() {
       // Blood thins to nothing where it runs over the edge of a hole.
       for (int i = 0; i < holeCount; i++) if (holes[i].z > 0.0) cover *= smoothstep(holes[i].z * 0.45, holes[i].z * 0.95, length(w - holes[i].xy));
       if (cover > 0.0) c = mix(c, liquid(lw, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
+      if (mouthCount > 0) {
+        vec4 near = fang(w + light * 2.4), bite = fang(w);
+        if (near.x < 1.6) c *= 1.0 - 0.42 * (1.0 - smoothstep(-1.2, 1.6, near.x)) * rooted(near);
+        float edge = bite.x < px ? (1.0 - smoothstep(-px, px, bite.x)) * rooted(bite) : 0.0;
+        if (edge > 0.0) c = mix(c, tooth(w, bite, c), edge);
+      }
       c = mix(mix(c, bare, veil), vec3(0.93, 0.90, 0.855) * (1.0 - 0.3 * smoothstep(-22.0, 0.0, d)), veil * 0.42);
       c *= 1.0 - 0.32 * smoothstep(-5.0, 0.0, d);
     }
@@ -873,6 +924,12 @@ export function makeRenderer(canvas) {
     if (works.holes.length) gl.uniform3fv(look.u['holes[0]'], works.holes);
     gl.uniform1i(look.u.acidCount, works.acid.length / 3);
     if (works.acid.length) gl.uniform3fv(look.u['acid[0]'], works.acid);
+    gl.uniform1i(look.u.mouthCount, works.teeth.mouths.length / 3);
+    if (works.teeth.mouths.length) {
+      gl.uniform4fv(look.u['fangs[0]'], works.teeth.fangs);
+      gl.uniform3fv(look.u['fangLook[0]'], works.teeth.looks);
+      gl.uniform3fv(look.u['mouths[0]'], works.teeth.mouths);
+    }
     gl.uniform2fv(look.u.plunger, works.plunger);
     gl.uniform1f(look.u.glory, works.glory);
     gl.uniform3fv(look.u.warned, works.warned);

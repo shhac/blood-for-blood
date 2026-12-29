@@ -113,11 +113,11 @@ pub struct World {
     /// 0 for loose blood, otherwise the side number, 1 to 5.
     owner: [u8; 2000]
     /// Distance to the vessel's wall, sampled every two units.
-    wall: [f32; 66521]
+    wall: [i16; 81426]
     /// Seconds a held drop has been cut off from its heart's pool, or a loose one has been drying in the Wound.
     cut: [f32; 2000]
-    spots: [u8; 3621]
-    trails: [f32; 18105]
+    spots: [u8; 4524]
+    trails: [f32; 22620]
     pipes: [Pipe; 3]
     gates: [Gate; 4]
     pipe_count: u32
@@ -262,7 +262,7 @@ pub struct World {
     soak: [f32; 2000]
     old_x: [f32; 2000]
     old_y: [f32; 2000]
-    cell_start: [u32; 6433]
+    cell_start: [u32; 7905]
     cell_drop: [u32; 2000]
     hearts: [Heart; 5]
     inputs: [Input; 5]
@@ -326,7 +326,7 @@ priv fn World.empty(seed: u64, vessel: u32, tall: u32) -> World {
     let (wide, high) = vessel_size(vessel, tall)
     World {
         x: [0.0; 2000], y: [0.0; 2000], vx: [0.0; 2000], vy: [0.0; 2000], flight: [0.0; 2000],
-        owner: [0; 2000], wall: [0.0; 66521], cut: [0.0; 2000], spots: [0; 3621], trails: [0.0; 18105], pipes: [no_pipe(); 3], gates: [no_gate(); 4],
+        owner: [0; 2000], wall: [0; 81426], cut: [0.0; 2000], spots: [0; 4524], trails: [0.0; 22620], pipes: [no_pipe(); 3], gates: [no_gate(); 4],
         pipe_count: 0, gate_count: 0, wide, high, filled: vessel_drops(vessel),
         field_cols: ((wide + FIELD_PAD * 2.0) / FIELD_PITCH).to_u64() + 1, field_rows: ((high + FIELD_PAD * 2.0) / FIELD_PITCH).to_u64() + 1,
         cell_cols: (wide / NEAR).to_u64() + 1, cell_rows: (high / NEAR).to_u64() + 1,
@@ -337,7 +337,7 @@ priv fn World.empty(seed: u64, vessel: u32, tall: u32) -> World {
         gifts: [0; 70], crust: [0; 5], parry: [0.0; 5], crust_wait: [0.0; 5], spares: [0; 5], thick: [0; 5], callus: [0; 5], braced: [0; 5], felt: [0; 5], unhurt: [9.0; 5], veins: [no_vein(); 12], thirsts: [0.0; 5], drunk: 0, parted: 0, carried_on: 0, shared: 0, tubes: [no_tube(); 5], barbs: [no_barb(); 5], lunges: 0, latches: 0, snaps: 0, snapper: 0, marks: [0; 5], nose: 0, curve: [0.0; 52], kinks: [0; 5], kink_x: [0.0; 30], kink_y: [0.0; 30], puddles: [no_puddle(); 48], next_puddle: 0, trail_x: [0.0; 5], trail_y: [0.0; 5], stung: [0; 5], burning: [0.0; 5], burnt: 0, jaws: [no_jaw(); 5], rims: [40.0; 35], bitten: [0.0; 5], snapped: 0, bites: 0, biter: 0, bite_size: 0, bite_x: 0.0, bite_y: 0.0, sucked: 0, pricks: 0, parries: 0, parried: 0, revivals: 0, revived: 0,
         gone: 0, pending: 0, choice: 0, poured: 0.0, idle: 0.0, lure: 0.0, lean: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0,
         touch: [0; 2000], punch: [0.0; 2000], soak: [0.0; 2000],
-        old_x: [0.0; 2000], old_y: [0.0; 2000], cell_start: [0; 6433], cell_drop: [0; 2000],
+        old_x: [0.0; 2000], old_y: [0.0; 2000], cell_start: [0; 7905], cell_drop: [0; 2000],
         hearts: [no_heart(), no_heart(), no_heart(), no_heart(), no_heart()], inputs: [no_input(); 5], brains: [no_brain(); 5],
         rng: std.rand.splitmix_mix(seed + 1), time_left: round_seconds(vessel), phase: PLAYING, winner: 0,
         jets: 0, hits: 0, heart_hits: 0, absorbed: 0, clashes: 0, smashes: 0, smasher: 0, torn: 0, clash_x: 0.0, clash_y: 0.0,
@@ -378,7 +378,7 @@ priv fn World.set_up(mut w: World, carried: u32) {
 }
 
 pub fn vessel_size(vessel: u32, tall: u32) -> (f32, f32) {
-    if vessel == CENTRIFUGE || vessel == STAR || vessel == WOUND { (450.0, 450.0) } else if vessel != HEART { (WIDTH, HEIGHT) } else if tall == 1 { (400.0, 560.0) } else { (560.0, 400.0) }
+    if vessel == CENTRIFUGE || vessel == STAR || vessel == WOUND { (450.0, 450.0) } else if vessel != HEART { (WIDTH, HEIGHT) } else if tall == 1 { (450.0, 620.0) } else { (620.0, 450.0) }
 }
 
 priv fn vessel_drops(vessel: u32) -> u32 { if vessel == HEART { 2000 } else if vessel == CENTRIFUGE { 1800 } else if vessel == STAR { 1550 } else if vessel == WOUND { 1700 } else { 1200 } }
@@ -419,8 +419,7 @@ priv fn World.start_place(w: World, nth: u64) -> (f32, f32) {
     let tall: bool = w.tall == 1
     if w.vessel == HEART {
         // One to a chamber, with you at the top left.
-        let side: f32 = if nth % 2 == 0 { -1.0 } else { 1.0 }
-        return if nth >= 2 { (side * 78.0, 54.0) } else { (side * 124.0, -92.0) }
+        return if nth == 0 { (-112.0, -88.0) } else if nth == 1 { (98.0, -98.0) } else if nth == 2 { (-98.0, 60.0) } else { (92.0, 52.0) }
     }
     if w.vessel == STAR {
         // Everyone gets a pool to themselves.
