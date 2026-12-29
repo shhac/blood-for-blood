@@ -121,6 +121,12 @@ priv fn World.join_up(mut w: World) {
     w.hearts[0] = h
     w.tubes[0] = w.tubes[TWIN]
     w.tubes[TWIN] = no_tube()
+    w.kinks[0] = w.kinks[TWIN]
+    for k: u64 in 0..KINKS {
+        w.kink_x[k] = w.kink_x[TWIN * KINKS + k]
+        w.kink_y[k] = w.kink_y[TWIN * KINKS + k]
+    }
+    w.kinks[TWIN] = 0
     w.crust[0] = w.crust[TWIN]
     w.parry[0] = w.parry[TWIN]
     w.crust_wait[0] = w.crust_wait[TWIN]
@@ -164,6 +170,7 @@ pub fn World.offered(w: World) -> bool {
     let dy: f32 = w.hearts[TWIN].y - w.hearts[0].y
     let aim: Input = w.inputs[0]
     let a: f32 = length(aim.aim_x, aim.aim_y) + 0.001
+    if w.nose == (TWIN + 1).to_u32() { return true }
     (dx * aim.aim_x + dy * aim.aim_y) / a > 0.0 && (dx * aim.aim_y - dy * aim.aim_x).abs() / a < CATCH + 5.0
 }
 

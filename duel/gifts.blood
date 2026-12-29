@@ -15,7 +15,9 @@ pub const LEECH: u64 = 8
 pub const KINDRED: u64 = 9
 /// Lunges instead of shooting: see proboscis.blood.
 pub const PROBOSCIS: u64 = 10
-pub const GIFTS: u64 = 11
+/// Shots that home: see hound.blood.
+pub const HOUND: u64 = 11
+pub const GIFTS: u64 = 12
 pub const GIFT_MOST: u32 = 2
 
 /// Ram's horn: how much sooner a run-up is ready, and how much more a smash tears away.
@@ -148,13 +150,14 @@ pub fn World.pay_tithe(mut w: World, j: u64, p: u64) {
 pub fn World.fly_home(mut w: World, i: u64, dt: f32) {
     let p: u64 = (0.0 - w.punch[i] - 0.5).to_u64()
     let h: Heart = w.hearts[p]
-    let dx: f32 = h.x - w.x[i]
-    let dy: f32 = h.y - w.y[i]
+    let (to_x, to_y) = w.way_home(i, p)
+    let dx: f32 = to_x - w.x[i]
+    let dy: f32 = to_y - w.y[i]
     let d: f32 = length(dx, dy) + 0.001
     let turn: f32 = std.f32.min(dt * 9.0, 1.0)
     w.vx[i] += (dx / d * 330.0 - w.vx[i]) * turn
     w.vy[i] += (dy / d * 330.0 - w.vy[i]) * turn
-    if h.active == 0 || d > w.reach(p) + 4.0 { return }
+    if h.active == 0 || length(h.x - w.x[i], h.y - w.y[i]) > w.reach(p) + 4.0 { return }
     w.owner[i] = (p + 1).to_u8()
     w.flight[i] = 0.0
     w.punch[i] = 0.0

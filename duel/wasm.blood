@@ -137,9 +137,22 @@ pub fn duel_tube(w: duel.World, side: u32, field: u32) -> f32 {
         2 => t.y
         3 => t.strain
         4 => t.deep.to_f32()
-        _ => t.foe.to_f32()
+        5 => t.foe.to_f32()
+        6 => t.jolt
+        _ => w.kinks[side.to_u64()].to_f32()
     }
 }
+
+/// The corners a side's proboscis goes round, from its heart outwards: x, then y.
+@export("duel_kink")
+pub fn duel_kink(w: duel.World, side: u32, k: u32, axis: u32) -> f32 {
+    let at: u64 = side.to_u64() * duel.KINKS + k.to_u64()
+    if axis == 0 { w.kink_x[at] } else { w.kink_y[at] }
+}
+
+/// How far off its first line the shot you're winding up will be after going `far`, in radians.
+@export("duel_swerve")
+pub fn duel_swerve(w: duel.World, far: f32) -> f32 { duel.swerve(w.curve, far) }
 
 /// A tip broken off in a side: seconds it has left, and where it is.
 @export("duel_barb")
@@ -267,7 +280,8 @@ pub fn duel_match(w: duel.World, field: u32) -> f32 {
         47 => w.latches.to_f32()
         48 => w.snaps.to_f32()
         49 => w.snapper.to_f32()
-        _ => w.sucked.to_f32()
+        50 => w.sucked.to_f32()
+        _ => w.nose.to_f32()
     }
 }
 
@@ -281,7 +295,7 @@ pub fn root(flag: u32) -> f32 {
     duel_view(mut w, 0.0, 0.0, 0.0, 0.0)
     duel_give(mut w, 0, 0, 0)
     duel_thicken(mut w, 1)
-    odd *= duel_hole(w, 0, 2) + duel_vein(w, 0, 3) + duel_jar(w, 0, 2)
+    odd *= duel_hole(w, 0, 2) + duel_vein(w, 0, 3) + duel_jar(w, 0, 2) + duel_kink(w, 0, 0, 1) + duel_swerve(w, 9.0)
     duel_tip(mut w, 2, 0)
     duel_go(mut w, 1)
     duel_start(mut w, duel_drops(), 0, 500, 50, 0, 0, 0)

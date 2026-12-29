@@ -1,0 +1,199 @@
+/// Bloodhound: your shots catch the scent of a heart close to where you aimed, and bend a little towards
+/// it. A lunge does the same, and a proboscis can then follow its prey round corners.
+namespace duel
+
+/// How sharply a shot can turn, in radians for each unit it flies, and how far off your aim it can smell.
+const SCENT: f32 = 0.003
+const NOSE: f32 = 0.6
+/// How many corners a tube can go round, and how quickly it pulls tight against them.
+pub const KINKS: u64 = 6
+const DRAWS_IN: f32 = 14.0
+
+/// Whose heart a shot would go for, plus one, or 0 if none is near enough to its line. Yours can go for
+/// your twin, because that's how you feed it.
+pub fn World.scented(w: World, p: u64, ux: f32, uy: f32, range: f32) -> u32 {
+    if w.gift(p, HOUND) <= 0.0 { return 0 }
+    let best: f32 = NOSE
+    let found: u32 = 0
+    let me: Heart = w.hearts[p]
+    for q: u64 in 0..SIDES {
+        if q == p || w.hearts[q].active == 0 || (kin(p, q) && p != 0) { continue }
+        let dx: f32 = w.hearts[q].x - me.x
+        let dy: f32 = w.hearts[q].y - me.y
+        if length(dx, dy) > range { continue }
+        let off: f32 = (ux * dy - uy * dx).atan2(ux * dx + uy * dy).abs()
+        // Pegs are thin enough to smell past.
+        if off >= best || (w.vessel != SIEVE && !w.clear(me.x, me.y, w.hearts[q].x, w.hearts[q].y, 0.0)) { continue }
+        best = off
+        found = q.to_u32() + 1
+    }
+    found
+}
+
+/// How much something heading one way turns towards the heart it's after while it goes `far`.
+pub fn World.sniff(w: World, p: u64, mark: u32, x: f32, y: f32, vx: f32, vy: f32, far: f32, speed: f32) -> f32 {
+    if mark == 0 { return 0.0 }
+    let foe: Heart = w.hearts[mark.to_u64() - 1]
+    if foe.active == 0 { return 0.0 }
+    let late: f32 = length(foe.x - x, foe.y - y) / speed
+    let dx: f32 = foe.x + foe.vx * late - x
+    let dy: f32 = foe.y + foe.vy * late - y
+    let ahead: f32 = vx * dx + vy * dy
+    // Once it's past, it's past.
+    if ahead <= 0.0 { return 0.0 }
+    let most: f32 = SCENT * w.gift(p, HOUND) * far
+    std.f32.clamp((vx * dy - vy * dx).atan2(ahead), 0.0 - most, most)
+}
+
+/// Bends a drop of a shot in the air.
+pub fn World.track(mut w: World, i: u64, p: u64, dt: f32) {
+    let vx: f32 = w.vx[i]
+    let vy: f32 = w.vy[i]
+    let speed: f32 = length(vx, vy) + 0.001
+    let turn: f32 = w.sniff(p, w.marks[p], w.x[i], w.y[i], vx, vy, speed * dt, speed)
+    w.vx[i] = vx * turn.cos() - vy * turn.sin()
+    w.vy[i] = vx * turn.sin() + vy * turn.cos()
+}
+
+/// How far a shot is off its first line at every six units of the way there, for the aim line.
+pub fn World.curve_of(w: World, p: u64, ux: f32, uy: f32, speed: f32, mark: u32, lunge: bool) -> [f32; 52] {
+    let curve: [f32; 52] = [0.0; 52]
+    for k: u64 in 0..52 { curve[k] = if lunge { 0.0 } else { w.bend_at(k.to_f32() * 6.0, speed) } }
+    if mark == 0 { return curve }
+    let x: f32 = w.hearts[p].x
+    let y: f32 = w.hearts[p].y
+    let gone_x: f32 = 0.0
+    let gone_y: f32 = 0.0
+    let turned: f32 = 0.0
+    let spun: f32 = 0.0
+    for k: u64 in 1..52 {
+        // What the vessel does to it comes on top of what the scent does.
+        let along: f32 = k.to_f32() * 6.0
+        let next: f32 = if lunge { 0.0 } else { w.bend_at(along, speed) }
+        let heading: f32 = turned + next + (next - spun) * (k.to_f32() - 0.5)
+        spun = next
+        let hx: f32 = ux * heading.cos() - uy * heading.sin()
+        let hy: f32 = ux * heading.sin() + uy * heading.cos()
+        turned += w.sniff(p, mark, x + gone_x, y + gone_y, hx, hy, 6.0, speed)
+        gone_x += hx * 6.0
+        gone_y += hy * 6.0
+        curve[k] = (ux * gone_y - uy * gone_x).atan2(ux * gone_x + uy * gone_y)
+    }
+    curve
+}
+
+/// How far off its first line something is after going `far`.
+pub fn swerve(curve: [f32; 52], far: f32) -> f32 {
+    let at: f32 = std.f32.clamp(far / 6.0, 0.0, 50.99)
+    let k: u64 = at.to_u64()
+    curve[k] + (curve[k + 1] - curve[k]) * (at - k.to_f32())
+}
+
+/// Somewhere just clear of the corner that cuts across a line, if going by way of it is clear both sides.
+priv fn World.corner(w: World, ax: f32, ay: f32, bx: f32, by: f32) -> Option<(f32, f32)> {
+    let worst: f32 = -1.0e9
+    let cx: f32 = ax
+    let cy: f32 = ay
+    for k: u64 in 1..16 {
+        let t: f32 = k.to_f32() / 16.0
+        let d: f32 = w.wall_at(ax + (bx - ax) * t, ay + (by - ay) * t)
+        if d <= worst { continue }
+        worst = d
+        cx = ax + (bx - ax) * t
+        cy = ay + (by - ay) * t
+    }
+    for out: f32 in [2.5f32, 6.0, 12.0] {
+        let (x, y) = w.inside(cx, cy, out)
+        if w.clear(ax, ay, x, y, 0.0) && w.clear(x, y, bx, by, 0.0) { return .Some((x, y)) }
+    }
+    .None
+}
+
+/// Keeps a tube threaded round the corners between its heart and the place it's stuck in. Its kinks run
+/// from the heart outwards. True while nothing cuts across it.
+pub fn World.thread(mut w: World, p: u64, tip_x: f32, tip_y: f32, dt: f32) -> bool {
+    let at: u64 = p * KINKS
+    let n: u64 = w.kinks[p].to_u64()
+    let whole: bool = true
+    let from_x: f32 = w.hearts[p].x
+    let from_y: f32 = w.hearts[p].y
+    let k: u64 = 0
+    while k <= n {
+        // Each stretch in turn: up to kink `k`, or to the tip after the last one.
+        let (x, y) = if k < n { (w.kink_x[at + k], w.kink_y[at + k]) } else { (tip_x, tip_y) }
+        if !w.clear(from_x, from_y, x, y, 0.0) {
+            let bend: Option<(f32, f32)> = if n < KINKS { w.corner(from_x, from_y, x, y) } else { .None }
+            if bend is .Some((cx, cy)) {
+                for j: u64 in 0..(n - k) {
+                    w.kink_x[at + n - j] = w.kink_x[at + n - j - 1]
+                    w.kink_y[at + n - j] = w.kink_y[at + n - j - 1]
+                }
+                w.kink_x[at + k] = cx
+                w.kink_y[at + k] = cy
+                n += 1
+            } else { whole = false }
+        }
+        if k < n {
+            let (to_x, to_y) = if k + 1 < n { (w.kink_x[at + k + 1], w.kink_y[at + k + 1]) } else { (tip_x, tip_y) }
+            if w.clear(from_x, from_y, to_x, to_y, 0.5) {
+                // Nothing in the way any more, so it straightens.
+                n -= 1
+                for j: u64 in k..n {
+                    w.kink_x[at + j] = w.kink_x[at + j + 1]
+                    w.kink_y[at + j] = w.kink_y[at + j + 1]
+                }
+                continue
+            }
+            let on: f32 = std.f32.min(DRAWS_IN * dt, 1.0)
+            let bx: f32 = w.kink_x[at + k]
+            let by: f32 = w.kink_y[at + k]
+            let (nx, ny) = w.inside(bx + ((from_x + to_x) * 0.5 - bx) * on, by + ((from_y + to_y) * 0.5 - by) * on, 2.0)
+            if w.clear(from_x, from_y, nx, ny, 0.0) && w.clear(nx, ny, to_x, to_y, 0.0) {
+                w.kink_x[at + k] = nx
+                w.kink_y[at + k] = ny
+            }
+            from_x = w.kink_x[at + k]
+            from_y = w.kink_y[at + k]
+        }
+        k += 1
+    }
+    w.kinks[p] = n.to_u32()
+    whole
+}
+
+/// How long a tube is, kinks and all, from its heart to somewhere, and which way each end of it points.
+pub fn World.threaded(w: World, p: u64, to_x: f32, to_y: f32) -> (f32, f32, f32, f32, f32) {
+    let at: u64 = p * KINKS
+    let x: f32 = w.hearts[p].x
+    let y: f32 = w.hearts[p].y
+    let long: f32 = 0.0
+    let out_x: f32 = 0.0
+    let out_y: f32 = 0.0
+    let in_x: f32 = 0.0
+    let in_y: f32 = 0.0
+    let n: u64 = w.kinks[p].to_u64()
+    for k: u64 in 0..(n + 1) {
+        let (qx, qy) = if k < n { (w.kink_x[at + k], w.kink_y[at + k]) } else { (to_x, to_y) }
+        let d: f32 = length(qx - x, qy - y) + 0.001
+        in_x = (qx - x) / d
+        in_y = (qy - y) / d
+        if k == 0 {
+            out_x = in_x
+            out_y = in_y
+        }
+        long += d
+        x = qx
+        y = qy
+    }
+    (long, out_x, out_y, in_x, in_y)
+}
+
+/// Where a drop on its way home up a tube should head: straight for the heart, or for the last corner
+/// before it that isn't behind a wall.
+pub fn World.way_home(w: World, i: u64, p: u64) -> (f32, f32) {
+    let h: Heart = w.hearts[p]
+    if w.kinks[p] == 0 || w.clear(w.x[i], w.y[i], h.x, h.y, 0.0) { return (h.x, h.y) }
+    let at: u64 = p * KINKS
+    for k: u64 in 0..w.kinks[p].to_u64() { if w.clear(w.x[i], w.y[i], w.kink_x[at + k], w.kink_y[at + k], 0.0) { return (w.kink_x[at + k], w.kink_y[at + k]) } }
+    (h.x, h.y)
+}

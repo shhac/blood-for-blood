@@ -12,7 +12,7 @@ pub const REELING: u32 = 3
 /// How far a lunge gets with no charge, how much further with a full one, and how fast it goes out and back.
 const LUNGE: f32 = 62.0
 const LUNGE_MORE: f32 = 72.0
-const LUNGE_SPEED: f32 = 430.0
+pub const LUNGE_SPEED: f32 = 430.0
 const REEL_SPEED: f32 = 520.0
 /// How deep it goes into a pool before it takes hold.
 const SINKS: f32 = 14.0
@@ -26,16 +26,24 @@ const FROM_HEART: f32 = 1.35
 const CLOT_KEEPS: f32 = 0.5
 /// Extra drops a second that leak out to you for each Tithe.
 const LEAKS: f32 = 2.5
-/// Seconds of hard pulling before it breaks, what each drop of a shot adds to that, and how fast it recovers.
-const PULL_SECONDS: f32 = 2.2
-const TUG: f32 = 0.024
+/// Seconds of hard pulling before it breaks, and how fast it recovers.
+const PULL_SECONDS: f32 = 2.6
 const RECOVERS: f32 = 0.22
+/// The chance that each drop of a shot to your body breaks it, which is about one in four for a full shot.
+const TORN_OUT: f32 = 0.008
+/// How many drops of a shot have to reach your heart to break it, and how fast they're forgotten.
+const STRUCK_OUT: f32 = 3.0
+const FORGETS: f32 = 5.0
+/// How fast it settles after a shot it held through.
+const SETTLES: f32 = 2.5
 /// How far past its reach it stretches, and how long a wall can cut across it.
 const STRETCH: f32 = 1.35
 const SEVERED: f32 = 0.3
 /// The closest it holds two hearts, and how fast it pays out when they pull.
 const SHORTEST: f32 = 46.0
 const PAYS_OUT: f32 = 9.0
+/// The same once it's bent round a corner, so you can get behind it.
+const UNREELS: f32 = 45.0
 /// How fast the pair settles into moving as one.
 const AS_ONE: f32 = 4.0
 /// How hard Ram's horn reels someone in when you swim at them.
@@ -71,6 +79,9 @@ pub struct Tube {
     cut: f32
     due: f32
     leak: f32
+    /// Drops of a shot that have just reached your heart, and how much a shot to your body has just jolted it, from 0 to 1.
+    struck: f32
+    jolt: f32
 }
 
 /// A tip that broke off in somebody.
@@ -84,7 +95,7 @@ pub struct Barb {
     due: f32
 }
 
-pub fn no_tube() -> Tube { Tube { state: IDLE, foe: 0, deep: 0, off_x: 0.0, off_y: 0.0, x: 0.0, y: 0.0, way_x: 1.0, way_y: 0.0, reach: 0.0, long: 0.0, sunk: 0.0, strain: 0.0, on: 0.0, cut: 0.0, due: 0.0, leak: 0.0 } }
+pub fn no_tube() -> Tube { Tube { state: IDLE, foe: 0, deep: 0, off_x: 0.0, off_y: 0.0, x: 0.0, y: 0.0, way_x: 1.0, way_y: 0.0, reach: 0.0, long: 0.0, sunk: 0.0, strain: 0.0, on: 0.0, cut: 0.0, due: 0.0, leak: 0.0, struck: 0.0, jolt: 0.0 } }
 pub fn no_barb() -> Barb { Barb { left: 0.0, from: 0, off_x: 0.0, off_y: 0.0, due: 0.0 } }
 
 pub fn World.lunges_far(w: World, p: u64, power: f32) -> f32 { (LUNGE + LUNGE_MORE * power) * w.thirst(p) }
@@ -115,6 +126,7 @@ pub fn World.lunge(mut w: World, p: u64, ux: f32, uy: f32, power: f32) {
     t.reach = w.lunges_far(p, power)
     t.sunk = 0.0 - SINKS - SINKS_MORE * power
     w.tubes[p] = t
+    w.kinks[p] = 0
     w.lunges += 1
     w.pricks = 0
 }
@@ -148,8 +160,21 @@ priv fn World.snap(mut w: World, p: u64) {
     if n > 0.0 { w.barbs[q] = Barb { left: BARB_SECONDS * n, from: p.to_u32(), off_x: t.off_x, off_y: t.off_y, due: 0.0 } }
 }
 
-/// A shot that hurts whoever is drinking shakes their grip, unless a callus is taking it.
-pub fn World.shake(mut w: World, p: u64) { if w.tubes[p].state == LATCHED && w.braced[p] == 0 { w.tubes[p].strain += TUG / w.gift(p, PROBOSCIS) } }
+/// A drop of a shot has hurt the body of whoever is drinking. It may break their grip, unless a callus is
+/// taking it, but more often it only jolts the tube.
+pub fn World.shake(mut w: World, p: u64) {
+    if w.tubes[p].state != LATCHED { return }
+    w.tubes[p].jolt = 1.0
+    if w.braced[p] == 0 && w.random(0.0, 1.0) < TORN_OUT / w.gift(p, PROBOSCIS) { w.snap(p) }
+}
+
+/// A drop of a shot has reached the heart of whoever is drinking. More than a graze always breaks it.
+pub fn World.wrench(mut w: World, p: u64) {
+    if w.tubes[p].state != LATCHED { return }
+    w.tubes[p].jolt = 1.0
+    w.tubes[p].struck += 1.0
+    if w.tubes[p].struck >= STRUCK_OUT { w.snap(p) }
+}
 
 /// Whose blood is at a place, if it's anyone heart `p` could drink from.
 priv fn World.blood_at(w: World, p: u64, x: f32, y: f32) -> Option<u64> {
@@ -166,7 +191,7 @@ priv fn World.blood_at(w: World, p: u64, x: f32, y: f32) -> Option<u64> {
     .None
 }
 
-priv fn World.latch(mut w: World, p: u64, q: u64, deep: u32) {
+pub fn World.latch(mut w: World, p: u64, q: u64, deep: u32) {
     let me: Heart = w.hearts[p]
     let foe: Heart = w.hearts[q]
     w.tubes[p].state = LATCHED
@@ -189,11 +214,14 @@ pub fn World.step_tubes(mut w: World, dt: f32) {
     for p: u64 in 0..SIDES {
         if w.tubes[p].state == IDLE { continue }
         if w.hearts[p].active == 0 { w.tubes[p] = no_tube() } else if w.tubes[p].state == LUNGING { w.reach_out(p, dt) } else if w.tubes[p].state == LATCHED { w.hang_on(p, dt) } else {
+            // It comes back the way it went, corners and all.
             let h: Heart = w.hearts[p]
-            let dx: f32 = h.x - w.tubes[p].x
-            let dy: f32 = h.y - w.tubes[p].y
+            let n: u64 = w.kinks[p].to_u64()
+            let (to_x, to_y) = if n > 0 { (w.kink_x[p * KINKS + n - 1], w.kink_y[p * KINKS + n - 1]) } else { (h.x, h.y) }
+            let dx: f32 = to_x - w.tubes[p].x
+            let dy: f32 = to_y - w.tubes[p].y
             let d: f32 = length(dx, dy) + 0.001
-            if d < HEART_RADIUS + REEL_SPEED * dt { w.tubes[p] = no_tube() } else {
+            if n > 0 && d < REEL_SPEED * dt { w.kinks[p] -= 1 } else if n == 0 && d < HEART_RADIUS + REEL_SPEED * dt { w.tubes[p] = no_tube() } else {
                 w.tubes[p].x += dx / d * REEL_SPEED * dt
                 w.tubes[p].y += dy / d * REEL_SPEED * dt
             }
@@ -205,6 +233,10 @@ pub fn World.step_tubes(mut w: World, dt: f32) {
 priv fn World.reach_out(mut w: World, p: u64, dt: f32) {
     let t: Tube = w.tubes[p]
     let on: f32 = LUNGE_SPEED * dt
+    let turn: f32 = w.sniff(p, w.marks[p], t.x, t.y, t.way_x, t.way_y, on, LUNGE_SPEED)
+    let way_x: f32 = t.way_x
+    t.way_x = way_x * turn.cos() - t.way_y * turn.sin()
+    t.way_y = way_x * turn.sin() + t.way_y * turn.cos()
     t.x += t.way_x * on
     t.y += t.way_y * on
     t.long += on
@@ -258,6 +290,8 @@ priv fn World.hang_on(mut w: World, p: u64, dt: f32) {
         return
     }
     t.on += dt
+    t.struck = std.f32.max(t.struck - FORGETS * dt, 0.0)
+    t.jolt = std.f32.max(t.jolt - SETTLES * dt, 0.0)
     // The wound stays where it is in their pool, however small that gets.
     let far: f32 = length(t.off_x, t.off_y) + 0.001
     let most: f32 = std.f32.max(w.reach(q) * 0.8, 5.0)
@@ -267,24 +301,35 @@ priv fn World.hang_on(mut w: World, p: u64, dt: f32) {
     }
     t.x = foe.x + t.off_x
     t.y = foe.y + t.off_y
-    let dx: f32 = foe.x - me.x
-    let dy: f32 = foe.y - me.y
-    let d: f32 = length(dx, dy) + 0.001
-    let nx: f32 = dx / d
-    let ny: f32 = dy / d
-    t.cut = if w.clear(me.x, me.y, t.x, t.y, 0.0) { 0.0 } else { t.cut + dt }
+    // Only a bloodhound's can go round a corner.
+    let whole: bool = if w.gift(p, HOUND) > 0.0 { w.thread(p, t.x, t.y, dt) } else { w.clear(me.x, me.y, t.x, t.y, 0.0) }
+    // Which way it pulls you, and which way it pulls away from them. They're the same unless it's bent.
+    let (d, nx, ny, fx, fy) = w.threaded(p, foe.x, foe.y)
+    t.cut = if whole { 0.0 } else { t.cut + dt }
     // Your own swimming counts half: it's their struggle that wears it out.
-    let theirs: f32 = std.f32.max(w.inputs[q].move_x * nx + w.inputs[q].move_y * ny, 0.0)
+    let theirs: f32 = std.f32.max(w.inputs[q].move_x * fx + w.inputs[q].move_y * fy, 0.0)
     let mine: f32 = std.f32.max(0.0 - w.inputs[p].move_x * nx - w.inputs[p].move_y * ny, 0.0)
     let hard: f32 = theirs + mine * 0.5
     let holds: f32 = w.gift(p, PROBOSCIS)
     t.strain = if hard > 0.3 { t.strain + dt * hard / (PULL_SECONDS * holds) } else { std.f32.max(t.strain - RECOVERS * dt, 0.0) }
     // Closing in takes up the slack.
     let taut: bool = d >= t.long - 0.5
-    t.long = if taut { t.long + PAYS_OUT * dt } else { std.f32.max(d, SHORTEST) }
+    t.long = if taut { t.long + (if w.kinks[p] > 0 { UNREELS } else { PAYS_OUT }) * dt } else { std.f32.max(d, SHORTEST) }
     w.tubes[p] = t
     if t.strain >= 1.0 || t.cut > SEVERED || d > std.f32.max(t.reach, LUNGE + LUNGE_MORE) * STRETCH {
         w.snap(p)
+        return
+    }
+    if w.kinks[p] > 0 {
+        // Round a corner it's a rope: all it can do is pull each of you towards the bend.
+        let say: f32 = w.say(p)
+        let apart: f32 = foe.vx * fx + foe.vy * fy - me.vx * nx - me.vy * ny
+        let pull: f32 = if taut { std.f32.max(apart, 0.0) + std.f32.max(d - t.long, 0.0) * 4.0 } else { 0.0 }
+        w.hearts[p].vx += nx * pull * (1.0 - say)
+        w.hearts[p].vy += ny * pull * (1.0 - say)
+        w.hearts[q].vx -= fx * pull * say
+        w.hearts[q].vy -= fy * pull * say
+        w.suck(p, q, dt)
         return
     }
     // What they have in common moves you both; the rest is them against you.
@@ -367,10 +412,12 @@ pub fn World.foresee(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> Fo
     let reach: f32 = w.lunges_far(p, power)
     let sunk: f32 = 0.0 - SINKS - SINKS_MORE * power
     let wet: bool = false
+    let curve: [f32; 52] = w.curve_of(p, ux, uy, LUNGE_SPEED, w.scented(p, ux, uy, reach + HEART_RADIUS), true)
     while far < reach {
         far += on
-        let x: f32 = me.x + ux * far
-        let y: f32 = me.y + uy * far
+        let off: f32 = swerve(curve, far)
+        let x: f32 = me.x + (ux * off.cos() - uy * off.sin()) * far
+        let y: f32 = me.y + (ux * off.sin() + uy * off.cos()) * far
         let late: f32 = far / LUNGE_SPEED
         for q: u64 in 0..SIDES {
             let foe: Heart = w.hearts[q]
@@ -390,5 +437,6 @@ pub fn World.foresee(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> Fo
 /// Everything lets go when a duel ends.
 pub fn World.drop_tubes(mut w: World) {
     w.tubes = [no_tube(); 5]
+    w.kinks = [0; 5]
     w.barbs = [no_barb(); 5]
 }

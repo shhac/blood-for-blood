@@ -47,7 +47,7 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 - **Lose, and you get one more try.** Each win gives you a new one.
 - **Rivals have tempers.** Black bile is wary and goes for whoever leads. Yellow bile gets in close. Phlegm would rather gather. After the Basin each brings a power-up of its own: a Tithe, a Backdraft and a Thirst.
 
-To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=00102000000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
+To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=001020000000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
 
 ## Power-ups
 
@@ -66,8 +66,9 @@ You can hold each of these twice, and you keep them until the run ends.
 | Leech | You drink from any rival's pool that yours is touching, a little faster along a longer front | Twice as fast |
 | Twin | You split into two hearts that share a score. The other follows and defends you, shots at it feed it, and if yours drains you carry on as the other | It fights much better |
 | Proboscis | You lunge instead of shooting. Stay stuck in to drink, and the two of you move as a pair | You drink faster, with a grip twice as hard to shake |
+| Bloodhound | Your shots bend towards a rival's heart that's close to their line | They bend twice as hard |
 
-A proboscis breaks when they pull on it for long enough, shoot you enough or get a wall between you. The other power-ups change what it does:
+A proboscis breaks when a shot reaches your heart, when they pull on it for long enough or when a wall gets between you. A shot to your body usually only jolts it: a full one breaks it about one time in four. The other power-ups change what it does:
 
 - **Ram's horn** reels them in when you swim at them.
 - **Backdraft** gives you three quarters of the say over where you both go, not half. Two give you more.
@@ -75,9 +76,12 @@ A proboscis breaks when they pull on it for long enough, shoot you enough or get
 - **Tithe** makes the wound leak a little more blood, which swims to you.
 - **Leech** drinks a quarter faster.
 - **Thirst** reaches a quarter further.
-- **Callus** keeps your grip while it's softening a shot.
+- **Callus** keeps your grip through any body shot it's softening.
 - **Second heart** takes its blood from whoever you're drinking from first.
 - **Twin** gets a proboscis too.
+- **Bloodhound** bends your lunge as well, and lets the tube go round corners. Get stuck in, then hide and keep drinking.
+
+A Bloodhound with a Twin also bends shots towards your other heart when you aim at it, so feeding it is easier.
 
 ## Rules
 

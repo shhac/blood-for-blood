@@ -508,7 +508,7 @@ priv fn campaign(seed: u64, kind: u32) -> str {
     let dice = duel.World.basin(seed * 7919 + 13)
     let second: [u32; 4] = [1, 2, 3, 9]
     let third: [u32; 4] = [4, 5, 6, 10]
-    let gifts: [u32; 11] = [0; 11]
+    let gifts: [u32; 12] = [0; 12]
     let carried: u32 = 500
     let thick: bool = false
     let line = "run"
@@ -542,8 +542,8 @@ priv fn campaign(seed: u64, kind: u32) -> str {
         if !won || stage == 3 { break }
         let skip: bool = stage == 2 && v != 6 && dice.random(0.0, 1.0) < 0.5
         if skip { thick = true } else {
-            let k: u64 = std.num.min(dice.random(0.0, 11.0).to_u64(), 10)
-            while gifts[k] >= 2 { k = (k + 1) % 11 }
+            let k: u64 = std.num.min(dice.random(0.0, 12.0).to_u64(), 11)
+            while gifts[k] >= 2 { k = (k + 1) % 12 }
             gifts[k] += 1
         }
     }
