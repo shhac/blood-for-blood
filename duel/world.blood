@@ -188,6 +188,8 @@ pub struct World {
     spares: [u32; 5]
     /// Whose blood has thickened: 1 or 0 for each side.
     thick: [u32; 5]
+    /// Which humour you and your twin are: see humour.blood.
+    nature: [u32; 5]
     /// How many more shots each heart's callus will soften, whether it's softening one now, how many
     /// drops of that shot have hit so far, and how long since the last of them.
     callus: [u32; 5]
@@ -369,7 +371,7 @@ priv fn World.empty(seed: u64, vessel: u32, tall: u32) -> World {
         view_x: 0.0, view_y: 0.0, view_w: 0.0, view_h: 0.0, vessel, tall, age: 0.0, swing: 0.0, beat: 0.0, beats: 0, squeeze: 0.0,
         turned: 0.0, drum_way: [0.0; 6], needle: if tall == 1 { -1.0 } else { 1.0 }, press: PLUNGER_OUT, stroke: 0.0, cracks: 0, arm: 1, warn: 0.0, flushing: 0, surge: 0.0, holes: [no_hole(); 2], hole_count: 0,
         jars: [no_jar(); 2], jar_count: 0, broken: 0,
-        gifts: [0; 70], crust: [0; 5], parry: [0.0; 5], crust_wait: [0.0; 5], spares: [0; 5], thick: [0; 5], callus: [0; 5], braced: [0; 5], felt: [0; 5], unhurt: [9.0; 5], veins: [no_vein(); 12], thirsts: [0.0; 5], drunk: 0, parted: 0, carried_on: 0, shared: 0, tubes: [no_tube(); 5], barbs: [no_barb(); 5], lunges: 0, latches: 0, snaps: 0, snapper: 0, marks: [0; 5], nose: 0, curve: [0.0; 52], kinks: [0; 5], kink_x: [0.0; 30], kink_y: [0.0; 30], puddles: [no_puddle(); 48], next_puddle: 0, trail_x: [0.0; 5], trail_y: [0.0; 5], stung: [0; 5], burning: [0.0; 5], burnt: 0, jaws: [no_jaw(); 5], rims: [40.0; 35], bitten: [0.0; 5], snapped: 0, bites: 0, biter: 0, bite_size: 0, bite_x: 0.0, bite_y: 0.0, sucked: 0, pricks: 0, parries: 0, parried: 0, revivals: 0, revived: 0,
+        gifts: [0; 70], crust: [0; 5], parry: [0.0; 5], crust_wait: [0.0; 5], spares: [0; 5], thick: [0; 5], nature: [0; 5], callus: [0; 5], braced: [0; 5], felt: [0; 5], unhurt: [9.0; 5], veins: [no_vein(); 12], thirsts: [0.0; 5], drunk: 0, parted: 0, carried_on: 0, shared: 0, tubes: [no_tube(); 5], barbs: [no_barb(); 5], lunges: 0, latches: 0, snaps: 0, snapper: 0, marks: [0; 5], nose: 0, curve: [0.0; 52], kinks: [0; 5], kink_x: [0.0; 30], kink_y: [0.0; 30], puddles: [no_puddle(); 48], next_puddle: 0, trail_x: [0.0; 5], trail_y: [0.0; 5], stung: [0; 5], burning: [0.0; 5], burnt: 0, jaws: [no_jaw(); 5], rims: [40.0; 35], bitten: [0.0; 5], snapped: 0, bites: 0, biter: 0, bite_size: 0, bite_x: 0.0, bite_y: 0.0, sucked: 0, pricks: 0, parries: 0, parried: 0, revivals: 0, revived: 0,
         gone: 0, pending: 0, choice: 0, poured: 0.0, idle: 0.0, lure: 0.0, lean: 0.0, home_x: 0.0, home_y: 0.0, turn: 0, ticks: 0, practice: 0, mend: [0.0; 16], germs: [no_germ(); 24], side: [0; 2], shards: [no_shard(); 8], puffs: 0, knocks: 0, knock_by: 0.0, reel: 0.0, gripped: 0, spark: 0.0, spark_from: 0, wired: [0; 16], parked: 0, knitted: 0, burst: 0, got_in: 0, snags: 0,
         touch: [0; 2000], punch: [0.0; 2000], soak: [0.0; 2000],
         old_x: [0.0; 2000], old_y: [0.0; 2000], cell_start: [0; 7905], cell_drop: [0; 2000],

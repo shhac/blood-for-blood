@@ -56,6 +56,19 @@ You start in the Basin. After each win you pour into the dish, a quiet room with
 
 To start part of the way along, add `?vessel=4&carry=450` to the address. The vessels are 0 Basin, 1 Drain, 2 Hourglass, 3 Sieve, 4 Centrifuge, 5 Star, 6 Cradle, 7 Heart, 8 the dish, 9 Syringe and 10 Wound. `&gifts=00102000000000` hands out power-ups, with one digit for each in the order below, and `&thick=1` thickens your blood.
 
+## Hearts
+
+You start as blood. Every time you win a run, another humour opens to play as, up to all four. Whichever you pick, blood takes its place among the rivals, brings a Ram's horn and likes to ram. Each heart keeps its own wins and fastest time.
+
+| Heart | Opens after | Plays |
+|---|---|---|
+| Blood | | Even in everything |
+| Yellow bile | 1 win | Charges half as fast again and hits harder. Bleeds more when it's hit |
+| Phlegm | 2 wins | Soaks up loose blood from nearly half as far away again. Weaker shots |
+| Black bile | 3 wins | Harder to knock blood out of, and its smashes tear away half as much again. Swims a fifth slower |
+
+The numbers are in [`duel/humour.blood`](duel/humour.blood). Add `&as=2` to the address to try one: 1 is black bile, 2 yellow bile and 3 phlegm.
+
 ## Power-ups
 
 You can hold each of these twice, and you keep them until the run ends.

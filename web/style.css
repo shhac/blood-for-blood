@@ -85,7 +85,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
 
 /* Power-ups you've picked up, under your score. */
 #gifts, #theirs { grid-column: 1 / -1; grid-row: 3; align-self: start; display: flex; gap: 7px; height: 14px; padding: 0; margin: 5px 0 0 2px; list-style: none; pointer-events: auto; }
-#gifts li, #theirs li { position: relative; width: 34px; height: 34px; padding: 4px; border-radius: 50%; background: #f1e8da; box-shadow: 0 0 0 2px var(--ring, #ff4552), 0 2px 7px rgb(0 0 0 / .6); }
+#gifts li, #theirs li { position: relative; width: 34px; height: 34px; padding: 4px; border-radius: 50%; background: #f1e8da; box-shadow: 0 0 0 2px var(--ring, var(--you, #ff4552)), 0 2px 7px rgb(0 0 0 / .6); }
 #gifts img, #theirs img { width: 100%; height: 100%; display: block; }
 #gifts .twice::after, .label.twice::before { content: "×2"; position: absolute; right: -5px; bottom: -6px; padding: 0 3px; border-radius: 6px; background: var(--gold); color: #2a0a0e; font: 700 10px/13px system-ui, sans-serif; }
 #theirs { justify-self: end; margin: 5px 2px 0 0; }
@@ -174,7 +174,7 @@ body:not([data-screen="play"], [data-screen="body"]) #needle { visibility: hidde
 [data-screen="body"] :is(#hud, #hint, #call) { visibility: hidden; }
 /* The gold shows round the edges once you've won it all. */
 .won .panel { background: radial-gradient(ellipse at center, rgb(19 10 11 / .84) 20%, rgb(19 10 11 / .5) 55%, rgb(19 10 11 / .08)); }
-[data-screen="title"] #title, [data-screen="result"] #result, [data-screen="paused"] #paused, [data-screen="body"] #body { display: flex; }
+[data-screen="title"] #title, [data-screen="hearts"] #hearts, [data-screen="result"] #result, [data-screen="paused"] #paused, [data-screen="body"] #body { display: flex; }
 h1, h2 { font: italic 600 clamp(52px, 11vmin, 128px)/.95 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 h2 { font-size: clamp(44px, 8vmin, 92px); }
 .pitch { max-width: 36em; font-size: 18px; color: var(--bone); text-wrap: balance; }
@@ -238,7 +238,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #holding { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px 26px; width: min(100%, 640px); margin: 0; padding: 0; list-style: none; text-align: left; }
 #holding[hidden] { display: none; }
 #holding li { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.35; }
-#holding img { flex: none; width: 44px; height: 44px; padding: 6px; border-radius: 50%; background: #f1e8da; box-shadow: 0 0 0 2px #ff4552; }
+#holding img { flex: none; width: 44px; height: 44px; padding: 6px; border-radius: 50%; background: #f1e8da; box-shadow: 0 0 0 2px var(--you, #ff4552); }
 #holding p { color: var(--bone-dim); }
 #holding b { display: block; color: var(--bone); }
 .dials { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 36px; }
@@ -266,6 +266,28 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #record { font-weight: 650; }
 #record.best { color: var(--gold); }
 
+#opens { display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 650; }
+#opens[hidden] { display: none; }
+/* The end of a run has a lot to say, and the scores are over. */
+[data-screen="result"]:has(#recap:not([hidden])) #hud { visibility: hidden; }
+#result:has(#recap:not([hidden])) { gap: 12px; }
+#opens img { width: 56px; height: 56px; filter: drop-shadow(0 0 12px var(--ring)); }
+#opens.shut img { filter: brightness(.2) drop-shadow(0 0 1px var(--bone)); }
+#opens.shut { color: var(--bone-dim); font-weight: 500; }
+#rack .shut img { filter: brightness(.2) drop-shadow(0 0 1px var(--bone)); }
+/* The hearts you can play as. The ones still to open are only outlines. */
+#hearts { overflow-y: auto; justify-content: safe center; background: radial-gradient(ellipse at center, rgb(19 10 11 / .95) 35%, rgb(19 10 11 / .82)); }
+#hearts > * { flex: none; }
+#rack { display: grid; grid-template-columns: repeat(4, minmax(0, 230px)); gap: 16px; }
+#rack .heart { display: grid; grid-template-rows: auto auto 1fr auto; justify-items: center; gap: 6px; margin: 0; padding: 20px 16px 16px; border-radius: 20px; background: rgb(60 32 34 / .55); box-shadow: inset 0 0 0 1.5px rgb(179 164 151 / .28); color: var(--bone); font-size: 15px; font-weight: 500; line-height: 1.35; text-align: center; }
+#rack button:is(:hover, :focus-visible) { background: rgb(84 42 44 / .8); box-shadow: inset 0 0 0 2.5px var(--ring); outline: 0; }
+#rack button:is(:hover, :focus-visible) img { transform: scale(1.08); }
+#rack img { width: min(118px, 17vmin); aspect-ratio: 1; transition: transform .2s; }
+#rack b { font: italic 700 27px/1.1 var(--display); }
+#rack small { margin-top: 6px; font-size: 14px; color: var(--bone-dim); }
+#rack .crowned { color: var(--gold); font-weight: 650; }
+#rack .shut { background: none; color: var(--bone-dim); }
+
 #hint, #call { position: fixed; left: 0; right: 0; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
 #hint { bottom: max(18px, env(safe-area-inset-bottom)); font-size: 17px; padding: 0 var(--edge); }
 #call { top: 50%; transform: translateY(-50%); font: italic 700 clamp(64px, 18vmin, 190px)/1 var(--display); color: var(--crimson); -webkit-text-stroke: 8px var(--bone); paint-order: stroke fill; }
@@ -290,7 +312,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #mute .off, #mute[aria-pressed="true"] .on { display: none; }
 #mute[aria-pressed="true"] .off { display: inline; }
 body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #pause { display: none; }
-[data-screen="loading"] #hud, [data-screen="title"] #hud { opacity: 0; }
+[data-screen="loading"] #hud, [data-screen="title"] #hud, [data-screen="hearts"] #hud { opacity: 0; }
 @media (max-width: 720px) and (orientation: portrait) {
   .score span { display: none; }
   #hud { column-gap: 8px; }
@@ -315,6 +337,15 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   #trail canvas { max-width: 54px; max-height: 58px; }
   #trail .mark { right: 4px; }
   #paused { gap: 12px; }
+  #hearts { gap: 14px; }
+  #result:has(#recap:not([hidden])) #trophy { width: 84px; height: 84px; }
+  #opens img { width: 44px; height: 44px; }
+  #hearts h2 { font-size: 42px; }
+  #rack { grid-template-columns: minmax(0, 420px); gap: 8px; }
+  #rack .heart { grid-template: auto auto auto / 74px 1fr; gap: 1px 12px; justify-items: start; padding: 9px 14px; font-size: 14px; line-height: 1.3; text-align: left; }
+  #rack img { grid-row: 1 / 4; width: 70px; align-self: center; }
+  #rack b { font-size: 22px; }
+  #rack small { margin-top: 0; font-size: 13px; }
   #paused h2 { font-size: 46px; }
   .dials { gap: 0 36px; }
   .spout { padding: 8px 6px 10px; border-radius: 12px; }
@@ -348,13 +379,24 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   .inked #title .modes button { width: calc(var(--u) * 88); min-height: calc(var(--u) * 37); font-size: clamp(11.5px, calc(var(--u) * 7.6), 15px); border-radius: calc(var(--u) * 12); }
   .inked #title .keys { gap: 4px 28px; font-size: 13px; }
   #trophy { width: 84px; height: 84px; }
-  #paused h2 { font-size: 34px; }
+  #paused h2, #hearts h2 { font-size: 34px; }
+  #rack { gap: 10px; }
+  #rack .heart { gap: 2px; padding: 10px; font-size: 12.5px; line-height: 1.25; }
+  #rack img { width: 60px; }
+  #rack b { font-size: 20px; }
+  #rack small { margin-top: 2px; font-size: 12.5px; }
+  #unpick { padding: 9px 26px; margin: 0; }
   #paused button { margin: 0; padding: 9px 26px; }
   #holding { width: min(100%, 720px); gap: 5px 22px; }
   #holding li { font-size: 13px; }
   #holding img { width: 34px; height: 34px; }
   #result:has(#recap:not([hidden])) #trophy { display: none; }
-  [data-screen="result"]:has(#recap:not([hidden])) #hud { visibility: hidden; }
+  #result:has(#recap:not([hidden])) { gap: 5px; }
+  #result:has(#recap:not([hidden])) h2 { font-size: 34px; }
+  #result:has(#recap:not([hidden])) .pitch { font-size: 15px; }
+  #result:has(#recap:not([hidden])) button { margin: 3px 0; padding: 9px 24px; font-size: 16px; }
+  #opens img { width: 34px; height: 34px; }
+  #opens { font-size: 15px; }
   #recap { gap: 4px; }
   #trail li { width: 74px; height: 52px; }
   #trail canvas { max-width: 74px; max-height: 44px; }

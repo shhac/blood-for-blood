@@ -60,12 +60,12 @@ pub fn World.give(mut w: World, p: u64, kind: u64, n: u32) {
     if kind == SECOND { w.spares[p] = std.num.min(n, GIFT_MOST) }
 }
 
-/// What each rival has of its own. They only bring it once you've left the Basin and had a jar yourself.
-pub fn signature(p: u64) -> u64 { if p == 1 { TITHE } else if p == 2 { BACKDRAFT } else { THIRST } }
+/// What each humour has of its own when it's a rival. They only bring it once you've left the Basin and had a jar yourself.
+pub fn signature(kind: u32) -> u64 { if kind == SANGUINE { RAM } else if kind == BLACK_BILE { TITHE } else if kind == YELLOW_BILE { BACKDRAFT } else { THIRST } }
 
 pub fn World.arm_rivals(mut w: World) {
     if w.vessel == BASIN { return }
-    for p: u64 in 1..RIVALS { if w.hearts[p].active == 1 { w.give(p, signature(p), 1) } }
+    for p: u64 in 1..RIVALS { if w.hearts[p].active == 1 { w.give(p, signature(p.to_u32()), 1) } }
 }
 
 /// Thickens a heart's blood: it counts for more without taking up more room, and it's harder to knock loose.
@@ -102,11 +102,11 @@ pub fn World.toughen(mut w: World, p: u64) {
 pub fn World.gift(w: World, p: u64, kind: u64) -> f32 { w.gifts[p * GIFTS + kind].to_f32() }
 
 pub fn World.rush_seconds(w: World, p: u64) -> f32 { RUSH_SECONDS / (1.0 + RAM_READY * w.gift(p, RAM)) }
-pub fn World.smash_share(w: World, p: u64) -> f32 { SMASH_SHARE + RAM_TEARS * w.gift(p, RAM) }
+pub fn World.smash_share(w: World, p: u64) -> f32 { SMASH_SHARE + RAM_TEARS * w.gift(p, RAM) + w.heft(p) }
 pub fn World.clot_seconds(w: World, p: u64) -> f32 { CLOT_SECONDS / (1.0 + SCAB_READY * w.gift(p, SCAB)) }
 pub fn World.recoil(w: World, p: u64) -> f32 { 1.0 + DRAFT * w.gift(p, BACKDRAFT) }
 pub fn World.backblast(w: World, p: u64) -> f32 { DRAFT_PUNCH * w.gift(p, BACKDRAFT) }
-pub fn World.thirst(w: World, p: u64) -> f32 { 1.0 + THIRST_REACH * w.gift(p, THIRST) }
+pub fn World.thirst(w: World, p: u64) -> f32 { 1.0 + THIRST_REACH * w.gift(p, THIRST) + w.draws(p) }
 
 /// Extra drops that each drop of a full shot knocks loose where it lands.
 pub fn World.splinters(w: World, p: u64, power: f32) -> u64 { if power >= FULL { w.gifts[p * GIFTS + SPLINTER].to_u64() } else { 0 } }

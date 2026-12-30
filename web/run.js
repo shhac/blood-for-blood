@@ -28,7 +28,7 @@ export const SITES = [SKIN, BONE, LUNGS, ARTERY, STOMACH, EYE, BRAIN], isSite = 
 export const BIG = [CENTRIFUGE, STAR, HEART_VESSEL, WOUND];
 // What the jars hold: what one does, then what having two does. Rivals only ever bring the ones with `theirs`.
 export const GIFTS = [
-  { name: 'Ram’s horn', art: 'relic-ram', does: ['Faster run-ups. Smashes steal 15%, not 10%', 'Even faster run-ups. Smashes steal 20%, not 15%'] },
+  { name: 'Ram’s horn', art: 'relic-ram', does: ['Faster run-ups. Smashes steal 15%, not 10%', 'Even faster run-ups. Smashes steal 20%, not 15%'], theirs: 'it gets up to speed sooner and its smashes steal more' },
   { name: 'Scab', art: 'relic-scab', does: ['Clot faster. A full clot throws a shot back', 'Clot even faster, and throw shots back twice as often'] },
   { name: 'Tithe', art: 'relic-tithe', does: ['A share of the blood you knock loose swims to you', 'Twice the share of blood you knock loose swims to you'], theirs: 'some of the blood it knocks loose swims to it' },
   { name: 'Splinter', art: 'relic-splinter', does: ['Full charges knock extra blood loose', 'Full charges knock even more blood loose'] },
@@ -48,39 +48,69 @@ export const GIFT_MOST = 2, RAM = 0, BACKDRAFT = 4, LEECH = 8, PROBOSCIS = 10, H
 export const TWIN = 4;
 // What you get if you leave the jars alone. `worth` is the same as THICK_WORTH in ../duel/gifts.blood.
 export const THICK = { worth: 1.15, does: 'Your blood counts for 15% more and is harder to knock loose' };
-// You're blood. The rivals are the other three humours, each in its own colour.
-export const SIDES = [
-  { name: 'You', art: 'heart-you', light: '#fff1dc', ring: '#ff4552', edge: [255, 69, 82], halo: 'rgb(40 0 6 / .75)' },
-  { name: 'Black bile', art: 'heart-rival', light: '#cdb8ff', ring: '#a874ff', edge: [88, 44, 190], halo: 'rgb(120 80 230 / .38)', vial: 'linear-gradient(#5b4a86, #0c0a0f 50%)' },
-  { name: 'Yellow bile', art: 'heart-yellow', light: '#ffd98a', ring: '#ffb52e', edge: [236, 142, 0], halo: 'rgb(60 28 0 / .6)', vial: 'linear-gradient(#ffd66b, #c07a08 50%, #7a4600)' },
-  { name: 'Phlegm', art: 'heart-phlegm', light: '#b4e8f6', ring: '#4cc4ea', edge: [18, 132, 190], halo: 'rgb(0 28 48 / .6)', vial: 'linear-gradient(#a9dcea, #2a7a9c 50%, #0e4a66)' },
-  { name: 'Your twin', art: 'heart-you', light: '#ffb9b4', ring: '#ff4552', edge: [255, 69, 82], halo: 'rgb(40 0 6 / .75)' },
+// The four humours, numbered as in ../duel/humour.blood. You start as blood and the rivals are the other
+// three, until you've opened one of those to play as. `hint` is said to whoever is playing as it, and `inside` is
+// its colour inside a tube.
+export const HUMOURS = [
+  { name: 'Blood', art: 'heart-you', does: 'Good at everything, best at nothing', hint: '', light: '#ffb9b4', ring: '#ff4552', edge: [255, 69, 82], inside: [0.62, 0.015, 0.04], halo: 'rgb(40 0 6 / .75)', vial: 'linear-gradient(#ff5562, #d0142a 45%, #8d0013)' },
+  { name: 'Black bile', art: 'heart-rival', does: 'Hard to hurt, and its smashes steal more. Swims slowly', hint: 'You’re hard to hurt but slow. Smash into them', light: '#cdb8ff', ring: '#a874ff', edge: [88, 44, 190], inside: [0.10, 0.065, 0.19], halo: 'rgb(120 80 230 / .38)', vial: 'linear-gradient(#5b4a86, #0c0a0f 50%)' },
+  { name: 'Yellow bile', art: 'heart-yellow', does: 'Charges faster and hits harder. Bleeds more when it’s hit', hint: 'You charge fast and hit hard, but bleed easily', light: '#ffd98a', ring: '#ffb52e', edge: [236, 142, 0], inside: [0.95, 0.53, 0.03], halo: 'rgb(60 28 0 / .6)', vial: 'linear-gradient(#ffd66b, #c07a08 50%, #7a4600)' },
+  { name: 'Phlegm', art: 'heart-phlegm', does: 'Soaks up loose blood from further away. Weaker shots', hint: 'You soak up blood from further away, but your shots are weaker', light: '#b4e8f6', ring: '#4cc4ea', edge: [18, 132, 190], inside: [0.07, 0.46, 0.68], halo: 'rgb(0 28 48 / .6)', vial: 'linear-gradient(#a9dcea, #2a7a9c 50%, #0e4a66)' },
+];
+export const RED = 0;
+/// The order they open in. Every win opens one more.
+const OPENS = [RED, 2, 3, 1];
+/// Who's who when you're this humour: you, the three rivals and your twin. Blood takes the place you left.
+export const cast = (you) => [
+  { ...HUMOURS[you], kind: you, name: 'You', light: '#fff1dc' },
+  ...[1, 2, 3].map((p) => p === you ? RED : p).map((kind) => ({ ...HUMOURS[kind], kind })),
+  { ...HUMOURS[you], kind: you, name: 'Your twin' },
 ];
 const SMALL = [DRAIN, 2, 3, SYRINGE], WIDE = [CENTRIFUGE, STAR, CRADLE, WOUND];
 /// Where each duel can happen: the Basin, one rival, two rivals twice over, then the Heart.
 export const TIERS = [[BASIN], SMALL, WIDE, WIDE, [HEART_VESSEL]], LAST = TIERS.length - 1;
 
 /// A fresh run. `?vessel=5&carry=400` starts one part of the way along, for trying things out.
-/// `&gifts=00102000000000` hands out power-ups, one digit each, and `&thick=1` thickens your blood.
+/// `&gifts=00102000000000` hands out power-ups, one digit each, `&thick=1` thickens your blood and `&as=2`
+/// makes you one of the other humours.
 export function newRun(query) {
   const vessel = query?.has('body') ? { bone: BONE, lungs: LUNGS, artery: ARTERY, stomach: STOMACH, eye: EYE, brain: BRAIN }[query.get('body')] ?? SKIN : Math.min(WOUND, Math.max(0, Number(query?.get('vessel')) || BASIN));
   const stage = Math.max(0, TIERS.findIndex((t) => t.includes(vessel)));
-  return { stage, vessel, carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[BASIN, DRAIN, CENTRIFUGE, STAR].slice(0, stage), vessel], exits: [], jars: [], did: { hearts: 0, smashes: 0, seconds: 0 }, trial: !!query?.has('vessel'), healing: 0, healed: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
+  return { stage, vessel, heart: Math.min(HUMOURS.length - 1, Math.max(RED, Number(query?.get('as')) || RED)), carried: Number(query?.get('carry')) || 500, retry: true, again: false, thick: query?.get('thick') === '1', path: vessel === DISH ? [0] : [...[BASIN, DRAIN, CENTRIFUGE, STAR].slice(0, stage), vessel], exits: [], jars: [], did: { hearts: 0, smashes: 0, seconds: 0 }, trial: !!query?.has('vessel'), healing: 0, healed: [], gifts: GIFTS.map((_, k) => Math.min(GIFT_MOST, Number(query?.get('gifts')?.[k]) || 0)) };
 }
 /// Minutes and seconds.
 export const span = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-/// Adds a finished run to your record, and says what's worth saying about it. `best` is true when it beat something.
-export function keep(run, won) {
+/// Your record: runs, wins, how far you've been and your fastest win, then the wins and fastest win of each humour.
+function record() {
   let old = null;
   try { old = JSON.parse(localStorage.getItem('bfb-record')); } catch { /* private window, or not ours */ }
-  const had = { runs: 0, wins: 0, far: 0, fast: 0, ...old }, time = Math.round(run.did.seconds), reached = VESSELS[run.vessel].name;
-  const now = { runs: had.runs + 1, wins: had.wins + (won ? 1 : 0), far: Math.max(had.far, run.stage), fast: won ? Math.min(had.fast || Infinity, time) : had.fast };
+  const had = { runs: 0, wins: 0, far: 0, fast: 0, ...old };
+  // Before there were other hearts to play as, every win was blood's.
+  had.as = HUMOURS.map((_, k) => ({ wins: 0, fast: 0, ...(had.as?.[k] ?? (k === RED && { wins: had.wins, fast: had.fast })) }));
+  return had;
+}
+/// The hearts there are to play as, in the order they open, with whether each is open yet and how it has done.
+export function hearts() {
+  const { wins, as } = record();
+  return OPENS.map((kind, n) => ({ kind, open: n <= wins, ...as[kind] }));
+}
+/// The next heart you'd open, or nothing if you have them all.
+export const unopened = () => hearts().find((h) => !h.open)?.kind;
+/// Adds a finished run to your record, and says what's worth saying about it. `best` is true when it beat
+/// something, and `opened` is the heart that a win has just opened.
+export function keep(run, won) {
+  const had = record(), next = unopened(), time = Math.round(run.did.seconds), reached = VESSELS[run.vessel].name, mine = had.as[run.heart];
+  const quickest = (fast) => Math.min(fast || Infinity, time);
+  const now = { runs: had.runs + 1, wins: had.wins + (won ? 1 : 0), far: Math.max(had.far, run.stage), fast: won ? quickest(had.fast) : had.fast, as: had.as.map((a, k) => won && k === run.heart ? { wins: a.wins + 1, fast: quickest(a.fast) } : a) };
   if (!run.trial) try { localStorage.setItem('bfb-record', JSON.stringify(now)); } catch { /* private window */ }
-  const wins = `${now.wins} ${now.wins === 1 ? 'win' : 'wins'} in ${now.runs} ${now.runs === 1 ? 'run' : 'runs'}`;
-  if (won) return !had.wins ? { best: true, text: `Your first win. The time to beat is ${span(time)}` } : time < had.fast ? { best: true, text: `Your fastest win, by ${span(had.fast - time)}. ${wins}` } : { best: false, text: `Your fastest win is ${span(had.fast)}. ${wins}` };
-  if (had.wins) return { best: false, text: `Your fastest win is ${span(had.fast)}. ${wins}` };
-  if (run.stage > had.far) return { best: true, text: `The ${reached} is the furthest you’ve been` };
-  return { best: false, text: run.stage === had.far ? `You’ve been this far before, but no further. That was run ${now.runs}` : `You’ve been as far as duel ${had.far + 1} of ${TIERS.length}. That was run ${now.runs}` };
+  const opened = won && !run.trial ? next : undefined, wins = `${now.wins} ${now.wins === 1 ? 'win' : 'wins'} in ${now.runs} ${now.runs === 1 ? 'run' : 'runs'}`;
+  const said = (best, text) => ({ best, text, opened });
+  if (won && !had.wins) return said(true, `Your first win. The time to beat is ${span(time)}`);
+  if (won && !mine.wins) return said(true, `Your first win as ${HUMOURS[run.heart].name.toLowerCase()}, in ${span(time)}. ${wins}`);
+  if (won && time < had.fast) return said(true, `Your fastest win, by ${span(had.fast - time)}. ${wins}`);
+  if (had.wins) return said(false, `Your fastest win is ${span(had.fast)}. ${wins}`);
+  if (run.stage > had.far) return said(true, `The ${reached} is the furthest you’ve been`);
+  return said(false, run.stage === had.far ? `You’ve been this far before, but no further. That was run ${now.runs}` : `You’ve been as far as duel ${had.far + 1} of ${TIERS.length}. That was run ${now.runs}`);
 }
 /// The vessels on offer after this one: two you haven't been to, then the Heart.
 export function nextUp(run) {

@@ -6,8 +6,8 @@ import { makePractice } from './practice.js';
 import { makeSite } from './site.js';
 import { makeBody } from './body.js';
 import { fontReady, writeTitle } from './title.js';
-import { INSIDE, ease, proboscis, taproot, weave } from './veins.js';
-import { keep, span, SITES, isSite, SKIN, BONE, ARTERY, STOMACH, EYE, BRAIN, BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, SIDES, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, newRun, nextUp, portrait, twoJars } from './run.js';
+import { ease, proboscis, taproot, weave } from './veins.js';
+import { keep, span, SITES, isSite, SKIN, BONE, ARTERY, STOMACH, EYE, BRAIN, BASIN, ACID, BACKDRAFT, BIG, CENTRIFUGE, CRADLE, DISH, DRAIN, GIFTS, HEART_VESSEL, HOUND, LAST, LEECH, PROBOSCIS, RAM, STAR, SYRINGE, TEETH, THICK, TIERS, TWIN, VESSELS, WOUND, HUMOURS, RED, cast, hearts, unopened, newRun, nextUp, portrait, twoJars } from './run.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 60;
@@ -60,6 +60,14 @@ const heart = (side, field) => blood.duel_heart(world, side, field);
 const match = (field) => blood.duel_match(world, field);
 // Who's in this duel, and which of them are still in it. You're always 0.
 let rivals = [1];
+/// What each side is made of, by number: you, the rivals and your twin.
+let sides = cast(RED);
+/// Puts everyone in their colours for whichever humour you are.
+function dress(kind) {
+  sides = cast(kind);
+  document.body.style.setProperty('--you', sides[0].ring);
+  document.querySelector('.you img').src = `art/${sides[0].art}.webp`;
+}
 /// What you hold altogether: with a twin, you share a score.
 const yours = () => heart(0, HEART.held) + heart(TWIN, HEART.held);
 const twinned = () => heart(TWIN, HEART.active) > 0;
@@ -220,6 +228,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'Escape' || e.code === 'KeyP') { if (live()) pause(); else if (screen === 'paused') resume(); }
+  if (e.code === 'Escape' && screen === 'hearts') home();
   if (e.code === 'KeyM') toggleMute();
   if (e.code === 'KeyR' && screen === 'result') $('again').click();
 });
@@ -287,6 +296,7 @@ function padMenus() {
   if (live()) { if (now('start')) pause(); return; }
   if (screen === 'loading' || document.body.classList.contains('going')) return;
   if (screen === 'paused' && (now('b') || now('start'))) { resume(); return; }
+  if (screen === 'hearts' && now('b')) { home(); return; }
   if (now('up')) choose(-1);
   if (now('down')) choose(1);
   const at = choices().find((el) => el === document.activeElement), by = now('right') - now('left');
@@ -310,10 +320,12 @@ const newSeed = () => query.has('seed') ? Number(query.get('seed')) >>> 0 : (Mat
 function reset(isDemo, pour) {
   demo = isDemo;
   blood.duel_start(world, newSeed(), run.vessel, run.carried, VESSELS[run.vessel].skill, view.turned ? 1 : 0, pour ? 1 : 0, isDemo ? 1 : 0);
+  if (!isDemo && run.heart) blood.duel_become(world, run.heart);
   if (!isDemo) run.gifts.forEach((n, k) => { if (n) blood.duel_give(world, 0, k, n); });
   if (!isDemo && run.thick) blood.duel_thicken(world, 0);
   if (!isDemo && run.practice) blood.duel_practice(world);
   document.body.classList.toggle('practising', !isDemo && !!run.practice);
+  dress(isDemo ? RED : run.heart);
   views();
   const { land: size, field } = survey(world);
   land = size;
@@ -326,7 +338,7 @@ function reset(isDemo, pour) {
   follow(-1);
   renderer.build(field, land);
   rivals = [1, 2, 3].filter((p) => heart(p, HEART.active));
-  const each = (f) => SIDES.map((_, p) => f(p));
+  const each = (f) => sides.map((_, p) => f(p));
   seen = { knocks: 0, jets: 0, hits: 0, heartHits: 0, absorbed: 0, clashes: 0, smashes: 0, clotted: false, beats: 0, warned: false, parries: 0, revivals: 0, cracks: 0, drunk: 0, burst: 0, knitted: 0, gotIn: 0, snags: 0, puffs: 0, parted: 0, carriedOn: 0, shared: 0, lunges: 0, latches: 0, snaps: 0, sucked: 0, burnt: 0, snapped: 0, bites: 0, creaked: 0, jolt: 0, at: [0, 0], callus: 0, twinCallus: 0, hurt: 0, gone: match(MATCH.gone), charge: each(() => 0), spoiled: each(() => 0), struck: each((p) => heart(p, HEART.struck)), landed: 0, rung: {}, since: each(() => 0), active: each((p) => heart(p, HEART.active)), shot: null, pays: false };
   steady = each((p) => p === 0 ? run.carried * (run.thick ? THICK.worth : 1) : heart(p, HEART.held));
   fear = each(() => 0);
@@ -343,8 +355,9 @@ function reset(isDemo, pour) {
   buildScores();
 }
 /// Starts one of the three modes: 'battle' is Bad Blood, 'body' is New Blood and 'practice' is First Blood.
-/// Someone who has never played gets the practice round before their first battle.
-function begin(mode) {
+/// Someone who has never played gets the practice round before their first battle. `as` is the humour to fight
+/// as. The other two modes are always blood's.
+function begin(mode, as) {
   sound.start();
   dropInput();
   run = newRun(mode === 'practice' ? undefined : query);
@@ -352,6 +365,7 @@ function begin(mode) {
   if (isSite(run.vessel) !== (mode === 'body')) run = newRun();
   if (mode === 'body' && !isSite(run.vessel)) run.vessel = SITES[0];
   run.mode = mode;
+  run.heart = mode === 'battle' ? as ?? run.heart : RED;
   pan = null;
   $('spouts').replaceChildren();
   if (run.vessel === DISH) { run.jars = twoJars(run); reset(false, true); show('pour'); return; }
@@ -360,6 +374,28 @@ function begin(mode) {
   $('skip').textContent = leaving();
   square();
   if (run.practice) practice.start();
+}
+/// Which heart to fight with, once there's more than one open. It comes back to the one you last picked.
+let picked = RED;
+function battle() {
+  if (hearts().filter((h) => h.open).length < 2 || query.has('as')) { begin('battle'); return; }
+  $('rack').replaceChildren(...hearts().map(({ kind, open, wins, fast }) => {
+    const el = document.createElement(open ? 'button' : 'div'), img = new Image(), name = document.createElement('b'), does = document.createElement('span'), won = document.createElement('small');
+    img.src = `art/${HUMOURS[kind].art}.webp`;
+    img.alt = '';
+    name.textContent = HUMOURS[kind].name;
+    does.textContent = open ? HUMOURS[kind].does : kind === unopened() ? 'Win once more to open' : 'Still locked';
+    won.textContent = !open ? '' : wins ? `${wins} ${wins === 1 ? 'win' : 'wins'}, best ${span(fast)}` : 'No wins yet';
+    won.classList.toggle('crowned', wins > 0);
+    el.className = open ? 'heart' : 'heart shut';
+    el.style.setProperty('--ring', HUMOURS[kind].ring);
+    el.append(img, name, does, won);
+    if (open) { el.type = 'button'; el.dataset.kind = kind; el.onclick = () => { picked = kind; begin('battle', kind); }; }
+    return el;
+  }));
+  sound.start();
+  show('hearts');
+  ($('rack').querySelector(`[data-kind="${picked}"]`) ?? $('rack').firstChild).focus({ preventScroll: true });
 }
 /// You and your rival square up for the first duel, or to practise for it.
 function square() {
@@ -471,7 +507,7 @@ function endPractice() {
 }
 /// You came to practise, so nothing starts until you say so.
 function graduate() {
-  $('trophy').src = `art/${SIDES[0].art}.webp`;
+  $('trophy').src = `art/${sides[0].art}.webp`;
   $('verdict').textContent = 'You’re ready';
   $('tally').textContent = 'That’s everything you need. In a real fight, whoever holds the most blood when time runs out wins.';
   $('again').textContent = 'On to Bad Blood';
@@ -536,7 +572,8 @@ function pause() {
   sound.pour(0);
   trauma = 0;
   // What you're carrying, spelled out. There's no time to read it in a fight.
-  const held = run.gifts.flatMap((n, k) => n ? [{ src: `art/${GIFTS[k].art}.webp`, name: GIFTS[k].name + (n > 1 ? ' ×2' : ''), does: GIFTS[k].does[n - 1] }] : []);
+  const held = run.heart ? [{ src: `art/${sides[0].art}.webp`, name: HUMOURS[run.heart].name, does: HUMOURS[run.heart].does }] : [];
+  held.push(...run.gifts.flatMap((n, k) => n ? [{ src: `art/${GIFTS[k].art}.webp`, name: GIFTS[k].name + (n > 1 ? ' ×2' : ''), does: GIFTS[k].does[n - 1] }] : []));
   if (run.thick) held.push({ src: 'art/thick.svg', name: 'Thick blood', does: THICK.does });
   $('holding').replaceChildren(...held.map(({ src, name, does }) => {
     const li = document.createElement('li'), img = new Image(), text = document.createElement('p'), b = document.createElement('b');
@@ -600,18 +637,29 @@ function drawTrail(won) {
 }
 /// The end of a run: where it took you, what you did, and how that compares.
 function recap(won) {
-  const { hearts, smashes, seconds } = run.did, some = (n, one, many) => `${n} ${n === 1 ? one : many}`, { best, text } = keep(run, won);
+  const { hearts: struck, smashes, seconds } = run.did, some = (n, one, many) => `${n} ${n === 1 ? one : many}`, { best, text, opened } = keep(run, won), next = opened ?? unopened();
   drawTrail(won);
-  $('did').textContent = [some(hearts, 'heart hit', 'heart hits'), some(smashes, 'smash', 'smashes'), `${span(seconds)} of fighting`].join(' · ');
+  $('did').textContent = [some(struck, 'heart hit', 'heart hits'), some(smashes, 'smash', 'smashes'), `${span(seconds)} of fighting`].join(' · ');
   $('record').textContent = text;
   $('record').classList.toggle('best', best);
+  $('opens').hidden = next === undefined;
+  if (next === undefined) return;
+  const { art, name, ring } = HUMOURS[next];
+  $('opens').className = opened === undefined ? 'shut' : '';
+  $('opens').style.setProperty('--ring', ring);
+  $('opens').querySelector('img').src = `art/${art}.webp`;
+  $('opens').querySelector('span').textContent = opened === undefined ? `Win a run to play as ${name.toLowerCase()}` : `${name} is yours to play now`;
+  if (opened === undefined) return;
+  picked = opened;
+  $('again').textContent = `Play as ${name.toLowerCase()}`;
+  $('again').onclick = () => begin('battle', opened);
 }
 function finish() {
   const you = yours(), top = strongest(), them = heart(top, HEART.held), winner = match(MATCH.winner);
   if (isSite(run.vessel)) {
     if (winner === 1) { takeUp(); return; }
     const dry = site.infected() < 1;
-    $('trophy').src = `art/${SIDES[0].art}-cracked.webp`;
+    $('trophy').src = `art/${sides[0].art}-cracked.webp`;
     $('verdict').textContent = dry ? 'Bled dry' : 'Infected';
     $('tally').textContent = `${dry ? '' : 'Too many germs got in. '}${site.words().short(site.mended(), site.all())}`;
     $('again').textContent = 'Try again';
@@ -624,25 +672,26 @@ function finish() {
   }
   if (winner === 1 && run.vessel !== HEART_VESSEL) { tip(); return; }
   const out = match(MATCH.time) > 0, tied = winner === 0, last = winner === 1;
-  $('trophy').src = `art/${SIDES[0].art}${last || tied ? '' : '-cracked'}.webp`;
+  $('trophy').src = `art/${sides[0].art}${last || tied ? '' : '-cracked'}.webp`;
   $('verdict').textContent = last ? 'The Heart is yours' : tied ? 'Dead even' : out ? 'Bled dry' : 'You lose';
   $('tally').textContent = last
     ? `You beat everyone in it and came out with ${you} drops.`
-    : tied ? (them ? you === them ? `You and ${SIDES[top].name} both held ${you} drops.` : `Your rivals tied for first with ${them} drops. You held ${you}.` : 'Nobody had any blood left.')
-    : `${SIDES[winner - 1].name} won the ${VESSELS[run.vessel].name} with ${them} drops.${out ? '' : ` You held ${you}.`} ${run.stage === 0 ? '' : run.retry ? 'You have one more try, with the blood you came in with.' : 'That was your last try.'}`;
+    : tied ? (them ? you === them ? `You and ${sides[top].name} both held ${you} drops.` : `Your rivals tied for first with ${them} drops. You held ${you}.` : 'Nobody had any blood left.')
+    : `${sides[winner - 1].name} won the ${VESSELS[run.vessel].name} with ${them} drops.${out ? '' : ` You held ${you}.`} ${run.stage === 0 ? '' : run.retry ? 'You have one more try, with the blood you came in with.' : 'That was your last try.'}`;
   const more = !last && (tied || run.retry) && run.stage > 0;
   run.again = more && !tied;
   $('again').textContent = more ? 'Fight again' : last ? 'Play again' : run.stage ? 'Start a new run' : 'Try again';
-  $('again').onclick = more ? rematch : () => begin('battle');
+  $('again').onclick = more ? rematch : () => begin('battle', run.heart);
   // Whoever loses the first duel might like another go at the basics.
   const basics = !last && !more && run.stage === 0;
-  $('over').hidden = !more && !basics;
   $('over').textContent = basics ? 'Practice first' : 'Start a new run';
   // Giving up on a run ends it too.
-  $('over').onclick = () => { if (more) keep(run, false); begin(basics ? 'practice' : 'battle'); };
+  $('over').onclick = () => { if (more) keep(run, false); if (basics) begin('practice'); else begin('battle', run.heart); };
   $('home').onclick = () => { if (more) keep(run, false); home(); };
   $('recap').hidden = more || (!last && run.stage === 0);
   if (!$('recap').hidden) recap(last); else if (basics) keep(run, false);
+  $('over').hidden = !more && !basics && hearts().filter((h) => h.open).length < 2;
+  if (!more && !basics) { $('over').textContent = 'Choose a heart'; $('over').onclick = battle; }
   show('result');
   $('again').focus({ preventScroll: true });
 }
@@ -682,7 +731,8 @@ $('leave').onblur = () => { sure = false; $('leave').textContent = leaving(); };
 settle();
 /// Whether you've been through the basics before, in practice or in earlier duels.
 const practised = () => { try { return !!(localStorage.getItem('bfb-practised') || localStorage.getItem('bfb-learned-3')); } catch { return false; } };
-$('start').onclick = () => begin('battle');
+$('start').onclick = battle;
+$('unpick').onclick = () => home();
 $('heal').onclick = () => begin('body');
 $('practise').onclick = () => begin('practice');
 $('surface').onclick = () => home();
@@ -717,6 +767,10 @@ for (const type of ['gamepadconnected', 'gamepaddisconnected']) addEventListener
 /// What to say as a duel starts: the vessel's rule, then anything about it you haven't met on this run.
 function rules() {
   const told = run.told ??= {}, list = [[VESSELS[run.vessel].rule, 8]];
+  // The red heart you used to be waits among the rivals.
+  const old = run.heart ? rivals.find((p) => sides[p].kind === RED) : undefined;
+  if (old !== undefined && (told.old ??= run.vessel) === run.vessel) list.unshift(['Blood is your rival now. It likes to ram', 5]);
+  if (run.heart && (told.heart ??= run.vessel) === run.vessel) list.unshift([HUMOURS[run.heart].hint, 7]);
   if (camera.roams && (told.edge ??= run.vessel) === run.vessel) list.push(['A glow at the edge shows where a rival is', 5]);
   if (rivals.length > 1 && (told.many ??= run.vessel) === run.vessel) list.push(['Beat each rival’s score, not their total', 5]);
   if (twinned() && (told.twin ??= run.vessel) === run.vessel) list.unshift(['Your twin fights beside you. Aim at it to share your blood', 6]);
@@ -1000,7 +1054,7 @@ function drinking(loud) {
     seen.latches = match(MATCH.latches);
     const p = [0, TWIN].filter((q) => tube(q, 0) === 2).sort((a, b) => tube(a, 3) - tube(b, 3))[0] ?? 0, deep = tube(p, 4) > 0;
     const x = tube(p, 1), y = tube(p, 2);
-    spatter(x, y, Math.atan2(heart(p, HEART.y) - y, heart(p, HEART.x) - x), 3.4, deep ? 14 : 9, [INSIDE[tube(p, 5)]], 110);
+    spatter(x, y, Math.atan2(heart(p, HEART.y) - y, heart(p, HEART.x) - x), 3.4, deep ? 14 : 9, [sides[tube(p, 5)].inside], 110);
     trauma = Math.max(trauma, deep ? 0.45 : 0.28);
     freeze = Math.max(freeze, deep ? 0.07 : 0.04);
     if (loud) { sound.latch(deep); buzz(deep ? 45 : 25); }
@@ -1051,7 +1105,7 @@ function heartbeat(dt) {
   const other = !twinned() || match(MATCH.phase) !== PLAYING ? 0 : [0, 0.6, 1][heart(TWIN, HEART.callus)];
   twinShell += (other - twinShell) * Math.min(1, dt * (other > twinShell ? 6 : 22));
   // From 0, safe, to 1, about to lose: nearly drained, or behind with the clock running out.
-  const all = [0, ...rivals], held = SIDES.map((_, p) => p ? heart(p, HEART.held) : yours()), left = match(MATCH.time);
+  const all = [0, ...rivals], held = sides.map((_, p) => p ? heart(p, HEART.held) : yours()), left = match(MATCH.time);
   for (const p of all) {
     const behind = Math.max(...all.filter((q) => q !== p).map((q) => held[q])) - held[p];
     const low = Math.max((200 - held[p]) / 170, isSite(run.vessel) && !demo ? (site.infected() - 0.45) / 0.55 : 0), losing = (behind / 500) * 0.6, late = left < 20 && behind > 0 ? 0.55 + 0.45 * (1 - left / 20) : 0;
@@ -1092,17 +1146,24 @@ const load1 = (src) => {
   i.src = `art/${src}.webp`;
   return i;
 };
-const ART = SIDES.map(({ art }) => [load1(art), load1(`${art}-cracked`)]);
-// Your twin's heart is yours, flushed pink so you never mistake it for the one you're steering.
-for (const img of ART[TWIN]) img.addEventListener('load', () => {
-  const c = document.createElement('canvas'), ink = c.getContext('2d');
-  [c.width, c.height] = [img.naturalWidth, img.naturalHeight];
-  ink.drawImage(img, 0, 0);
-  ink.globalCompositeOperation = 'source-atop';
-  ink.fillStyle = 'rgb(214 44 62 / .42)';
-  ink.fillRect(0, 0, c.width, c.height);
-  img.src = c.toDataURL();
-}, { once: true });
+/// Each humour's heart, whole and cracked, and the same flushed with its own colour for a twin, so you never
+/// mistake it for the one you're steering.
+const HEARTS = HUMOURS.map(({ art }) => [load1(art), load1(`${art}-cracked`)]), FLUSHED = [];
+const flushed = (kind) => FLUSHED[kind] ??= [HUMOURS[kind].art, `${HUMOURS[kind].art}-cracked`].map((art) => {
+  const img = load1(art);
+  img.addEventListener('load', () => {
+    const c = document.createElement('canvas'), ink = c.getContext('2d');
+    [c.width, c.height] = [img.naturalWidth, img.naturalHeight];
+    ink.drawImage(img, 0, 0);
+    ink.globalCompositeOperation = 'source-atop';
+    ink.fillStyle = `rgb(${HUMOURS[kind].edge.join(' ')} / .42)`;
+    ink.fillRect(0, 0, c.width, c.height);
+    img.src = c.toDataURL();
+  }, { once: true });
+  return img;
+});
+/// A side's heart, whole and cracked.
+const portraits = (p) => p === TWIN ? flushed(sides[p].kind) : HEARTS[sides[p].kind];
 const RELICS = GIFTS.map(({ art }) => load1(art)), JAR = load1('jar');
 
 function outlined(path, fill, size) {
@@ -1151,7 +1212,7 @@ const SHOTS = [
 function drawAim(p, x, y, ax, ay, charge) {
   const u = view.scale, hx = heart(p, HEART.x), hy = heart(p, HEART.y), [wx, wy] = turnIn(ax, ay);
   const shot = p === 0 ? SHOTS[match(MATCH.shot)] : null, good = p === 0 && (match(MATCH.shot) === PAYS || match(MATCH.shot) === HEART_SHOT);
-  const color = shot ? shot.color : SIDES[p].light;
+  const color = shot ? shot.color : sides[p].light;
   // Your line stops where the forecast says the jet will. The rival's just shows where it's aiming.
   const reach = p === 0 ? match(MATCH.depth) : (215 + 175 * charge) * (0.5 + 0.4 * charge) * 0.72;
   const bites = !demo && (p === 0 || p === TWIN) && run.gifts[TEETH] > 0 && !run.gifts[PROBOSCIS];
@@ -1275,7 +1336,7 @@ function bloodNear(x, y, sides) {
 }
 /// Blood torn loose by a smash, thrown up and back over whoever landed it, towards `way`.
 function tearUp(x, y, way, from) {
-  spatter(x, y, way, 2.9, 22, [INSIDE[from]], 230);
+  spatter(x, y, way, 2.9, 22, [sides[from].inside], 230);
   const tongues = Array.from({ length: 11 }, (_, i) => ({ a: way + (i - 5) * 0.29 + (Math.random() - 0.5) * 0.3, long: 20 + 38 * Math.random() ** 1.4, wide: 1.7 + Math.random() * 1.5, bend: (Math.random() - 0.5) * 9, seed: Math.random() * 20 }));
   // None of them reaches past a wall.
   for (const q of tongues) { let l = 6; while (l < q.long + 7 && blood.duel_wall(world, x + Math.cos(q.a) * l, y + Math.sin(q.a) * l) < -2) l += 3; q.long = Math.min(q.long, l - 9); }
@@ -1292,7 +1353,7 @@ function drawSplashes(strip, disc) {
       // A thread with a bead on the end. The tip races ahead, then the root lets go and follows it.
       const tip = 7 + q.long * (1 - (1 - t) ** 2.4), root = 5 + q.long * 0.86 * t ** 1.7, ux = Math.cos(q.a), uy = Math.sin(q.a);
       strip(Array.from({ length: 15 }, (_, i) => { const k = i / 14, l = root + (tip - root) * k, off = Math.sin(k * 2.4) * q.bend * t; return [s.x + ux * l - uy * off, s.y + uy * l + ux * off]; }),
-        (far, left) => { const k = far / (far + left || 1); return { half: 0.3 + q.wide * (1 - t) ** 0.6 * (1.15 * (1 - k) ** 1.3 * Math.min(1, 0.3 + far / 3) + 0.62 * Math.exp(-(((left - 2.2) / 1.9) ** 2)) + 0.12), full: q.seed, tint: INSIDE[s.from] }; }, { kind: 7, fade: 1 - ease(0.6, 0.95, t) });
+        (far, left) => { const k = far / (far + left || 1); return { half: 0.3 + q.wide * (1 - t) ** 0.6 * (1.15 * (1 - k) ** 1.3 * Math.min(1, 0.3 + far / 3) + 0.62 * Math.exp(-(((left - 2.2) / 1.9) ** 2)) + 0.12), full: q.seed, tint: sides[s.from].inside }; }, { kind: 7, fade: 1 - ease(0.6, 0.95, t) });
     }
   }
 }
@@ -1305,7 +1366,7 @@ function maul(x, y, way, hard) {
   for (const off of across) {
     // The jaw's middle reaches furthest in, and drops of what it bit fly off each tooth.
     const from = hard ? 27 - off * off * 0.045 + Math.random() * 4 : 8, long = hard ? 34 - off * off * 0.05 + Math.random() * 6 : 10;
-    spatter(x - wy * off, y + wx * off, way + Math.PI + off * 0.03, 1.5, hard ? 4 : 2, [INSIDE[foe]], hard ? 165 : 85);
+    spatter(x - wy * off, y + wx * off, way + Math.PI + off * 0.03, 1.5, hard ? 4 : 2, [sides[foe].inside], hard ? 165 : 85);
     gashes.push({ x: x - heart(foe, HEART.x), y: y - heart(foe, HEART.y), foe, way, off, from, long, wide: hard ? 3.3 + Math.random() * 0.9 : 2.0, bend: (Math.random() - 0.5) * 5, seed: Math.random() * 30, age: hard ? -0.08 : 0, life: hard ? 0.95 + Math.random() * 0.25 : 0.5 });
   }
 }
@@ -1318,7 +1379,7 @@ function drawGashes(strip, dt) {
     const pull = 1 - (1 - Math.min(1, g.age / 0.13)) ** 2, shut = ease(0.35, 1, k), wx = Math.cos(g.way), wy = Math.sin(g.way), ox = heart(g.foe, HEART.x) + g.x, oy = heart(g.foe, HEART.y) + g.y, long = g.long * pull * (1 - 0.35 * shut);
     if (long < 2) continue;
     const points = Array.from({ length: 13 }, (_, n) => { const t = n / 12, l = g.from - g.long * 0.175 * shut - long * t, o = g.off * (1 - 0.3 * t) + Math.sin(t * Math.PI) * g.bend * 0.5; return [ox + wx * l - wy * o, oy + wy * l + wx * o]; });
-    strip(points, (far, left) => { const t = far / (far + left || 1); return { half: 0.2 + g.wide * Math.sin(Math.PI * t ** 0.7) ** 0.8 * (1 - 0.75 * shut), full: g.seed, tint: INSIDE[g.foe] }; }, { kind: 5, fade: 1 - ease(0.7, 1, k) });
+    strip(points, (far, left) => { const t = far / (far + left || 1); return { half: 0.2 + g.wide * Math.sin(Math.PI * t ** 0.7) ** 0.8 * (1 - 0.75 * shut), full: g.seed, tint: sides[g.foe].inside }; }, { kind: 5, fade: 1 - ease(0.7, 1, k) });
   }
 }
 /// A shot has cracked the callus round `p`, so chips of it break off the rim: most where the shot came in,
@@ -1364,8 +1425,8 @@ function breakTube(p) {
   if (!was) return;
   broken.push({ ...was, age: 0, p });
   const [x, y] = was.spine[Math.round(was.spine.length * 0.52)], [ax, ay] = was.spine[0], [bx, by] = was.spine.at(-1), way = Math.atan2(by - ay, bx - ax);
-  spatter(x, y, way, 1.5, 9, [INSIDE[was.foe], INSIDE[was.foe], INSIDE[0]], 120);
-  spatter(x, y, way + Math.PI, 1.5, 9, [INSIDE[0], INSIDE[0], INSIDE[was.foe]], 120);
+  spatter(x, y, way, 1.5, 9, [sides[was.foe].inside, sides[was.foe].inside, sides[0].inside], 120);
+  spatter(x, y, way + Math.PI, 1.5, 9, [sides[0].inside, sides[0].inside, sides[was.foe].inside], 120);
 }
 /// The leech at work: roots that grow out of your blood into a rival's wherever the two of you touch.
 const roots = [];
@@ -1392,12 +1453,12 @@ function leeches(strip, now, still, dt) {
     while (room < most && blood.duel_wall(world, r.x + Math.cos(way) * (room + 2.5), r.y + Math.sin(way) * (room + 2.5)) < -2) room += 2.5;
     r.long = room < r.long ? room : r.long + (Math.min(room, most) - r.long) * soon;
     const long = r.long * on * r.size;
-    if (long > 4) taproot(strip, INSIDE[foe], { x: r.x - Math.cos(way) * 9, y: r.y - Math.sin(way) * 9, way, long: long + 9, tail: 9, thick: (1.6 + 0.4 * leech) * (0.5 + 0.5 * r.size), n, now, still });
+    if (long > 4) taproot(strip, sides[0].inside, sides[foe].inside, { x: r.x - Math.cos(way) * 9, y: r.y - Math.sin(way) * 9, way, long: long + 9, tail: 9, thick: (1.6 + 0.4 * leech) * (0.5 + 0.5 * r.size), n, now, still });
   }
 }
 /// Everything the renderer lays over the liquid.
 function veins(back, dt) {
-  const { done, strip, disc, flake } = weave(toScreen, toWorld, view.scale), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
+  const { done, strip, disc, flake } = weave(toScreen, toWorld, view.scale, sides[0].inside), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
   if (demo) return done();
   leeches(strip, now, still, dt);
   if (isSite(run.vessel)) site.draw(strip, disc, dt);
@@ -1434,12 +1495,12 @@ function veins(back, dt) {
       const leech = run.gifts[LEECH], grown = drunkTo[p];
       for (let k = 0; leech && k < 3 + leech; k++) {
         const far = (15 + ((k * 7) % 5) * 2.4) * (0.7 + 0.2 * leech) * grown;
-        if (far > 2) taproot(strip, INSIDE[foe], { x: tip[0], y: tip[1], way: way + (k - 1 - leech / 2) * 0.72, long: far, thick: 1.5, n: k + p, now, still });
+        if (far > 2) taproot(strip, sides[0].inside, sides[foe].inside, { x: tip[0], y: tip[1], way: way + (k - 1 - leech / 2) * 0.72, long: far, thick: 1.5, n: k + p, now, still });
       }
     }
     if (run.gifts[BACKDRAFT]) for (let i = 2; i < N - 8; i += 3) disc(...spine[i], 13, { what: 'glow', tint: [1, 0.36, 0.05], fade: 0.15 + 0.04 * Math.sin(now * 9 + i) });
     const pull = latched && run.gifts[RAM] && heart(p, HEART.vx) * ux + heart(p, HEART.vy) * uy > 14 ? 1 : 0;
-    strip(spine, proboscis(INSIDE[foe], { long, tight, strain, front: drunkTo[p], gulps: gulps[p], torn: !!lost }), { tight, horn: heart(p, HEART.callus) > 0 ? 1 : 0, reel: pull });
+    strip(spine, proboscis(sides[0].inside, sides[foe].inside, { long, tight, strain, front: drunkTo[p], gulps: gulps[p], torn: !!lost }), { tight, horn: heart(p, HEART.callus) > 0 ? 1 : 0, reel: pull });
     if (latched) lines[p] = { spine, long, foe };
   }
   for (const b of broken) {
@@ -1448,7 +1509,7 @@ function veins(back, dt) {
     const k = Math.min(1, b.age / 0.42), from = Math.round(b.spine.length * (0.52 + 0.40 * k * k)), rest = b.spine.slice(from).reverse();
     if (k >= 1 || rest.length < 3) continue;
     const whip = rest.map(([x, y], i) => { const t = i / rest.length, off = still * Math.sin(t * 7 + b.age * 50) * 7 * (1 - k) * t; return [x + off, y - off * 0.6]; });
-    strip(whip.reverse(), proboscis(INSIDE[b.foe], { long: b.long, front: 0.9 }), { fade: 1 - k ** 3 });
+    strip(whip.reverse(), proboscis(sides[0].inside, sides[b.foe].inside, { long: b.long, front: 0.9 }), { fade: 1 - k ** 3 });
   }
   while (broken[0]?.age > 0.7) broken.shift();
   for (const s of spray) {
@@ -1489,7 +1550,7 @@ function drawHeart(p, back) {
     pen.globalAlpha = failing;
     pen.strokeStyle = 'rgb(10 5 8 / .6)';
     pen.beginPath(); pen.arc(x, y, u * 13, 0, 7); pen.stroke();
-    pen.strokeStyle = SIDES[p].ring;
+    pen.strokeStyle = sides[p].ring;
     pen.beginPath(); pen.arc(x, y, u * 13, -Math.PI / 2, -Math.PI / 2 + left * Math.PI * 2); pen.stroke();
     pen.globalAlpha = 1;
   }
@@ -1501,11 +1562,11 @@ function drawHeart(p, back) {
   pen.rotate(Math.max(-0.35, Math.min(0.35, turnOut(vx, vy)[0] * 0.0025)));
   // A soft dark halo lifts the heart off its own blood.
   const halo = pen.createRadialGradient(0, 0, size * 0.2, 0, 0, size * 0.68);
-  halo.addColorStop(0, SIDES[p].halo);
+  halo.addColorStop(0, sides[p].halo);
   halo.addColorStop(1, 'rgb(0 0 0 / 0)');
   pen.fillStyle = halo;
   pen.beginPath(); pen.arc(0, 0, size * 0.68, 0, 7); pen.fill();
-  for (const [img, alpha] of [[ART[p][0], 1], [ART[p][1], failing]]) {
+  for (const [img, alpha] of [[portraits(p)[0], 1], [portraits(p)[1], failing]]) {
     if (alpha <= 0 || !img.complete || !img.naturalWidth) continue;
     pen.globalAlpha = alpha;
     pen.drawImage(img, -size / 2, -size / 2, size, size);
@@ -1513,7 +1574,7 @@ function drawHeart(p, back) {
   if (heart(p, HEART.clashWait) > 0.75) {
     pen.globalAlpha = 0.6;
     pen.globalCompositeOperation = 'lighter';
-    pen.drawImage(ART[p][0], -size / 2, -size / 2, size, size);
+    pen.drawImage(portraits(p)[0], -size / 2, -size / 2, size, size);
   }
   pen.restore();
   if (p === 0 && !demo && charge <= 0) {
@@ -1528,7 +1589,7 @@ function drawClot(p, x, y) {
   if (clot < 0.08 || match(MATCH.phase) !== PLAYING) return;
   const r = u * (17.5 - clot), span = (Math.PI / 3) * (0.2 + 0.68 * clot);
   pen.lineCap = 'butt';
-  for (const [w, c] of [[2.6, 'rgb(20 8 10 / .7)'], [1.5, SIDES[p].light]]) {
+  for (const [w, c] of [[2.6, 'rgb(20 8 10 / .7)'], [1.5, sides[p].light]]) {
     pen.lineWidth = u * w;
     pen.strokeStyle = c;
     pen.globalAlpha = 0.25 + 0.65 * clot;
@@ -1550,7 +1611,7 @@ function drawRush(p, x, y) {
   if (rush <= 0 || v < 1) return;
   const ux = vx / v, uy = vy / v;
   pen.lineCap = 'round';
-  for (const [w, c] of [[2.4, 'rgb(20 8 10 / .55)'], [1.2, SIDES[p].light]]) {
+  for (const [w, c] of [[2.4, 'rgb(20 8 10 / .55)'], [1.2, sides[p].light]]) {
     pen.strokeStyle = c;
     pen.lineWidth = u * w;
     pen.globalAlpha = 0.85 * rush;
@@ -1576,7 +1637,7 @@ function drawEdges() {
     // Where the line from the middle of the screen to them crosses its edge.
     const k = Math.min(dx > 0 ? (W - midX) / dx : dx < 0 ? -midX / dx : 9, dy > 0 ? (H - midY) / dy : dy < 0 ? (top - midY) / dy : 9);
     const ex = midX + dx * k, ey = midY + dy * k, r = short * (0.16 + 0.17 * near + 0.05 * charge) * (1 + pulse * 0.10);
-    const glow = pen.createRadialGradient(ex, ey, 0, ex, ey, r), [a, b, c] = SIDES[p].edge;
+    const glow = pen.createRadialGradient(ex, ey, 0, ex, ey, r), [a, b, c] = sides[p].edge;
     for (const [at, alpha] of [[0, 0.95], [0.25, 0.70], [0.55, 0.26], [1, 0]]) glow.addColorStop(at, `rgb(${a} ${b} ${c} / ${Math.min(1, alpha * (0.6 + 0.4 * near + 0.3 * charge))})`);
     pen.fillStyle = glow;
     pen.fillRect(ex - r, ey - r, r * 2, r * 2);
@@ -1734,7 +1795,7 @@ function works(back, dt) {
     holes: run.vessel === DRAIN ? [WIDTH / 2, HEIGHT / 2, 7.4] : run.vessel === SYRINGE && !(view.turned && match(MATCH.phase) === TIPPING) ? [WIDTH / 2 + needle * 144, HEIGHT / 2, 5] : drains,
     plunger: [match(MATCH.press), needle],
     warned: [...armWay(match(MATCH.arm)), match(MATCH.warn)], flushed: [...armWay(match(MATCH.flushing)), match(MATCH.surge)],
-    glory, thick: run.thick && !demo ? 1 : 0, callus: [shell, twinned() ? twinShell : -1], vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
+    dye: sides[0].kind, glory, thick: run.thick && !demo ? 1 : 0, callus: [shell, twinned() ? twinShell : -1], vessel: run.vessel, squeeze: match(MATCH.squeeze), spin: turned, down: view.turned ? [-1, 0] : [0, 1],
     acid: puddles(), teeth: teeth(back), veins: veins(back, dt), ember: run.gifts[BACKDRAFT] && !demo ? 1 : 0, collars: run.gifts[PROBOSCIS] > 1 ? 1 : 0,
     places: isSite(run.vessel) && !demo ? site.places() : [], rush: [ran += match(MATCH.rushing) * dt * (run.vessel === ARTERY ? 1 : 0), Math.min(1, match(MATCH.rushing) / 178)],
     pipes: list(match(MATCH.pipes), 4, blood.duel_pipe).flat(), gates: gates.flatMap((g) => g.slice(0, 4)), gap: gates.map((g) => g[4]),
@@ -1798,7 +1859,7 @@ function drawMarks(back, dt) {
   pen.globalAlpha = 1;
   for (const f of fallen) {
     f.age += dt;
-    const t = f.age / 0.8, [x, y] = toScreen(f.x, f.y), size = Math.max(u * 19, 30 * dpr) * (1 - t * 0.55), img = ART[f.p][1];
+    const t = f.age / 0.8, [x, y] = toScreen(f.x, f.y), size = Math.max(u * 19, 30 * dpr) * (1 - t * 0.55), img = portraits(f.p)[1];
     if (t >= 1 || !img.naturalWidth) continue;
     pen.globalAlpha = 1 - t * t;
     pen.save();
@@ -1825,7 +1886,7 @@ function drawMarks(back, dt) {
     const [x, y0] = toScreen(f.x, f.y), size = Math.max(u * 10, 21 * dpr);
     // They rise clear of the heart, whichever way the basin is turned.
     let y = Math.max(view.y + size, y0 - u * (f.lift + (1 - (1 - t) ** 2) * 11) - (f.nudge ?? 0));
-    const color = f.icon === 'burst' ? '#ffc65a' : f.icon ? '#d9ccc4' : f.p > 0 ? SIDES[f.p].light : f.good ? '#fff6ee' : '#ff7b7f';
+    const color = f.icon === 'burst' ? '#ffc65a' : f.icon ? '#d9ccc4' : f.p > 0 ? sides[f.p].light : f.good ? '#fff6ee' : '#ff7b7f';
     pen.globalAlpha = Math.min(1, (1 - t) * 2.2);
     pen.font = `italic 700 ${size}px "Bodoni Moda", Georgia, serif`;
     pen.textAlign = 'center';
@@ -1890,8 +1951,8 @@ function showGifts() {
   $('theirs').replaceChildren(...rivals.flatMap((p) => GIFTS.flatMap((_, k) => {
     const n = demo ? 0 : blood.duel_gift(world, p, k);
     if (!n) return [];
-    const li = relic(`art/${GIFTS[k].art}.webp`, n, `${SIDES[p].name} has ${GIFTS[k].name}: ${GIFTS[k].theirs}`);
-    li.style.setProperty('--ring', SIDES[p].ring);
+    const li = relic(`art/${GIFTS[k].art}.webp`, n, `${sides[p].name} has ${GIFTS[k].name}: ${GIFTS[k].theirs}`);
+    li.style.setProperty('--ring', sides[p].ring);
     return [li];
   })));
 }
@@ -1901,10 +1962,10 @@ function buildScores() {
   $('rivals').replaceChildren(...rivals.map((p) => {
     const el = document.createElement('div'), img = new Image(), b = document.createElement('b'), name = document.createElement('span');
     el.className = 'score rival';
-    img.src = `art/${SIDES[p].art}.webp`;
-    img.alt = SIDES[p].name;
+    img.src = `art/${sides[p].art}.webp`;
+    img.alt = sides[p].name;
     b.id = `held-${p}`;
-    name.textContent = SIDES[p].name;
+    name.textContent = sides[p].name;
     name.ariaHidden = 'true';
     el.append(crown.cloneNode(true), b, name, img);
     return el;
@@ -1922,7 +1983,7 @@ function buildScores() {
   $('vial').replaceChildren(...['you', 'loose', 'empty', ...rivals].map((k) => {
     const i = document.createElement('i');
     i.id = `vial-${k}`;
-    if (SIDES[k]) i.style.background = SIDES[k].vial;
+    if (k === 'you' || sides[k]) i.style.background = sides[k === 'you' ? 0 : k].vial;
     return i;
   }));
   $('route').replaceChildren(...TIERS.map((_, n) => {
@@ -1953,7 +2014,7 @@ function offerSpouts() {
     blood.duel_start(spare, 1, v, run.carried, 50, view.turned ? 1 : 0, 0, 0);
     views();
     const { land: size } = survey(spare);
-    const who = SIDES.map((_, p) => p).filter((p) => blood.duel_heart(spare, p, HEART.active)).map((p) => ({ x: blood.duel_heart(spare, p, HEART.x), y: blood.duel_heart(spare, p, HEART.y), img: ART[p][0] }));
+    const who = sides.map((_, p) => p).filter((p) => blood.duel_heart(spare, p, HEART.active)).map((p) => ({ x: blood.duel_heart(spare, p, HEART.x), y: blood.duel_heart(spare, p, HEART.y), img: portraits(p)[0] }));
     const picture = portrait((x, y) => blood.duel_wall(spare, x, y), size, who, view.turned, 2 * dpr), el = card(n, VESSELS[v].name, VESSELS[v].rule);
     const [x, y] = fromMiddle(two ? (n ? apart : -apart) : 0, view.turned ? -78 : -36);
     el.style.left = `${x / dpr}px`;
@@ -2226,7 +2287,7 @@ function loop(now) {
   if (camera.roams) { const [x, y, w, h] = inSight(0); blood.duel_view(world, x + w / 2, y + h / 2, w / 2, h / 2); }
   const onTitle = screen === 'title', beating = calm.matches ? 0 : 0.34;
   const amount = calm.matches ? +onTitle : 1 - (1 - title.amount) ** 2;
-  const rings = SIDES.flatMap((_, p) => [heart(p, HEART.x), heart(p, HEART.y), sinceBeat, heart(p, HEART.active) * beating]);
+  const rings = sides.flatMap((_, p) => [heart(p, HEART.x), heart(p, HEART.y), sinceBeat, heart(p, HEART.active) * beating]);
   renderer.draw(views(), back, view, calm.matches || onTitle ? 0 : flash, still || freeze > 0, rings, {
     amount, veil: 0.7 * (onTitle ? amount : amount ** 4), draining: !onTitle, time: calm.matches ? 0 : now / 1000,
     hearts: title.page.hearts.flatMap((at) => [...at, sinceBeat, beating]),

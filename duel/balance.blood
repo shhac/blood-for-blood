@@ -6,14 +6,14 @@ namespace duel.balance
 pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
     let args = std.os.args()
     if args.len() < 4 {
-        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim|vessel) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT] [CARRIED] [STYLE] [GIFTS]\n")?
+        std.sys.Stdio.write_out("usage: balance (duel|escape|solo|aim|vessel) KIND FIRST_SEED ROUNDS [RIVAL_SKILL_PERCENT] [CARRIED] [STYLE] [GIFTS] [HUMOUR]\n")?
         return
     }
     let kind: u32 = std.num.parse_u64(args[1])?.to_u32()
     let first: u64 = std.num.parse_u64(args[2])?
     let rounds: u64 = std.num.parse_u64(args[3])?
     let skill: f32 = if args.len() > 4 { std.num.parse_u64(args[4])?.to_f32() / 100.0 } else { 0.8 }
-    let line = if args[0] == "campaign" { campaign(first, kind) } else if args[0] == "bleed" {
+    let line = if args[0] == "campaign" { campaign(first, kind, if args.len() > 4 { std.num.parse_u64(args[4])?.to_u32() } else { 0 }) } else if args[0] == "bleed" {
         let carried: u32 = if args.len() > 5 { std.num.parse_u64(args[5])?.to_u32() } else { 450 }
         let gifts: u64 = if args.len() > 7 { std.num.parse_u64(args[7])? } else { 0 }
         bleeding(kind, first, rounds, skill, carried, gifts)
@@ -26,7 +26,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.
         let style: u32 = if args.len() > 6 { std.num.parse_u64(args[6])?.to_u32() } else { 4 }
         // One digit for each power-up, in the order of gifts.blood. A 1 in front thickens your blood.
         let gifts: u64 = if args.len() > 7 { std.num.parse_u64(args[7])? } else { 0 }
-        vessels(kind, first, rounds, skill, carried, style, gifts)
+        let nature: u32 = if args.len() > 8 { std.num.parse_u64(args[8])?.to_u32() } else { 0 }
+        vessels(kind, first, rounds, skill, carried, style, gifts, nature)
     } else {
         "solo style $kind skill ${(skill * 100.0).to_u64()} ${wins_with(kind, first, rounds, skill)}\n"
     }
@@ -388,7 +389,7 @@ priv fn ram(w: duel.World, plain: duel.Input, foe: u64, style: u32, f: u64) -> d
 
 /// How a player fares in one vessel, and what each side ends up holding. Style 4 is casual, 0 never
 /// touches anything, 1 only swims, 3 stands still but keeps firing, and 2 and 5 smash.
-priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, style: u32, gifts: u64) -> str {
+priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, style: u32, gifts: u64, nature: u32) -> str {
     let won: [u64; 5] = [0; 5]
     let held: [u64; 5] = [0; 5]
     let early: u64 = 0
@@ -406,6 +407,7 @@ priv fn vessels(vessel: u32, first: u64, rounds: u64, skill: f32, carried: u32, 
         let w = duel.World.start(s + 900, vessel, carried, 0)
         for p: u64 in 1..duel.RIVALS { if w.hearts[p].active == 1 { w.add_rival(p, skill) } }
         w.arm_rivals()
+        w.become(nature)
         let left: u64 = gifts
         for k: u64 in 0..duel.GIFTS {
             w.give(0, duel.GIFTS - 1 - k, (left % 10).to_u32())
@@ -541,7 +543,7 @@ priv fn set_skill(v: u32) -> f32 {
 
 /// One whole run with random turnings: levels, jars and the last way out. `kind` 0 is the casual
 /// player and 1 lets a skilled CPU play your side.
-priv fn campaign(seed: u64, kind: u32) -> str {
+priv fn campaign(seed: u64, kind: u32, nature: u32) -> str {
     let dice = duel.World.basin(seed * 7919 + 13)
     let second: [u32; 4] = [1, 2, 3, 9]
     let third: [u32; 4] = [4, 5, 6, 10]
@@ -564,6 +566,7 @@ priv fn campaign(seed: u64, kind: u32) -> str {
             let w = duel.World.start(seed * 97 + (stage * 2 + tries).to_u64() + 5000, v, brought, 0)
             for p: u64 in 1..duel.RIVALS { if w.hearts[p].active == 1 { w.add_rival(p, set_skill(v)) } }
             w.arm_rivals()
+            w.become(nature)
             for k: u64 in 0..duel.GIFTS { w.give(0, k, gifts[k]) }
             if thick { w.thicken(0) }
             if kind == 1 { w.add_rival(0, 0.9) }

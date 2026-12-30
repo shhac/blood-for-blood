@@ -91,6 +91,7 @@ pub fn World.part(mut w: World) {
     // It's the same blood, so it does the same things. A second heart only beats for you.
     for k: u64 in 0..GIFTS { w.gifts[TWIN * GIFTS + k] = if k == SECOND { 0 } else { w.gifts[k] } }
     w.thick[TWIN] = w.thick[0]
+    w.nature[TWIN] = w.nature[0]
     w.add_rival(TWIN, if w.gifts[KINDRED] > 1 { VETERAN } else { NOVICE })
     w.brains[TWIN].temper = GUARD
     w.count_held()

@@ -80,17 +80,29 @@ const FULL_VS = `#version 300 es
 layout(location=0) in vec2 corner;
 void main() { gl_Position = vec4(corner, 0.0, 1.0); }`;
 
+const DYED = `// Shares of the four sides, from sides to colours: whichever humour you are swaps places with red.
+uniform int dye;
+vec4 dyed(vec4 s) {
+  if (dye == 0) return s;
+  float yours = s.x;
+  s.x = s[dye];
+  s[dye] = yours;
+  return s;
+}
+`;
+
 const STAIN_FS = `#version 300 es
 precision highp float;
-uniform sampler2D field, rest; uniform float gain; uniform vec2 size, world; uniform vec4 seen; uniform float fade; uniform bool title;
+${DYED}uniform sampler2D field, rest; uniform float gain; uniform vec2 size, world; uniform vec4 seen; uniform float fade; uniform bool title;
 out vec4 color;
 void main() {
   if (fade > 0.0) { color = vec4(1.0 / 255.0); return; }
   vec2 at = title ? gl_FragCoord.xy / size : (gl_FragCoord.xy / size * world - seen.xy) / seen.zw;
   vec4 f = texture(field, at) / gain;
   vec2 o = title ? vec2(0.0) : texture(rest, at).rg / gain;
-  // One channel for each side. Loose blood dries like a thin smear of yours.
+  // One channel for each colour. Loose blood dries like a thin smear of red.
   vec4 s = smoothstep(0.55, 1.6, vec4(f.rg, o)) * 0.42;
+  if (!title) s = dyed(s);
   s.r = max(s.r, smoothstep(0.55, 1.6, f.b) * 0.17);
   color = s;
 }`;
@@ -311,7 +323,7 @@ vec2 ripple(vec2 w, vec4 h) {
   return q / r * cos(front * 0.62) * exp(-front * front * 0.012) * exp(-h.z * 2.6) * h.w;
 }
 
-${ROOM}
+${DYED}${ROOM}
 vec2 ring(vec2 q, float r) {
   float x = length(q) - r;
   return normalize(q + 0.001) * x * exp(-x * x * 1.6);
@@ -711,9 +723,8 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   vec3 crimson = mix(vec3(0.88, 0.075, 0.09), vec3(0.50, 0.004, 0.028), deep);
   crimson *= 1.0 + streak * 0.07 * deep;
   crimson.r += max(streak, 0.0) * 0.03 * deep;
-  crimson *= mix(vec3(1.0), vec3(0.86, 0.80, 1.25), rich);
   vec3 ink = mix(vec3(0.20, 0.16, 0.25), vec3(0.030, 0.022, 0.046), smoothstep(0.0, 0.75, deep));
-  // The rival's blood has an oily film that turns violet and teal with the angle and the flow.
+  // Black bile has an oily film that turns violet and teal with the angle and the flow.
   float film = n.x * 1.9 - n.y * 1.3 + streak * 1.15 + time * 0.05;
   vec3 oil = 0.5 + 0.5 * cos(6.2832 * (film + vec3(0.02, 0.36, 0.72)));
   oil = mix(vec3(0.42, 0.30, 0.78), oil * vec3(0.62, 0.62, 0.95), 0.55);
@@ -722,7 +733,8 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   // Yellow bile is syrupy and lit from within. Phlegm is cold and a little milky.
   vec3 bile = mix(vec3(0.98, 0.74, 0.20), vec3(0.70, 0.36, 0.015), deep) * (1.0 + streak * 0.10 * deep);
   vec3 phlegm = mix(vec3(0.56, 0.80, 0.86), vec3(0.05, 0.30, 0.46), deep) * (1.0 + streak * 0.14 * deep);
-  vec3 body = crimson * share.r + ink * share.g + loose * share.b + bile * extra.x + phlegm * extra.y;
+  vec4 hue = dyed(vec4(share.rg, extra));
+  vec3 body = (crimson * hue.x + ink * hue.y + bile * hue.z + phlegm * hue.w) * mix(vec3(1.0), vec3(0.86, 0.80, 1.25), rich) + loose * share.b;
 
   // Where two sides press together, the front line goes dark.
   float a = max(max(f.r, max(f.g, f.b)), max(o.r, o.g));
@@ -733,11 +745,11 @@ vec3 liquid(vec2 w, vec4 f, float t) {
   body *= 0.48 + 0.72 * max(dot(n, l), 0.0);
   // Light passes through thin edges on the far side and glows.
   float through = (1.0 - deep) * smoothstep(0.0, 0.8, dot(n.xy, -light));
-  body += (vec3(0.75, 0.09, 0.06) * share.r + vec3(0.16, 0.09, 0.30) * share.g + vec3(0.50, 0.22, 0.18) * share.b + vec3(0.80, 0.46, 0.06) * extra.x + vec3(0.16, 0.42, 0.50) * extra.y) * through * 0.75;
+  body += (vec3(0.75, 0.09, 0.06) * hue.x + vec3(0.16, 0.09, 0.30) * hue.y + vec3(0.80, 0.46, 0.06) * hue.z + vec3(0.16, 0.42, 0.50) * hue.w + vec3(0.50, 0.22, 0.18) * share.b) * through * 0.75;
   vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
   float fresnel = 0.55 + 0.45 * pow(1.0 - n.z, 1.5);
   body += room(r) * fresnel;
-  body += vec3(0.42, 0.36, 0.46) * smoothstep(0.02, 0.75, dot(r.xy, light)) * (0.06 + 0.26 * share.g);
+  body += vec3(0.42, 0.36, 0.46) * smoothstep(0.02, 0.75, dot(r.xy, light)) * (0.06 + 0.26 * hue.y);
   body += pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 160.0) * 0.35;
   // A thread of gold runs round the edge of thick blood.
   float thread = smoothstep(EDGE + 0.10, EDGE + 0.22, t) * (1.0 - smoothstep(EDGE + 0.42, EDGE + 0.62, t)) * smoothstep(0.75, 0.95, share.r) * thick;
@@ -806,7 +818,8 @@ vec3 tooth(vec2 w, vec4 f, vec3 under) {
     float seam = abs(f.z * fangLook[i].x * pow(1.0 - up, 0.75) - (sin(up * 17.0 + f.w * 2.0) * 0.55 + sin(up * 41.0 + f.w) * 0.22));
     china = mix(china, GOLD * (0.6 + 0.8 * lit), (1.0 - smoothstep(0.14, 0.14 + max(px * 1.5, 0.18), seam)) * smoothstep(0.20, 0.34, up) * (1.0 - smoothstep(0.62, 0.80, up)));
   }
-  vec3 wet = mix(vec3(0.50, 0.004, 0.028), vec3(0.80, 0.05, 0.07), lit) * (0.55 + 0.65 * lit);
+  vec4 root = dyed(vec4(1.0, 0.0, 0.0, 0.0));
+  vec3 wet = (mix(vec3(0.50, 0.004, 0.028), vec3(0.80, 0.05, 0.07), lit) * root.x + mix(vec3(0.05, 0.035, 0.09), vec3(0.24, 0.16, 0.42), lit) * root.y + mix(vec3(0.66, 0.33, 0.01), vec3(0.98, 0.66, 0.12), lit) * root.z + mix(vec3(0.05, 0.28, 0.42), vec3(0.34, 0.66, 0.78), lit) * root.w) * (0.55 + 0.65 * lit);
   float red = max(1.0 - smoothstep(0.06, 0.26, up + (grain - 0.5) * 0.16), fangLook[i].z * smoothstep(0.95 - 0.75 * fangLook[i].z, 1.05 - 0.55 * fangLook[i].z, up + (streak - 0.5) * 0.34));
   vec3 body = mix(china, wet, red);
   body += room(reflect(vec3(0.0, 0.0, -1.0), n)) * mix(0.42, 0.55, red) + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 120.0) * 0.5;
@@ -985,7 +998,7 @@ in vec2 w; in vec2 side; in vec2 norm; in vec4 look; in vec3 tint; in vec4 more;
 out vec4 color;
 const float EDGE = 0.62;
 const vec3 GOLD = vec3(0.83, 0.60, 0.25);
-${NOISE}${BONEWORK}${ROOM}
+${NOISE}${BONEWORK}${DYED}${ROOM}
 void main() {
   float full = look.x, bone = look.y, tight = look.z, horn = look.w, kind = more.x, reel = more.y, fade = more.z, half_ = max(more.w, 0.1);
   vec2 at = (w - seen.xy) / seen.zw;
@@ -997,7 +1010,8 @@ void main() {
   // A leech's roots melt out of your blood, and show nowhere but in a rival's.
   if (kind < -0.5) fade *= under * (1.0 - 0.9 * mine);
   // The colour of whatever pool this is under.
-  vec3 pool = (f.r * vec3(0.60, 0.012, 0.035) + f.g * vec3(0.060, 0.042, 0.10) + f.b * vec3(0.70, 0.29, 0.28) + o.r * vec3(0.80, 0.44, 0.03) + o.g * vec3(0.07, 0.36, 0.52)) / t;
+  vec4 hue = dyed(vec4(f.rg, o.rg));
+  vec3 pool = (hue.x * vec3(0.60, 0.012, 0.035) + hue.y * vec3(0.060, 0.042, 0.10) + hue.z * vec3(0.80, 0.44, 0.03) + hue.w * vec3(0.07, 0.36, 0.52) + f.b * vec3(0.70, 0.29, 0.28)) / t;
   vec3 l = normalize(vec3(light, 0.85));
   if (kind > 16.5) {
     // A nerve's long arm: beads of sheath, with sparks running down it once it's joined up.
@@ -1454,6 +1468,7 @@ export function makeRenderer(canvas) {
       gl.uniform1i(mark.u.field, 0);
       gl.uniform1i(mark.u.rest, 3);
       gl.uniform1i(mark.u.title, 0);
+      gl.uniform1i(mark.u.dye, works.dye);
       gl.uniform1f(mark.u.gain, gain);
       gl.uniform2f(mark.u.size, stain.w, stain.h);
       gl.uniform2f(mark.u.world, land.wide, land.high);
@@ -1518,6 +1533,7 @@ export function makeRenderer(canvas) {
     gl.uniform2f(look.u.grid, land.cols, land.rows);
     gl.uniform4fv(look.u.seen, seen);
     gl.uniform1i(look.u.vessel, works.vessel);
+    gl.uniform1i(look.u.dye, works.dye);
     gl.uniform1f(look.u.thick, works.thick);
     gl.uniform2fv(look.u.callus, works.callus);
     gl.uniform1i(look.u.pipeCount, works.pipes.length / 4);
@@ -1566,6 +1582,7 @@ export function makeRenderer(canvas) {
       gl.useProgram(vein.p);
       gl.uniform1i(vein.u.field, 0);
       gl.uniform1i(vein.u.rest, 3);
+      gl.uniform1i(vein.u.dye, works.dye);
       gl.uniform4fv(vein.u.seen, seen);
       gl.uniform2f(vein.u.screen, canvas.width, canvas.height);
       gl.uniform2f(vein.u.light, -0.65, -0.76);
@@ -1590,6 +1607,7 @@ export function makeRenderer(canvas) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, over.tex);
     gl.uniform1i(look.u.floating, 1);
+    gl.uniform1i(look.u.dye, 0);
     gl.uniform4fv(look.u['hearts[0]'], title.hearts);
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.FUNC_ADD);

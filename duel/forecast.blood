@@ -85,7 +85,7 @@ pub fn World.forecast(w: World, p: u64, aim_x: f32, aim_y: f32, power: f32) -> F
         let across: f32 = ((ax + foe.vx * late) * uy - (ay + foe.vy * late) * ux).abs()
         if along >= 0.0 && along < range && across < 4.2 + along * (0.07 - 0.035 * power) {
             slices[(along / 6.0).to_u64()] += 1.0
-            holds[(along / 6.0).to_u64()] += grip(foe.clot)
+            holds[(along / 6.0).to_u64()] += grip(foe.clot) * w.clings(o.to_u64() - 1)
         }
     }
     let heart_at: f32 = 1.0e9

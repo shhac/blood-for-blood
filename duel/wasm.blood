@@ -23,6 +23,10 @@ pub fn duel_start(mut w: duel.World, seed: u32, vessel: u32, carried: u32, skill
     if pour == 1 { w.pour_in() }
 }
 
+/// Makes you one of the other humours, in a duel that's just started: see humour.blood.
+@export("duel_become")
+pub fn duel_become(mut w: duel.World, kind: u32) { w.become(kind) }
+
 /// Makes a duel that's just started a practice round.
 @export("duel_practice")
 pub fn duel_practice(mut w: duel.World) { w.go_easy() }
@@ -393,6 +397,7 @@ pub fn root(flag: u32) -> f32 {
     duel_view(mut w, 0.0, 0.0, 0.0, 0.0)
     duel_give(mut w, 0, 0, 0)
     duel_thicken(mut w, 1)
+    duel_become(mut w, 1)
     odd *= duel_hole(w, 0, 2) + duel_vein(w, 0, 3) + duel_jar(w, 0, 2) + duel_kink(w, 0, 0, 1) + duel_swerve(w, 9.0) + duel_jaw(w, 0, 5) + duel_puddle(w, 0, 3)
     odd *= duel_stitch(w, 0, 2) + duel_germ(w, 0, 4) + duel_shard(w, 0, 0)
     odd *= duel_wired(w, 0).to_f32()

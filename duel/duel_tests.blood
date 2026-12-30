@@ -677,7 +677,7 @@ test "rivals bring a power-up of their own, but not to the Basin" {
     let heart = World.start(9, HEART, 600, 0)
     heart.arm_rivals()
     for p: u64 in 1..RIVALS {
-        assert basin.gift(p, signature(p)) == 0.0 && heart.gift(p, signature(p)) == 1.0
+        assert basin.gift(p, signature(p.to_u32())) == 0.0 && heart.gift(p, signature(p.to_u32())) == 1.0
     }
 }
 
@@ -1489,4 +1489,75 @@ test "in the Basin a rival that's well ahead leaves loose blood for a person, bu
     w.add_rival(0, 0.45)
     w.hearts[1].held = w.hearts[0].held + SATED + 1
     assert !w.full_up()
+}
+
+test "playing as another humour leaves its place among the rivals to blood" {
+    let w = World.start(4, HEART, 500, 0)
+    for p: u64 in 1..RIVALS { w.add_rival(p, 0.5) }
+    w.arm_rivals()
+    w.become(YELLOW_BILE)
+    assert w.nature[0] == YELLOW_BILE
+    assert w.gift(2, RAM) == 1.0 && w.gift(2, BACKDRAFT) == 0.0 && w.gift(1, TITHE) == 1.0
+    assert w.brains[2].temper == BOLD && w.brains[3].temper == SLOW
+    // In the Basin nobody has anything yet, blood included.
+    let basin = World.start(4, BASIN, 500, 0)
+    basin.arm_rivals()
+    basin.become(BLACK_BILE)
+    assert basin.gift(1, RAM) == 0.0
+}
+
+/// How many drops six full shots knock out of side 1, when you're `mine` and it's as hard to hurt as `theirs`.
+priv fn struck_by(mine: u32, theirs: u32) -> u32 {
+    let hits: u32 = 0
+    for seed: u64 in 12..18 { hits += struck_once(seed, mine, theirs) }
+    hits
+}
+
+priv fn struck_once(seed: u64, mine: u32, theirs: u32) -> u32 {
+    let w = World.basin(seed)
+    w.nature[0] = mine
+    w.nature[1] = theirs
+    // From a little further off each time, since a drop only ever knocks a whole one loose.
+    w.inputs[0] = Input { move_x: 1.0, move_y: 0.0, aim_x: 1.0, aim_y: 0.0, fire: 0 }
+    while w.hearts[1].x - w.hearts[0].x > 90.0 + 5.0 * (seed - 12).to_f32() { w.frame() }
+    w.inputs[0] = Input { move_x: 0.0, move_y: 0.0, aim_x: 1.0, aim_y: 0.0, fire: 1 }
+    w.play(60)
+    w.inputs[0].fire = 0
+    w.play(50)
+    w.hits
+}
+
+test "yellow bile hits hardest and bleeds most, phlegm hits softest and black bile bleeds least" {
+    let plain: u32 = struck_by(SANGUINE, SANGUINE)
+    assert struck_by(YELLOW_BILE, SANGUINE) > plain && struck_by(PHLEGM, SANGUINE) < plain
+    assert struck_by(SANGUINE, YELLOW_BILE) > plain && struck_by(SANGUINE, BLACK_BILE) < plain
+}
+
+test "yellow bile charges sooner, black bile swims slower and phlegm drinks from further off" {
+    let charge: [f32; 4] = [0.0; 4]
+    let far: [f32; 4] = [0.0; 4]
+    for kind: u64 in 0..4 {
+        let w = World.basin(3)
+        w.become(kind.to_u32())
+        let y: f32 = w.hearts[0].y
+        w.inputs[0] = Input { move_x: 0.0, move_y: 1.0, aim_x: 1.0, aim_y: 0.0, fire: 0 }
+        w.play(30)
+        far[kind] = w.hearts[0].y - y
+        w.inputs[0].fire = 1
+        w.play(20)
+        charge[kind] = w.hearts[0].charge
+    }
+    assert charge[2] > charge[0] * 1.3 && charge[1] == charge[0]
+    assert far[1] < far[0] * 0.95 && far[3] == far[0]
+    let w = World.basin(3)
+    w.become(PHLEGM)
+    assert w.thirst(0) > 1.3 && w.thirst(1) == 1.0
+}
+
+test "your twin is made of what you're made of" {
+    let w = World.start(6, STAR, 560, 0)
+    w.become(BLACK_BILE)
+    w.give(0, KINDRED, 1)
+    w.play(5)
+    assert w.twinned() && w.nature[TWIN] == BLACK_BILE && w.clings(TWIN) == w.clings(0)
 }

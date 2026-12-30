@@ -19,11 +19,16 @@ pub const SLOW: u32 = 2
 /// Your twin's: it keeps close to you.
 pub const GUARD: u32 = 3
 
+/// Blood, when it's a rival, would sooner run at you than shoot.
+pub const BOLD: u32 = 4
+
+pub fn temper(kind: u32) -> u32 { if kind == SANGUINE { BOLD } else if kind == YELLOW_BILE { HOT } else if kind == PHLEGM { SLOW } else { WARY } }
+
 /// Puts the CPU in charge of a side, with `skill` from 0 to 1.
 pub fn World.add_rival(mut w: World, p: u64, skill: f32) {
     w.brains[p].on = 1
     w.brains[p].skill = skill
-    w.brains[p].temper = if p == 2 { HOT } else if p == 3 { SLOW } else { WARY }
+    w.brains[p].temper = if p == 0 { WARY } else { temper(p.to_u32()) }
     w.brains[p].aim_error = 0.40 - 0.18 * skill
     w.brains[p].shot_wait = w.random(1.2, 2.2)
     w.brains[p].spin = if w.random(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 }
@@ -137,7 +142,7 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         // Shots do little to a clot, so it takes a run at one, and yellow bile needs no excuse.
         // The Basin is for learning in, so nobody there smashes you or dodges when you try it.
         let bold: f32 = if w.vessel == BASIN || b.temper == GUARD { 0.0 } else { b.skill }
-        let itch: f32 = if siege { 0.2 } else if foe.clot > 0.9 { 0.12 * bold } else if b.temper == HOT { 0.03 * bold } else { 0.0 }
+        let itch: f32 = if siege { 0.2 } else if foe.clot > 0.9 { 0.12 * bold } else if b.temper == HOT { 0.03 * bold } else if b.temper == BOLD { 0.07 * bold } else { 0.0 }
         if open && d > 60.0 && d < 140.0 && me.charge <= 0.0 && me.held > 150 && w.random(0.0, 1.0) < itch { b.ram = 1.5 }
         if w.random(0.0, 1.0) < 0.06 { b.spin = 0.0 - b.spin }
     }

@@ -1,0 +1,49 @@
+/// The four humours. You start as blood, and beating the Heart lets you play as the others, one at a time.
+/// Each is made of different stuff, so it asks to be played differently. Whichever one you are, its place
+/// among the rivals goes to blood.
+namespace duel
+
+pub const SANGUINE: u32 = 0
+pub const BLACK_BILE: u32 = 1
+pub const YELLOW_BILE: u32 = 2
+pub const PHLEGM: u32 = 3
+
+/// Yellow bile: how much sooner it's charged, how much harder it hits, and how easily it's knocked loose.
+const HOT_CHARGE: f32 = 1.5
+const HOT_PUNCH: f32 = 0.8
+const HOT_CLINGS: f32 = 0.9
+/// Phlegm: how much further off it soaks up loose blood, and how much softer it hits.
+const COLD_REACH: f32 = 0.45
+const COLD_PUNCH: f32 = 0.8
+/// Black bile: how hard it is to knock loose, how slow it is, and how much more its smashes tear away.
+const TAR_CLINGS: f32 = 1.18
+const TAR_SPEED: f32 = 0.8
+const TAR_TEARS: f32 = 0.05
+
+/// Makes you one of the humours. Only you and your twin play by the rules below: rivals differ in what they
+/// do and carry. Call it on a duel that's just started, after `arm_rivals`.
+pub fn World.become(mut w: World, kind: u32) {
+    if kind == SANGUINE || kind > PHLEGM { return }
+    w.nature[0] = kind
+    let p: u64 = kind.to_u64()
+    if w.hearts[p].active == 0 { return }
+    // Your old heart has taken this one's place.
+    let was: u64 = signature(kind)
+    let armed: u32 = w.gifts[p * GIFTS + was]
+    w.give(p, was, 0)
+    w.give(p, signature(SANGUINE), armed)
+    if w.brains[p].on == 1 { w.brains[p].temper = temper(SANGUINE) }
+}
+
+/// How fast a shot winds up.
+pub fn World.haste(w: World, p: u64) -> f32 { if w.nature[p] == YELLOW_BILE { HOT_CHARGE } else { 1.0 } }
+
+/// Extra punch for each drop fired, or less of it.
+pub fn World.spite(w: World, p: u64) -> f32 { if w.nature[p] == YELLOW_BILE { HOT_PUNCH } else if w.nature[p] == PHLEGM { 0.0 - COLD_PUNCH } else { 0.0 } }
+
+/// How much punch it takes to knock one of this heart's drops loose, as a share of what blood takes.
+pub fn World.clings(w: World, p: u64) -> f32 { if w.nature[p] == YELLOW_BILE { HOT_CLINGS } else if w.nature[p] == BLACK_BILE { TAR_CLINGS } else { 1.0 } }
+
+pub fn World.swiftness(w: World, p: u64) -> f32 { if w.nature[p] == BLACK_BILE { TAR_SPEED } else { 1.0 } }
+pub fn World.heft(w: World, p: u64) -> f32 { if w.nature[p] == BLACK_BILE { TAR_TEARS } else { 0.0 } }
+pub fn World.draws(w: World, p: u64) -> f32 { if w.nature[p] == PHLEGM { COLD_REACH } else { 0.0 } }
