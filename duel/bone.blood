@@ -29,7 +29,7 @@ pub struct Shard {
 pub fn no_shard() -> Shard { Shard { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0 } }
 
 /// Where each piece belongs, right of and below the middle. The numbers match `SLOTS` in ../web/render.js.
-priv fn slot(s: u64) -> (f32, f32) {
+pub fn slot(s: u64) -> (f32, f32) {
     match s {
         0 => (-3.0, 2.0)
         1 => (37.0, 10.0)
@@ -40,10 +40,6 @@ priv fn slot(s: u64) -> (f32, f32) {
         6 => (-6.0, -38.0)
         _ => (27.0, -28.0)
     }
-}
-pub fn World.slot_at(w: World, s: u64) -> (f32, f32) {
-    let (x, y) = slot(s)
-    (w.wide * 0.5 + x, w.high * 0.5 + y)
 }
 
 /// Flings the pieces out, each more or less the way it was facing.
@@ -65,7 +61,7 @@ pub fn World.by_the_break(mut w: World) -> (f32, f32) {
 
 /// Turns a push along (`nx`, `ny`) towards where piece `s` belongs, unless it's being pushed away from there.
 priv fn World.coax(w: World, s: u64, nx: f32, ny: f32) -> (f32, f32) {
-    let (tx, ty) = w.slot_at(s)
+    let (tx, ty) = w.place_at(s)
     let dx: f32 = tx - w.shards[s].x
     let dy: f32 = ty - w.shards[s].y
     let d: f32 = length(dx, dy) + 0.001
@@ -106,7 +102,7 @@ pub fn World.tend_bone(mut w: World, dt: f32) {
             b.vx = px * into
             b.vy = py * into
         }
-        let (tx, ty) = w.slot_at(s)
+        let (tx, ty) = w.place_at(s)
         let dx: f32 = tx - b.x
         let dy: f32 = ty - b.y
         let d: f32 = length(dx, dy) + 0.001

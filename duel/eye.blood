@@ -13,7 +13,7 @@ const LEASH: f32 = 15.0
 const HOLDS: f32 = 26.0
 
 /// Where each splinter goes in, right of and below the middle.
-priv fn splinter(s: u64) -> (f32, f32) {
+pub fn splinter(s: u64) -> (f32, f32) {
     match s {
         0 => (-128.0, -46.0)
         1 => (-52.0, -66.0)
@@ -23,10 +23,6 @@ priv fn splinter(s: u64) -> (f32, f32) {
         5 => (34.0, 74.0)
         _ => (-84.0, 66.0)
     }
-}
-pub fn World.splinter_at(w: World, s: u64) -> (f32, f32) {
-    let (x, y) = splinter(s)
-    (w.wide * 0.5 + x, w.high * 0.5 + y)
 }
 
 /// Which way one leans: straight out from the pupil.
@@ -42,7 +38,7 @@ pub fn World.tend_eye(mut w: World, dt: f32) {
     if w.gripped == 0 {
         if w.reel > 0.0 { return }
         for s: u64 in 0..SPLINTERS {
-            let (x, y) = w.splinter_at(s)
+            let (x, y) = w.place_at(s)
             if w.mend[s] >= 1.0 || length(h.x - x, h.y - y) > SNAGS_AT { continue }
             w.gripped = s.to_u32() + 1
             w.knocks += 1
@@ -51,7 +47,7 @@ pub fn World.tend_eye(mut w: World, dt: f32) {
         return
     }
     let s: u64 = (w.gripped - 1).to_u64()
-    let (x, y) = w.splinter_at(s)
+    let (x, y) = w.place_at(s)
     let (lx, ly) = w.lean_of(s)
     let dx: f32 = h.x - x
     let dy: f32 = h.y - y

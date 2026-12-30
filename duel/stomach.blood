@@ -10,7 +10,7 @@ const COATS: f32 = 30.0
 const LINING: u32 = 3
 
 /// Where each part of the raw patches is, right of and below the middle: nine in one and seven in the other.
-priv fn sore_spot(s: u64) -> (f32, f32) {
+pub fn sore_spot(s: u64) -> (f32, f32) {
     match s {
         0 => (-128.0, -58.0)
         1 => (-108.0, -66.0)
@@ -30,17 +30,13 @@ priv fn sore_spot(s: u64) -> (f32, f32) {
         _ => (98.0, 67.0)
     }
 }
-pub fn World.sore_spot_at(w: World, s: u64) -> (f32, f32) {
-    let (x, y) = sore_spot(s)
-    (w.wide * 0.5 + x, w.high * 0.5 + y)
-}
 
 pub fn World.tend_stomach(mut w: World, dt: f32) {
     let h: Heart = w.hearts[0]
     let far: f32 = length(h.vx, h.vy) * dt
     for s: u64 in 0..SORES {
         if w.mend[s] >= 1.0 { continue }
-        let (x, y) = w.sore_spot_at(s)
+        let (x, y) = w.place_at(s)
         if length(h.x - x, h.y - y) > BRUSH { continue }
         w.mend[s] += far / COATS
         if w.mend[s] < 1.0 { continue }

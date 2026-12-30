@@ -9,7 +9,7 @@ const NERVE_NEAR: f32 = 13.0
 const SPARK: f32 = 2.3
 
 /// Where each nerve is, right of and below the middle.
-priv fn nerve(s: u64) -> (f32, f32) {
+pub fn nerve(s: u64) -> (f32, f32) {
     match s {
         0 => (-122.0, 14.0)
         1 => (-88.0, -70.0)
@@ -22,17 +22,13 @@ priv fn nerve(s: u64) -> (f32, f32) {
         _ => (-36.0, 2.0)
     }
 }
-pub fn World.nerve_at(w: World, s: u64) -> (f32, f32) {
-    let (x, y) = nerve(s)
-    (w.wide * 0.5 + x, w.high * 0.5 + y)
-}
 
 pub fn World.tend_brain(mut w: World, dt: f32) {
     let h: Heart = w.hearts[0]
     let had: bool = w.spark > 0.0
     w.spark = std.f32.max(w.spark - dt, 0.0)
     for s: u64 in 0..NERVES {
-        let (x, y) = w.nerve_at(s)
+        let (x, y) = w.place_at(s)
         if length(h.x - x, h.y - y) > NERVE_NEAR { continue }
         if w.mend[s] < 1.0 {
             if w.spark <= 0.0 { continue }

@@ -36,15 +36,32 @@ pub fn World.places(w: World) -> u64 {
     }
 }
 pub fn World.place_at(w: World, s: u64) -> (f32, f32) {
-    match w.vessel {
-        11 => w.stitch_at(s)
-        12 => w.slot_at(s)
-        13 => w.sac_at(s)
-        14 => w.lump_at(s)
-        15 => w.sore_spot_at(s)
-        16 => w.splinter_at(s)
-        _ => w.nerve_at(s)
+    if w.vessel == SKIN { return w.stitch_at(s) }
+    // The rest are given as right of and below the middle.
+    let (x, y) = match w.vessel {
+        12 => slot(s)
+        13 => sac(s)
+        14 => lump(s)
+        15 => sore_spot(s)
+        16 => splinter(s)
+        _ => nerve(s)
     }
+    (w.wide * 0.5 + x, w.high * 0.5 + y)
+}
+/// Where you come out of the needle at each site, right of and below the middle of the screen. On a `tall` one
+/// the site lies on its side.
+pub fn site_start(vessel: u32, tall: bool) -> (f32, f32) {
+    let at: (f32, f32) = match vessel {
+        11 => (-24.0, 22.0)
+        12 => (-96.0, 4.0)
+        13 => (-34.0, -4.0)
+        14 => (-50.0, 22.0)
+        15 => (-22.0, 8.0)
+        17 => (-60.0, 36.0)
+        _ => (0.0, 0.0)
+    }
+    let (x, y) = at
+    if tall { (y, 0.0 - x) } else { (x, y) }
 }
 /// A stitch or a piece of bone is there to stay the moment it goes in. The rest only count once they're done.
 pub fn World.healed(w: World, s: u64) -> bool { if w.vessel == SKIN || w.vessel == BONE { w.mend[s] > 0.0 } else { w.mend[s] >= 1.0 } }

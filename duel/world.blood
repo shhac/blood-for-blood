@@ -459,13 +459,7 @@ priv fn World.start_place(w: World, nth: u64) -> (f32, f32) {
         // One to a chamber, with you at the top left.
         return if nth == 0 { (-112.0, -88.0) } else if nth == 1 { (98.0, -98.0) } else if nth == 2 { (-98.0, 60.0) } else { (92.0, 52.0) }
     }
-    if w.vessel == SKIN { return if tall { (22.0, 24.0) } else { (-24.0, 22.0) } }
-    if w.vessel == BONE { return if tall { (4.0, 96.0) } else { (-96.0, 4.0) } }
-    if w.vessel == LUNGS { return if tall { (-4.0, 34.0) } else { (-34.0, -4.0) } }
-    if w.vessel == ARTERY { return if tall { (22.0, 50.0) } else { (-50.0, 22.0) } }
-    if w.vessel == STOMACH { return if tall { (8.0, 22.0) } else { (-22.0, 8.0) } }
-    if w.vessel == EYE { return if tall { (0.0, 0.0) } else { (0.0, 0.0) } }
-    if w.vessel == BRAIN { return if tall { (36.0, 60.0) } else { (-60.0, 36.0) } }
+    if is_site(w.vessel) { return site_start(w.vessel, tall) }
     if w.vessel == STAR {
         // Everyone gets a pool to themselves.
         let (wx, wy) = arm_way(if nth == 0 { 0 } else { nth + 1 })

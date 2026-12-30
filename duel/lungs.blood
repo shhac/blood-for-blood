@@ -8,7 +8,7 @@ const SAC: f32 = 15.0
 const FILLS: f32 = 44.0
 
 /// Where each sac is, right of and below the middle.
-priv fn sac(s: u64) -> (f32, f32) {
+pub fn sac(s: u64) -> (f32, f32) {
     match s {
         0 => (-150.0, -52.0)
         1 => (-92.0, -86.0)
@@ -22,17 +22,13 @@ priv fn sac(s: u64) -> (f32, f32) {
         _ => (132.0, 82.0)
     }
 }
-pub fn World.sac_at(w: World, s: u64) -> (f32, f32) {
-    let (x, y) = sac(s)
-    (w.wide * 0.5 + x, w.high * 0.5 + y)
-}
 
 pub fn World.tend_lungs(mut w: World, _dt: f32) {
     for i: u64 in 0..w.filled.to_u64() {
         if w.owner[i] != 1 || w.flight[i] <= 0.0 { continue }
         for s: u64 in 0..SACS {
             if w.mend[s] >= 1.0 { continue }
-            let (x, y) = w.sac_at(s)
+            let (x, y) = w.place_at(s)
             let dx: f32 = w.x[i] - x
             let dy: f32 = w.y[i] - y
             if length(dx, dy) > SAC { continue }

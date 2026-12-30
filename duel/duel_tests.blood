@@ -1315,7 +1315,7 @@ test "shoving every piece of bone home mends it, and none of them comes out agai
         }
         if at < PIECES {
             let b: Shard = w.shards[at]
-            let (tx, ty) = w.slot_at(at)
+            let (tx, ty) = w.place_at(at)
             let l: f32 = length(tx - b.x, ty - b.y) + 0.001
             let ux: f32 = (tx - b.x) / l
             let uy: f32 = (ty - b.y) / l
@@ -1341,7 +1341,7 @@ test "a piece of bone crushes the germ that was digging where it lands" {
     let w = World.basin(2)
     w.restart(2, BONE, 500, 0)
     for g: u64 in 0..GERMS { w.germs[g].on = 0 }
-    let (x, y) = w.slot_at(3)
+    let (x, y) = w.place_at(3)
     w.germs[0] = Germ { x, y, vx: 0.0, vy: 0.0, life: 1.0, age: 0.0, dug: 0.5, on: 1 }
     w.shards[3].x = x + 12.0
     w.shards[3].y = y
@@ -1359,7 +1359,7 @@ test "firing into the air sacs fills them, and the last one ends the round" {
         for g: u64 in 0..GERMS { w.germs[g].on = 0 }
         let at: u64 = 0
         while at < SACS - 1 && w.mend[at] >= 1.0 { at += 1 }
-        let (x, y) = w.sac_at(at)
+        let (x, y) = w.place_at(at)
         let dx: f32 = x - w.hearts[0].x
         let dy: f32 = y - w.hearts[0].y
         let d: f32 = length(dx, dy) + 0.001
@@ -1401,7 +1401,7 @@ priv fn World.chase(mut w: World, frames: u64) {
         if w.vessel == BRAIN && w.spark <= 0.0 {
             let near: f32 = 1.0e9
             for s: u64 in 0..NERVES {
-                let (nx, ny) = w.nerve_at(s)
+                let (nx, ny) = w.place_at(s)
                 let n: f32 = length(nx - x, ny - y)
                 if w.healed(s) && n < near {
                     near = n
@@ -1432,7 +1432,7 @@ test "the artery, stomach, eye and brain can all be healed, by going at them the
 test "a germ sitting on a dark nerve doesn't stop you lighting it" {
     let w = World.basin(2)
     w.restart(2, BRAIN, 500, 0)
-    let (x, y) = w.nerve_at(0)
+    let (x, y) = w.place_at(0)
     w.germs[0].on = 1
     w.germs[0].life = 1.0
     w.germs[0].x = x

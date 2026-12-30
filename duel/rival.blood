@@ -67,6 +67,136 @@ pub fn World.nearest_besides(w: World, p: u64) -> Option<u64> {
     found
 }
 
+/// Makes its mind up afresh: feed, fight, or take a run at its foe.
+priv fn World.decide(mut w: World, p: u64, q: u64, was: Brain, d: f32, open: bool, siege: bool) -> Brain {
+    let b: Brain = was
+    let me: Heart = w.hearts[p]
+    let foe: Heart = w.hearts[q]
+    b.think = w.random(0.14, 0.26)
+    let (gx, gy, worth) = w.loose_goal(p, q)
+    b.goal_x = gx
+    b.goal_y = gy
+    // Behind late on, it has to fight. Otherwise it feeds while there's enough lying around.
+    let desperate: bool = w.time_left < 25.0 && me.held < foe.held
+    let greed: f32 = if b.temper == HOT { 1.3 } else if b.temper == SLOW { 0.45 } else { 1.0 }
+    b.plan = if worth > (26.0 + 60.0 * (1.0 - b.skill)) * greed && !desperate && !w.full_up() { GATHER } else { FIGHT }
+    // The twin only fetches blood that's lying about near you both.
+    if b.temper == GUARD && (w.strays(me.x, me.y) || w.strays(gx, gy)) { b.plan = FIGHT }
+    // Shots do little to a clot, so it takes a run at one, and yellow bile needs no excuse.
+    // The Basin is for learning in, so nobody there smashes you or dodges when you try it.
+    let bold: f32 = if w.vessel == BASIN || b.temper == GUARD { 0.0 } else { b.skill }
+    let itch: f32 = if siege { 0.2 } else if foe.clot > 0.9 { 0.12 * bold } else if b.temper == HOT { 0.03 * bold } else if b.temper == BOLD { 0.07 * bold } else { 0.0 }
+    if open && d > 60.0 && d < 140.0 && me.charge <= 0.0 && me.held > 150 && w.random(0.0, 1.0) < itch { b.ram = 1.5 }
+    if w.random(0.0, 1.0) < 0.06 { b.spin = 0.0 - b.spin }
+    b
+}
+
+/// Which way it wants to go, before it minds anything in the way.
+priv fn World.heading(w: World, p: u64, q: u64, b: Brain, ux: f32, uy: f32, d: f32, open: bool, siege: bool) -> (f32, f32) {
+    let me: Heart = w.hearts[p]
+    let foe: Heart = w.hearts[q]
+    let dx: f32 = foe.x - me.x
+    let dy: f32 = foe.y - me.y
+    if b.escape > 0.0 {
+        // Along the wall for a slide, straight out past the attacker otherwise.
+        let side_x: f32 = 0.0 - uy * b.spin
+        let side_y: f32 = ux * b.spin
+        if b.plan == ESCAPE_SLIDE { (side_x, side_y) } else { (side_x * 0.8 - ux * 0.2, side_y * 0.8 - uy * 0.2) }
+    } else if b.ram > 0.0 && open {
+        let late: f32 = d / 130.0
+        let l: f32 = length(dx + foe.vx * late, dy + foe.vy * late) + 0.001
+        ((dx + foe.vx * late) / l, (dy + foe.vy * late) / l)
+    } else if b.plan == GATHER {
+        let g: f32 = length(b.goal_x - me.x, b.goal_y - me.y)
+        let (gx, gy) = w.route(p, b.goal_x, b.goal_y)
+        let ease: f32 = std.f32.min(g / 14.0, 1.0)
+        (gx * ease, gy * ease)
+    } else if b.temper == GUARD {
+        let (gx, gy) = w.beside_you(q)
+        let (tx, ty) = w.route(p, gx, gy)
+        let ease: f32 = std.f32.min(length(gx - me.x, gy - me.y) / 26.0, 1.0)
+        (tx * ease, ty * ease)
+    } else if !open {
+        w.route(p, foe.x, foe.y)
+    } else {
+        // Circles just outside its foe's blood, closing in when it's ahead.
+        let ease: f32 = if b.temper == HOT { -8.0 } else if b.temper == SLOW { 12.0 } else { 0.0 }
+        let want: f32 = ease + (if siege { 62.0 } else if me.held > foe.held + 60 { 74.0 } else { 90.0 })
+        let closer: f32 = std.f32.clamp((d - want) / 28.0, -1.0, 1.0)
+        (ux * closer - uy * b.spin * 0.75, uy * closer + ux * b.spin * 0.75)
+    }
+}
+
+/// Bends the way it's going round acid, the Drain's hole and the Syringe's needle.
+priv fn World.skirt(w: World, p: u64, skill: f32, go_x: f32, go_y: f32) -> (f32, f32) {
+    let me: Heart = w.hearts[p]
+    let mx: f32 = go_x
+    let my: f32 = go_y
+    // It goes round acid if it's looking where it's going.
+    for k: u64 in 0..PUDDLES {
+        let a: Puddle = w.puddles[k]
+        if a.left <= 0.0 || kin(p, a.from.to_u64()) { continue }
+        let ax: f32 = me.x + me.vx * 0.25 - a.x
+        let ay: f32 = me.y + me.vy * 0.25 - a.y
+        let off: f32 = length(ax, ay) + 0.001
+        if off > a.size + 12.0 { continue }
+        mx += ax / off * 0.5 * skill
+        my += ay / off * 0.5 * skill
+    }
+    if w.vessel == DRAIN {
+        // Nobody needs telling twice about the hole.
+        let hx: f32 = me.x - WIDTH * 0.5
+        let hy: f32 = me.y - HEIGHT * 0.5
+        let h: f32 = length(hx, hy) + 0.001
+        let fear: f32 = std.f32.clamp((58.0 - h) / 24.0, 0.0, 1.6)
+        mx += hx / h * fear
+        my += hy / h * fear
+    }
+
+    if w.vessel == SYRINGE {
+        // The same goes for the needle, while the plunger's pushing.
+        let close: f32 = std.f32.clamp((w.along_barrel(me.x) - 226.0) / 30.0, 0.0, 1.4) * std.f32.clamp(w.stroke * 2.0, 0.0, 1.0)
+        mx -= w.needle * close
+    }
+    (mx, my)
+}
+
+/// Steps out of the way of a jet its foe is winding up at it, and of a heart coming at it with a run-up.
+priv fn World.sidestep(w: World, q: u64, ux: f32, uy: f32, winding_up: bool, coming: bool, go_x: f32, go_y: f32) -> (f32, f32) {
+    let foe: Heart = w.hearts[q]
+    let mx: f32 = go_x
+    let my: f32 = go_y
+    if winding_up {
+        let aim: Input = w.inputs[q]
+        let a: f32 = length(aim.aim_x, aim.aim_y) + 0.001
+        let along: f32 = 0.0 - (aim.aim_x * ux + aim.aim_y * uy) / a
+        let across: f32 = (aim.aim_x * uy - aim.aim_y * ux) / a
+        if along > 0.9 {
+            let step: f32 = if across > 0.0 { 1.0 } else { -1.0 }
+            mx = mx * 0.3 - uy * step
+            my = my * 0.3 + ux * step
+        }
+    }
+    if coming {
+        let step: f32 = if foe.vx * uy - foe.vy * ux > 0.0 { 1.0 } else { -1.0 }
+        mx = mx * 0.2 - uy * step
+        my = my * 0.2 + ux * step
+    }
+    (mx, my)
+}
+
+/// Where it aims: ahead of where it last saw its foe, and off by as much as it's going to miss by.
+priv fn World.lead(w: World, p: u64, b: Brain, d: f32, eye: f32) -> (f32, f32) {
+    let me: Heart = w.hearts[p]
+    let lead: f32 = d / (215.0 + 175.0 * b.shot_power) * 0.8
+    let tx: f32 = b.seen_x - me.x + b.seen_vx * (lead + 0.5 / eye) - me.vx * 0.3 * lead
+    let ty: f32 = b.seen_y - me.y + b.seen_vy * (lead + 0.5 / eye) - me.vy * 0.3 * lead
+    // Leads a shot that the Centrifuge is going to bend.
+    let off: f32 = b.away_x - w.bend_at(d, 215.0 + 175.0 * b.shot_power)
+    (tx - ty * off, ty + tx * off)
+}
+
+/// Works out what the CPU does next, and writes it as its `Input`.
 pub fn World.think(mut w: World, p: u64, dt: f32) {
     if w.first_lesson() && w.time_left > round_seconds(BASIN) - HEAD_START {
         w.inputs[p] = no_input()
@@ -129,53 +259,11 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         b.pinned = 0.0
     }
     if b.escape <= 0.0 && b.think <= 0.0 {
-        b.think = w.random(0.14, 0.26)
-        let (gx, gy, worth) = w.loose_goal(p, q)
-        b.goal_x = gx
-        b.goal_y = gy
-        // Behind late on, it has to fight. Otherwise it feeds while there's enough lying around.
-        let desperate: bool = w.time_left < 25.0 && me.held < foe.held
-        let greed: f32 = if b.temper == HOT { 1.3 } else if b.temper == SLOW { 0.45 } else { 1.0 }
-        b.plan = if worth > (26.0 + 60.0 * (1.0 - b.skill)) * greed && !desperate && !w.full_up() { GATHER } else { FIGHT }
-        // The twin only fetches blood that's lying about near you both.
-        if b.temper == GUARD && (w.strays(me.x, me.y) || w.strays(gx, gy)) { b.plan = FIGHT }
-        // Shots do little to a clot, so it takes a run at one, and yellow bile needs no excuse.
-        // The Basin is for learning in, so nobody there smashes you or dodges when you try it.
-        let bold: f32 = if w.vessel == BASIN || b.temper == GUARD { 0.0 } else { b.skill }
-        let itch: f32 = if siege { 0.2 } else if foe.clot > 0.9 { 0.12 * bold } else if b.temper == HOT { 0.03 * bold } else if b.temper == BOLD { 0.07 * bold } else { 0.0 }
-        if open && d > 60.0 && d < 140.0 && me.charge <= 0.0 && me.held > 150 && w.random(0.0, 1.0) < itch { b.ram = 1.5 }
-        if w.random(0.0, 1.0) < 0.06 { b.spin = 0.0 - b.spin }
+        b = w.decide(p, q, b, d, open, siege)
     }
 
     let input: Input = w.inputs[p]
-    let (go_x, go_y) = if b.escape > 0.0 {
-        // Along the wall for a slide, straight out past the attacker otherwise.
-        let side_x: f32 = 0.0 - uy * b.spin
-        let side_y: f32 = ux * b.spin
-        if b.plan == ESCAPE_SLIDE { (side_x, side_y) } else { (side_x * 0.8 - ux * 0.2, side_y * 0.8 - uy * 0.2) }
-    } else if b.ram > 0.0 && open {
-        let late: f32 = d / 130.0
-        let l: f32 = length(dx + foe.vx * late, dy + foe.vy * late) + 0.001
-        ((dx + foe.vx * late) / l, (dy + foe.vy * late) / l)
-    } else if b.plan == GATHER {
-        let g: f32 = length(b.goal_x - me.x, b.goal_y - me.y)
-        let (gx, gy) = w.route(p, b.goal_x, b.goal_y)
-        let ease: f32 = std.f32.min(g / 14.0, 1.0)
-        (gx * ease, gy * ease)
-    } else if b.temper == GUARD {
-        let (gx, gy) = w.beside_you(q)
-        let (tx, ty) = w.route(p, gx, gy)
-        let ease: f32 = std.f32.min(length(gx - me.x, gy - me.y) / 26.0, 1.0)
-        (tx * ease, ty * ease)
-    } else if !open {
-        w.route(p, foe.x, foe.y)
-    } else {
-        // Circles just outside its foe's blood, closing in when it's ahead.
-        let ease: f32 = if b.temper == HOT { -8.0 } else if b.temper == SLOW { 12.0 } else { 0.0 }
-        let want: f32 = ease + (if siege { 62.0 } else if me.held > foe.held + 60 { 74.0 } else { 90.0 })
-        let closer: f32 = std.f32.clamp((d - want) / 28.0, -1.0, 1.0)
-        (ux * closer - uy * b.spin * 0.75, uy * closer + ux * b.spin * 0.75)
-    }
+    let (go_x, go_y) = w.heading(p, q, b, ux, uy, d, open, siege)
     let mx: f32 = go_x + off_wall_x * 0.03
     let my: f32 = go_y + off_wall_y * 0.03
     if hooked is .Some(_) {
@@ -190,53 +278,16 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
         mx = mx * 0.3 - ux
         my = my * 0.3 - uy
     }
-    // It goes round acid if it's looking where it's going.
-    for k: u64 in 0..PUDDLES {
-        let a: Puddle = w.puddles[k]
-        if a.left <= 0.0 || kin(p, a.from.to_u64()) { continue }
-        let ax: f32 = me.x + me.vx * 0.25 - a.x
-        let ay: f32 = me.y + me.vy * 0.25 - a.y
-        let off: f32 = length(ax, ay) + 0.001
-        if off > a.size + 12.0 { continue }
-        mx += ax / off * 0.5 * b.skill
-        my += ay / off * 0.5 * b.skill
-    }
-    if w.vessel == DRAIN {
-        // Nobody needs telling twice about the hole.
-        let hx: f32 = me.x - WIDTH * 0.5
-        let hy: f32 = me.y - HEIGHT * 0.5
-        let h: f32 = length(hx, hy) + 0.001
-        let fear: f32 = std.f32.clamp((58.0 - h) / 24.0, 0.0, 1.6)
-        mx += hx / h * fear
-        my += hy / h * fear
-    }
+    let (sx, sy) = w.skirt(p, b.skill, mx, my)
+    mx = sx
+    my = sy
 
-    if w.vessel == SYRINGE {
-        // The same goes for the needle, while the plunger's pushing.
-        let close: f32 = std.f32.clamp((w.along_barrel(me.x) - 226.0) / 30.0, 0.0, 1.4) * std.f32.clamp(w.stroke * 2.0, 0.0, 1.0)
-        mx -= w.needle * close
-    }
-
-    // Sidesteps a jet it can see being charged at it.
-    if foe.charge > 0.95 - 0.5 * b.skill && d < 170.0 && open {
-        let aim: Input = w.inputs[q]
-        let a: f32 = length(aim.aim_x, aim.aim_y) + 0.001
-        let along: f32 = 0.0 - (aim.aim_x * ux + aim.aim_y * uy) / a
-        let across: f32 = (aim.aim_x * uy - aim.aim_y * ux) / a
-        if along > 0.9 {
-            let step: f32 = if across > 0.0 { 1.0 } else { -1.0 }
-            mx = mx * 0.3 - uy * step
-            my = my * 0.3 + ux * step
-        }
-    }
-    // The same goes for a heart with a run-up, if it notices in time.
     let speed: f32 = length(foe.vx, foe.vy) + 0.001
+    // A heart with a run-up, if it notices in time.
     let coming: bool = foe.rush > 1.1 - 0.7 * b.skill && d < 110.0 && b.ram <= 0.0 && 0.0 - (foe.vx * ux + foe.vy * uy) > speed * 0.8
-    if coming && w.vessel != BASIN {
-        let step: f32 = if foe.vx * uy - foe.vy * ux > 0.0 { 1.0 } else { -1.0 }
-        mx = mx * 0.2 - uy * step
-        my = my * 0.2 + ux * step
-    }
+    let (dodge_x, dodge_y) = w.sidestep(q, ux, uy, foe.charge > 0.95 - 0.5 * b.skill && d < 170.0 && open, coming && w.vessel != BASIN, mx, my)
+    mx = dodge_x
+    my = dodge_y
     // Your twin holds still when you're lining up a shot to feed it.
     if b.temper == GUARD && w.offered() {
         mx = 0.0 - me.vx * 0.02
@@ -274,13 +325,9 @@ pub fn World.think(mut w: World, p: u64, dt: f32) {
             input.aim_x = uy * b.spin
             input.aim_y = 0.0 - ux * b.spin
         } else {
-            let lead: f32 = d / (215.0 + 175.0 * b.shot_power) * 0.8
-            let tx: f32 = b.seen_x - me.x + b.seen_vx * (lead + 0.5 / eye) - me.vx * 0.3 * lead
-            let ty: f32 = b.seen_y - me.y + b.seen_vy * (lead + 0.5 / eye) - me.vy * 0.3 * lead
-            // Leads a shot that the Centrifuge is going to bend.
-            let off: f32 = b.away_x - w.bend_at(d, 215.0 + 175.0 * b.shot_power)
-            input.aim_x = tx - ty * off
-            input.aim_y = ty + tx * off
+            let (tx, ty) = w.lead(p, b, d, eye)
+            input.aim_x = tx
+            input.aim_y = ty
         }
     } else {
         input.aim_x = dx

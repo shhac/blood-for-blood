@@ -15,7 +15,7 @@ const RUNS: f32 = 48.0
 const SURGES: f32 = 130.0
 
 /// Where each lump is, right of and below the middle.
-priv fn lump(s: u64) -> (f32, f32) {
+pub fn lump(s: u64) -> (f32, f32) {
     match s {
         0 => (-158.0, -34.0)
         1 => (-92.0, 70.0)
@@ -26,10 +26,6 @@ priv fn lump(s: u64) -> (f32, f32) {
         6 => (128.0, 18.0)
         _ => (170.0, -84.0)
     }
-}
-pub fn World.lump_at(w: World, s: u64) -> (f32, f32) {
-    let (x, y) = lump(s)
-    (w.wide * 0.5 + x, w.high * 0.5 + y)
 }
 
 /// The way the blood runs, harder with each beat.
@@ -46,7 +42,7 @@ pub fn World.tend_artery(mut w: World, dt: f32) {
         if w.owner[i] != 1 || w.flight[i] <= 0.0 { continue }
         for s: u64 in 0..LUMPS {
             if w.mend[s] >= 1.0 { continue }
-            let (x, y) = w.lump_at(s)
+            let (x, y) = w.place_at(s)
             if length(w.x[i] - x, w.y[i] - y) > LUMP { continue }
             w.loosen(i, w.vx[i] * -0.2, w.vy[i] * -0.2)
             w.chip_lump(s, CHIPS)
@@ -55,7 +51,7 @@ pub fn World.tend_artery(mut w: World, dt: f32) {
     }
     for s: u64 in 0..LUMPS {
         if w.mend[s] >= 1.0 { continue }
-        let (x, y) = w.lump_at(s)
+        let (x, y) = w.place_at(s)
         let h: Heart = w.hearts[0]
         let nx: f32 = h.x - x
         let ny: f32 = h.y - y
@@ -82,7 +78,7 @@ pub fn World.tend_artery(mut w: World, dt: f32) {
 
 /// Takes this much off a lump. Once there's nothing left the blood runs through.
 priv fn World.chip_lump(mut w: World, s: u64, much: f32) {
-    let (x, y) = w.lump_at(s)
+    let (x, y) = w.place_at(s)
     w.mend[s] += much
     w.clash_x = x
     w.clash_y = y
