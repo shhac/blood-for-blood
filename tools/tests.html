@@ -1,0 +1,89 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tests for the page</title>
+<style>body{font:15px/1.5 system-ui;margin:2rem;max-width:60rem}.bad{color:#b00020;font-weight:600}</style>
+<h1>Tests for the page</h1>
+<p>Serve the repository's root with any static server and open <code>/tools/tests.html</code>. It keeps your record as it was.</p>
+<ol id="out"></ol>
+<script type="module">
+import * as run from '../web/run.js';
+const out = document.getElementById('out');
+let failed = 0;
+async function test(name, body) {
+  const li = document.createElement('li');
+  try { await body(); li.textContent = name; } catch (e) { failed++; li.className = 'bad'; li.textContent = `${name}: ${e.message}`; }
+  out.append(li);
+}
+const same = (got, want, what = '') => { const [a, b] = [got, want].map((v) => JSON.stringify(v)); if (a !== b) throw new Error(`${what} is ${a}, not ${b}`); };
+const text = async (path) => (await fetch(path, { cache: 'no-store' })).text();
+
+// ── Your record ─────────────────────────────────────────────────────────────────────────────────
+const KEY = 'bfb-record', mine = localStorage.getItem(KEY);
+const start = (record) => { if (record) localStorage.setItem(KEY, typeof record === 'string' ? record : JSON.stringify(record)); else localStorage.removeItem(KEY); };
+const saved = () => JSON.parse(localStorage.getItem(KEY));
+/// A finished run that got this far, as this humour, in this many seconds.
+const played = ({ stage = 4, vessel = run.TIERS[stage][0], heart = 0, seconds = 200, trial = false } = {}) => ({ ...run.newRun(), stage, vessel, heart, trial, did: { hearts: 0, smashes: 0, seconds } });
+const open = () => run.hearts().filter((h) => h.open).map((h) => h.kind);
+
+await test('Only blood is open to begin with', () => { start(); same(open(), [0]); same(run.unopened(), 2); });
+await test('Each win opens the next heart, whoever wins it', () => {
+  start();
+  same(run.keep(played(), true).opened, 2); same(open(), [0, 2]);
+  same(run.keep(played(), true).opened, 3);
+  same(run.keep(played({ heart: 2 }), true).opened, 1); same(open(), [0, 2, 3, 1]);
+  same(run.keep(played(), true).opened, undefined); same(run.unopened(), undefined);
+});
+await test('A loss counts as a run and opens nothing', () => { start(); same(run.keep(played({ stage: 2 }), false).opened, undefined); same([saved().runs, saved().wins, saved().far], [1, 0, 2]); same(open(), [0]); });
+await test('Each heart keeps its own wins and fastest time', () => {
+  start(); run.keep(played({ seconds: 200 }), true); run.keep(played({ heart: 2, seconds: 260 }), true); run.keep(played({ seconds: 230 }), true);
+  same(saved().as[0], { wins: 2, fast: 200 }); same(saved().as[2], { wins: 1, fast: 260 }); same(saved().fast, 200);
+});
+await test('Wins from before there were hearts are blood’s', () => { start({ runs: 9, wins: 2, far: 4, fast: 180 }); same(run.hearts()[0], { kind: 0, open: true, wins: 2, fast: 180 }); same(open(), [0, 2, 3]); });
+await test('A run started from the address saves nothing and opens nothing', () => { start(); same(run.keep(played({ trial: true }), true).opened, undefined); same(saved(), null); });
+await test('A record that isn’t ours is ignored', () => { for (const bad of ['', 'not json', '[1', 'null']) { start(bad || undefined); same(open(), [0], `with ${bad}`); } });
+await test('The best results are the ones that beat something', () => {
+  start();
+  same(run.keep(played({ stage: 1 }), false).best, true, 'getting further'); same(run.keep(played({ stage: 1 }), false).best, false, 'getting as far');
+  same(run.keep(played({ seconds: 200 }), true).best, true, 'a first win'); same(run.keep(played({ seconds: 220 }), true).best, false, 'a slower win'); same(run.keep(played({ seconds: 190 }), true).best, true, 'a faster win');
+});
+if (mine === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, mine);
+
+// ── Runs ────────────────────────────────────────────────────────────────────────────────────────
+await test('Whichever heart you pick, everyone in the duel is a different humour', () => { for (const you of [0, 1, 2, 3]) { const [me, a, b, c, twin] = run.cast(you).map((s) => s.kind); same([me, a, b, c].sort(), [0, 1, 2, 3]); same(twin, you); } });
+await test('The next vessels are two you haven’t been to, then the Heart', () => {
+  for (let n = 0; n < 200; n++) { const r = { ...run.newRun(), stage: 1, path: [0, 1] }, next = run.nextUp(r); same(next.length, 2); same(new Set(next).size, 2); if (!next.every((v) => run.TIERS[2].includes(v))) throw new Error(`${next}`); }
+  same(run.nextUp({ ...run.newRun(), stage: 3 }), [run.HEART_VESSEL]);
+});
+await test('The jars hold two different things you can still use', () => {
+  for (let n = 0; n < 200; n++) { const gifts = run.GIFTS.map((_, k) => k < 11 ? 2 : k % 3), [a, b] = run.twoJars({ gifts }); if (a === b || gifts[a] === 2 || gifts[b] === 2) throw new Error(`${a} and ${b}`); }
+});
+await test('The address picks a vessel, blood, powers and a heart, within reason', () => {
+  const r = run.newRun(new URLSearchParams('vessel=5&carry=400&gifts=0012&as=9&thick=1')); same([r.vessel, r.stage, r.carried, r.heart, r.thick, r.trial], [5, 2, 400, 3, true, true]); same(r.gifts.slice(0, 5), [0, 0, 1, 2, 0]);
+  same(run.newRun(new URLSearchParams('body=eye')).vessel, run.EYE); same(run.newRun(new URLSearchParams('body=nowhere')).vessel, run.SKIN);
+});
+
+// ── Numbers shared with the Blood module ────────────────────────────────────────────────────────
+const rules = Object.fromEntries(await Promise.all(['vessel', 'gifts', 'humour', 'world', 'rules', 'forecast', 'teeth', 'currents', 'balance'].map(async (n) => [n, await text(`../duel/${n}.blood`)])));
+const scripts = Object.fromEntries(await Promise.all(['match', 'state', 'works', 'hearts'].map(async (n) => [n, await text(`../web/${n}.js`)])));
+const constant = (file, name) => { const m = rules[file].match(new RegExp(`const ${name}: \\w+ = (-?[\\d.]+)`)); if (!m) throw new Error(`${file}.blood has no ${name}`); return Number(m[1]); };
+const copied = (file, name) => { const m = scripts[file].match(new RegExp(`\\b${name} = (-?[\\d.]+)`)); if (!m) throw new Error(`${file}.js has no ${name}`); return Number(m[1]); };
+await test('Vessels have the same numbers on both sides', () => { for (const [name, there] of [['BASIN'], ['DRAIN'], ['CENTRIFUGE'], ['STAR'], ['CRADLE'], ['HEART_VESSEL', 'HEART'], ['DISH'], ['SYRINGE'], ['WOUND'], ['SKIN'], ['BONE'], ['LUNGS'], ['ARTERY'], ['STOMACH'], ['EYE'], ['BRAIN']]) same(run[name], constant('vessel', there ?? name), name); });
+await test('Powers and humours do too', () => { for (const [name] of [['RAM'], ['BACKDRAFT'], ['LEECH'], ['PROBOSCIS'], ['HOUND'], ['ACID'], ['TEETH']]) same(run[name], constant('gifts', name), name); same(run.THICK.worth, constant('gifts', 'THICK_WORTH')); same(run.HUMOURS.map((h) => h.name), ['SANGUINE', 'BLACK_BILE', 'YELLOW_BILE', 'PHLEGM'].map((n) => n === 'SANGUINE' ? 'Blood' : n[0] + n.slice(1).toLowerCase().replace('_', ' '))); });
+await test('So do the numbers copied into the drawing', () => { for (const [file, name, from, there] of [['match', 'PLAYING', 'world'], ['match', 'TIPPING', 'world'], ['match', 'ARRIVING', 'world'], ['match', 'RESTING', 'world'], ['match', 'HEAD_ON', 'rules'], ['match', 'PAYS', 'forecast'], ['match', 'HEART_SHOT', 'forecast'], ['state', 'CARRY_MAX', 'world'], ['works', 'FANG_APART', 'teeth', 'APART'], ['hearts', 'BEND', 'currents']]) same(copied(file, name), constant(from, there ?? name), name); });
+await test('Every field the page asks for is one the module answers', async () => {
+  const wasm = await text('../duel/wasm.blood'), // One is left for the last line to catch: the first that isn't listed.
+    fields = (fn) => { const known = [...wasm.slice(wasm.indexOf(`pub fn ${fn}(`)).split('\n}')[0].matchAll(/^\s+(\d+) =>/gm)].map((m) => Number(m[1])); let n = 0; while (known.includes(n)) n++; return new Set([...known, n]); };
+  for (const [name, fn] of [['HEART', 'duel_heart'], ['MATCH', 'duel_match']]) { const known = fields(fn), list = new Function(`return ${scripts.match.match(new RegExp(`const ${name} = (\\{.*\\});`))[1]}`)(); same(new Set(Object.values(list)).size, Object.keys(list).length, `${name}’s numbers`); for (const [k, n] of Object.entries(list)) if (!known.has(n)) throw new Error(`${name}.${k}, number ${n}`); }
+});
+await test('Nothing asks for a field that isn’t there', async () => {
+  const names = (await text('../web/main.js')).matchAll(/from '\.\/(\w+)\.js'/g), all = new Set(['main', ...[...names].map((m) => m[1])]);
+  for (const n of all) for (const m of (await text(`../web/${n}.js`)).matchAll(/from '\.\/(\w+)\.js'/g)) all.add(m[1]);
+  const lists = Object.fromEntries(['HEART', 'MATCH'].map((n) => [n, new Function(`return ${scripts.match.match(new RegExp(`const ${n} = (\\{.*\\});`))[1]}`)()]));
+  for (const n of all) for (const [, list, field] of (await text(`../web/${n}.js`)).matchAll(/\b(HEART|MATCH)\.(\w+)/g)) if (!(field in lists[list])) throw new Error(`${n}.js asks for ${list}.${field}`);
+});
+const p = document.createElement('p');
+p.id = 'done';
+p.className = failed ? 'bad' : '';
+p.textContent = failed ? `${failed} failed` : `All ${out.childElementCount} passed`;
+out.after(p);
+</script>

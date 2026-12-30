@@ -144,6 +144,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1          # check, test, lint,
 powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 ```
 
+`tools/tests.html` checks your record, the order of a run and the numbers the page shares with the Blood files. Serve the repository's root with any static server and open it in a browser.
+
 | Path | Contents |
 |---|---|
 | `duel/world.blood` | Match state, and who starts where |
