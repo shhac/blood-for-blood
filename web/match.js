@@ -9,7 +9,8 @@ export const PLAYING = 0, FINISHED = 1, TIPPING = 2, ARRIVING = 3, RESTING = 4;
 // What the forecast says about your shot, from ../duel/forecast.blood.
 export const MISS = 0, FEEDS = 1, PAYS = 2, HEART_SHOT = 3, SHARES = 4;
 /// The Blood module, the duel under way, a spare one for drawing maps from, and how many drops there are.
-export let blood, world, spare, drops, arrays;
+export let blood, world, spare, drops;
+let arrays;
 /// How big the vessel you're in is, and its grid of distances to the wall.
 export let land = { wide: WIDTH, high: HEIGHT, cols: 0, rows: 0 };
 

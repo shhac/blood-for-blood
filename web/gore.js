@@ -98,3 +98,12 @@ export function drawFlakes(flake, dt, still) {
     flake(f.x + f.to[0] * go, f.y + f.to[1] * go, f.r * (1 - 0.25 * sunk), { to: f.to, turn: f.spin * t * still + (1 - t) * 0.3, seed: f.seed, long: f.long, high: 9 * 4 * t * (1 - t) * still, fade: 1 - sunk });
   }
 }
+/// Drops in the air, slowing down as they fly.
+export function drawSpray(disc, dt) {
+  for (const s of spray) {
+    s.age += dt;
+    const k = s.age / s.life, go = (1 - Math.exp(-5 * s.age)) / 5;
+    if (k < 1) disc(s.x + s.vx * go, s.y + s.vy * go, s.r * (1 - 0.45 * k), { tint: s.tint, fade: 1 - ease(0.7, 1, k), to: [s.vx, s.vy], long: 1 + 0.45 * Math.exp(-6 * s.age) });
+  }
+  while (spray[0]?.age > 0.7) spray.shift();
+}

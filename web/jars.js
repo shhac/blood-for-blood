@@ -10,6 +10,20 @@ import { seen } from './feel.js';
 /// Bits of a broken jar, thrown out from where it stood.
 export const shards = [];
 const rattled = [0, 0];
+/// What was inside hangs in the air for a moment, then goes to your heart.
+function drawPrize() {
+  const u = view.scale;
+  const [hx, hy] = toScreen(heart(0, HEART.x), heart(0, HEART.y)), [jx, jy] = toScreen(game.prize.x, game.prize.y), go = Math.min(1, Math.max(0, (game.prize.age - 0.75) / 0.45)), ease = go * go * (3 - 2 * go);
+  if (go >= 1) return;
+  const grow = Math.min(1, game.prize.age / 0.22), size = u * 34 * (1 + 0.35 * Math.sin(grow * Math.PI)) * grow * (1 - 0.6 * ease), x = jx + (hx - jx) * ease, y = jy - u * 6 * (1 - ease) + (hy - jy) * ease;
+  const glow = pen.createRadialGradient(x, y, 0, x, y, size);
+  glow.addColorStop(0, 'rgb(255 214 120 / .85)');
+  glow.addColorStop(1, 'rgb(255 190 80 / 0)');
+  pen.fillStyle = glow;
+  pen.fillRect(x - size, y - size, size * 2, size * 2);
+  const relic = RELICS[game.prize.kind];
+  if (relic.naturalWidth) pen.drawImage(relic, x - size / 2, y - size / 2, size, size);
+}
 /// The two jars, with what's in them showing through the glass.
 export function drawJars(dt) {
   if (run.vessel !== DISH) return;
@@ -50,18 +64,7 @@ export function drawJars(dt) {
     pen.restore();
     (seen.hurtBefore ??= [0, 0])[k] = hurt;
   }
-  if (!game.prize) return;
-  // What was inside hangs in the air for a moment, then goes to your heart.
-  const [hx, hy] = toScreen(heart(0, HEART.x), heart(0, HEART.y)), [jx, jy] = toScreen(game.prize.x, game.prize.y), go = Math.min(1, Math.max(0, (game.prize.age - 0.75) / 0.45)), ease = go * go * (3 - 2 * go);
-  if (go >= 1) return;
-  const grow = Math.min(1, game.prize.age / 0.22), size = u * 34 * (1 + 0.35 * Math.sin(grow * Math.PI)) * grow * (1 - 0.6 * ease), x = jx + (hx - jx) * ease, y = jy - u * 6 * (1 - ease) + (hy - jy) * ease;
-  const glow = pen.createRadialGradient(x, y, 0, x, y, size);
-  glow.addColorStop(0, 'rgb(255 214 120 / .85)');
-  glow.addColorStop(1, 'rgb(255 190 80 / 0)');
-  pen.fillStyle = glow;
-  pen.fillRect(x - size, y - size, size * 2, size * 2);
-  const relic = RELICS[game.prize.kind];
-  if (relic.naturalWidth) pen.drawImage(relic, x - size / 2, y - size / 2, size, size);
+  if (game.prize) drawPrize();
 }
 /// Somewhere on the jar's picture to cut a piece from: mostly china, with a little of the dark glass.
 export function chip() {

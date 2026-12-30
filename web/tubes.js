@@ -4,8 +4,8 @@ import { BACKDRAFT, isSite, LEECH, PROBOSCIS, RAM, TWIN } from './run.js';
 import { calm } from './page.js';
 import { blood, drops, heart, HEART, MATCH, match, PLAYING, rivals, sides, tube, views, world } from './match.js';
 import { game, run, site } from './state.js';
-import { pace, toScreen, toWorld, view } from './camera.js';
-import { drawFlakes, drawGashes, drawSplashes, spatter, spray } from './gore.js';
+import { toScreen, toWorld, view } from './camera.js';
+import { drawFlakes, drawGashes, drawSplashes, drawSpray, spatter } from './gore.js';
 
 /// `n + 1` even steps along a path, with its corners rounded off.
 function trace(path, n) {
@@ -61,69 +61,59 @@ function leeches(strip, now, still, dt) {
     if (long > 4) taproot(strip, sides[0].inside, sides[foe].inside, { x: r.x - Math.cos(way) * 9, y: r.y - Math.sin(way) * 9, way, long: long + 9, tail: 9, thick: (1.6 + 0.4 * leech) * (0.5 + 0.5 * r.size), n, now, still });
   }
 }
-/// Everything the renderer lays over the liquid.
-export function veins(back, dt) {
-  const { done, strip, disc, flake } = weave(toScreen, toWorld, view.scale, sides[0].inside), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
-  if (game.demo) return done();
-  leeches(strip, now, still, dt);
-  if (isSite(run.vessel)) site.draw(strip, disc, dt);
-  drawSplashes(strip, disc);
-  drawGashes(strip, dt);
-  drawFlakes(flake, dt, still);
-  for (const p of [0, TWIN]) {
-    gulps[p] = gulps[p].map((g) => g - dt / 0.42).filter((g) => g > 0);
-    const state = run.gifts[PROBOSCIS] ? tube(p, 0) : 0, latched = state === 2;
-    drunkTo[p] = latched ? Math.min(1, drunkTo[p] + dt / 0.3) : state === 3 ? Math.max(0, drunkTo[p] - dt / 0.25) : 0;
-    if (!state) { gulps[p].length = 0; delete lines[p]; continue; }
-    const foe = tube(p, 5), strain = latched ? tube(p, 3) : 0, drift = latched ? back : 0;
-    const root = [heart(p, HEART.x) - heart(p, HEART.vx) * back, heart(p, HEART.y) - heart(p, HEART.vy) * back], tip = [tube(p, 1) - heart(foe, HEART.vx) * drift, tube(p, 2) - heart(foe, HEART.vy) * drift];
-    // With a bloodhound it can go round corners, so it's a path, not a line.
-    let path = [root];
-    for (let k = 0; k < tube(p, 7); k++) path.push([blood.duel_kink(world, p, k, 0), blood.duel_kink(world, p, k, 1)]);
-    path.push(tip);
-    // After a break, all you get back is your half.
-    const lost = state === 3 && broken.find((b) => b.p === p && b.age < 0.6), N = 48;
-    let line = trace(path, N), long = line.slice(1).reduce((s, [x, y], i) => s + Math.hypot(x - line[i][0], y - line[i][1]), 0);
-    if (lost && long > lost.long * 0.52) { path = line.slice(0, Math.max(2, Math.round((N * lost.long * 0.52) / long))); line = trace(path, N); long = line.slice(1).reduce((s, [x, y], i) => s + Math.hypot(x - line[i][0], y - line[i][1]), 0); }
-    if (long < 9) continue;
-    const tight = Math.max(0, (strain - 0.45) / 0.55), jolt = latched ? tube(p, 6) : 0;
-    const wave = Math.min(1, long / 70) * (state === 1 ? 1.6 : state === 3 ? 6 : 5 * (1 - tight) ** 1.5 + 0.3), pace = latched ? 2.6 : 15;
-    const spine = line.map(([x, y], i) => {
-      const t = i / N, hold = Math.sin(t * Math.PI), [ax, ay] = line[Math.max(0, i - 1)], [bx, by] = line[Math.min(N, i + 1)], m = Math.hypot(bx - ax, by - ay) || 1;
-      const off = hold * (Math.sin(t * 6 - now * pace + p) * wave + still * Math.min(1, long / 90) * (Math.sin(now * 95 + t * 11) * 0.9 * tight + Math.sin(t * 11 - now * 42) * 6 * jolt * jolt));
-      return [x - (by - ay) / m * off, y + (bx - ax) / m * off];
-    });
-    const [ex, ey] = spine[N - 3], way = Math.atan2(tip[1] - ey, tip[0] - ex), ux = Math.cos(way), uy = Math.sin(way);
-    if (latched) {
-      disc(...tip, 11 + Math.sin(now * 13) * 0.7, { what: 'hole' });
-      // A leech puts down roots.
-      const leech = run.gifts[LEECH], grown = drunkTo[p];
-      for (let k = 0; leech && k < 3 + leech; k++) {
-        const far = (15 + ((k * 7) % 5) * 2.4) * (0.7 + 0.2 * leech) * grown;
-        if (far > 2) taproot(strip, sides[0].inside, sides[foe].inside, { x: tip[0], y: tip[1], way: way + (k - 1 - leech / 2) * 0.72, long: far, thick: 1.5, n: k + p, now, still });
-      }
+const lengthOf = (line) => line.slice(1).reduce((s, [x, y], i) => s + Math.hypot(x - line[i][0], y - line[i][1]), 0);
+/// One side's proboscis, if it's out.
+function drawTube(p, { strip, disc }, back, dt, now, still) {
+  gulps[p] = gulps[p].map((g) => g - dt / 0.42).filter((g) => g > 0);
+  const state = run.gifts[PROBOSCIS] ? tube(p, 0) : 0, latched = state === 2;
+  drunkTo[p] = latched ? Math.min(1, drunkTo[p] + dt / 0.3) : state === 3 ? Math.max(0, drunkTo[p] - dt / 0.25) : 0;
+  if (!state) { gulps[p].length = 0; delete lines[p]; return; }
+  const foe = tube(p, 5), strain = latched ? tube(p, 3) : 0, drift = latched ? back : 0;
+  const root = [heart(p, HEART.x) - heart(p, HEART.vx) * back, heart(p, HEART.y) - heart(p, HEART.vy) * back], tip = [tube(p, 1) - heart(foe, HEART.vx) * drift, tube(p, 2) - heart(foe, HEART.vy) * drift];
+  // With a bloodhound it can go round corners, so it's a path, not a line.
+  let path = [root];
+  for (let k = 0; k < tube(p, 7); k++) path.push([blood.duel_kink(world, p, k, 0), blood.duel_kink(world, p, k, 1)]);
+  path.push(tip);
+  // After a break, all you get back is your half.
+  const lost = state === 3 && broken.find((b) => b.p === p && b.age < 0.6), N = 48;
+  let line = trace(path, N), long = lengthOf(line);
+  if (lost && long > lost.long * 0.52) { path = line.slice(0, Math.max(2, Math.round((N * lost.long * 0.52) / long))); line = trace(path, N); long = lengthOf(line); }
+  if (long < 9) return;
+  const tight = Math.max(0, (strain - 0.45) / 0.55), jolt = latched ? tube(p, 6) : 0;
+  const wave = Math.min(1, long / 70) * (state === 1 ? 1.6 : state === 3 ? 6 : 5 * (1 - tight) ** 1.5 + 0.3), pace = latched ? 2.6 : 15;
+  const spine = line.map(([x, y], i) => {
+    const t = i / N, hold = Math.sin(t * Math.PI), [ax, ay] = line[Math.max(0, i - 1)], [bx, by] = line[Math.min(N, i + 1)], m = Math.hypot(bx - ax, by - ay) || 1;
+    const off = hold * (Math.sin(t * 6 - now * pace + p) * wave + still * Math.min(1, long / 90) * (Math.sin(now * 95 + t * 11) * 0.9 * tight + Math.sin(t * 11 - now * 42) * 6 * jolt * jolt));
+    return [x - (by - ay) / m * off, y + (bx - ax) / m * off];
+  });
+  const [ex, ey] = spine[N - 3], way = Math.atan2(tip[1] - ey, tip[0] - ex), ux = Math.cos(way), uy = Math.sin(way);
+  if (latched) {
+    disc(...tip, 11 + Math.sin(now * 13) * 0.7, { what: 'hole' });
+    // A leech puts down roots.
+    const leech = run.gifts[LEECH], grown = drunkTo[p];
+    for (let k = 0; leech && k < 3 + leech; k++) {
+      const far = (15 + ((k * 7) % 5) * 2.4) * (0.7 + 0.2 * leech) * grown;
+      if (far > 2) taproot(strip, sides[0].inside, sides[foe].inside, { x: tip[0], y: tip[1], way: way + (k - 1 - leech / 2) * 0.72, long: far, thick: 1.5, n: k + p, now, still });
     }
-    if (run.gifts[BACKDRAFT]) for (let i = 2; i < N - 8; i += 3) disc(...spine[i], 13, { what: 'glow', tint: [1, 0.36, 0.05], fade: 0.15 + 0.04 * Math.sin(now * 9 + i) });
-    const pull = latched && run.gifts[RAM] && heart(p, HEART.vx) * ux + heart(p, HEART.vy) * uy > 14 ? 1 : 0;
-    strip(spine, proboscis(sides[0].inside, sides[foe].inside, { long, tight, strain, front: drunkTo[p], gulps: gulps[p], torn: !!lost }), { tight, horn: heart(p, HEART.callus) > 0 ? 1 : 0, reel: pull });
-    if (latched) lines[p] = { spine, long, foe };
   }
+  if (run.gifts[BACKDRAFT]) for (let i = 2; i < N - 8; i += 3) disc(...spine[i], 13, { what: 'glow', tint: [1, 0.36, 0.05], fade: 0.15 + 0.04 * Math.sin(now * 9 + i) });
+  const pull = latched && run.gifts[RAM] && heart(p, HEART.vx) * ux + heart(p, HEART.vy) * uy > 14 ? 1 : 0;
+  strip(spine, proboscis(sides[0].inside, sides[foe].inside, { long, tight, strain, front: drunkTo[p], gulps: gulps[p], torn: !!lost }), { tight, horn: heart(p, HEART.callus) > 0 ? 1 : 0, reel: pull });
+  if (latched) lines[p] = { spine, long, foe };
+}
+/// Tubes that have broken. The other half springs back into whoever it's in.
+function drawBroken({ strip }, dt, still) {
   for (const b of broken) {
     b.age += dt;
-    // The other half springs back into whoever it's in.
     const k = Math.min(1, b.age / 0.42), from = Math.round(b.spine.length * (0.52 + 0.40 * k * k)), rest = b.spine.slice(from).reverse();
     if (k >= 1 || rest.length < 3) continue;
     const whip = rest.map(([x, y], i) => { const t = i / rest.length, off = still * Math.sin(t * 7 + b.age * 50) * 7 * (1 - k) * t; return [x + off, y - off * 0.6]; });
     strip(whip.reverse(), proboscis(sides[0].inside, sides[b.foe].inside, { long: b.long, front: 0.9 }), { fade: 1 - k ** 3 });
   }
   while (broken[0]?.age > 0.7) broken.shift();
-  for (const s of spray) {
-    s.age += dt;
-    const k = s.age / s.life, go = (1 - Math.exp(-5 * s.age)) / 5;
-    if (k < 1) disc(s.x + s.vx * go, s.y + s.vy * go, s.r * (1 - 0.45 * k), { tint: s.tint, fade: 1 - ease(0.7, 1, k), to: [s.vx, s.vy], long: 1 + 0.45 * Math.exp(-6 * s.age) });
-  }
-  while (spray[0]?.age > 0.7) spray.shift();
-  // A splinter left in someone: a broken needle that works its way out as its time runs down.
+}
+/// A splinter left in someone: a broken needle that works its way out as its time runs down.
+function drawSplinters({ strip, disc }, now, still) {
   for (const q of rivals) {
     const left = blood.duel_barb(world, q, 0);
     if (left <= 0) continue;
@@ -131,5 +121,19 @@ export function veins(back, dt) {
     disc(x, y, 8, { what: 'hole', fade: Math.min(1, left / 0.5) });
     strip([-2, 1, 4, 7, 10, 12, 13].map((d) => [x + Math.cos(a) * d, y + Math.sin(a) * d]), (from) => ({ half: from < 14 ? 0.3 + 2.1 * (from / 14) ** 0.7 : 1.1, bone: 1 }), { fade: Math.min(1, left / 0.5) });
   }
-  return done();
+}
+/// Everything the renderer lays over the liquid.
+export function veins(back, dt) {
+  const kit = weave(toScreen, toWorld, view.scale, sides[0].inside), now = performance.now() / 1000, still = calm.matches ? 0 : 1;
+  if (game.demo) return kit.done();
+  leeches(kit.strip, now, still, dt);
+  if (isSite(run.vessel)) site.draw(kit.strip, kit.disc, dt);
+  drawSplashes(kit.strip, kit.disc);
+  drawGashes(kit.strip, dt);
+  drawFlakes(kit.flake, dt, still);
+  for (const p of [0, TWIN]) drawTube(p, kit, back, dt, now, still);
+  drawBroken(kit, dt, still);
+  drawSpray(kit.disc, dt);
+  drawSplinters(kit, now, still);
+  return kit.done();
 }

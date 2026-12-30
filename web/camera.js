@@ -5,7 +5,8 @@ import { away, HEART, heart, land, living, MATCH, match, rivals } from './match.
 import { game, run, screen } from './state.js';
 
 export const view = { x: 0, y: 0, scale: 1, turned: false, tilt: 0, light: [-0.65, -0.76] };
-export let base = { x: 0, y: 0 }, dpr = 1, sharpness = 2;
+export let base = { x: 0, y: 0 }, dpr = 1;
+let sharpness = 2;
 // Some vessels are bigger than the screen, so the picture follows you: `x` and `y` are right of and
 // below the vessel's middle, and the rest is the part of the screen between the scores and your thumbs.
 export const camera = { roams: false, x: 0, y: 0, top: 0, foot: 0, side: 0, midX: 0, midY: 0, pull: 0 };
@@ -85,7 +86,7 @@ export const onScreen = (p) => { const [x, y] = toScreen(heart(p, HEART.x), hear
 /// The rival to aim at: the closest one you can see, if you can see any.
 export const nearest = () => living().sort((a, b) => onScreen(b) - onScreen(a) || away(a) - away(b))[0] ?? rivals[0];
 // If frames keep coming late, draw fewer pixels. If that doesn't help, put them back and leave it.
-export const pace = { lag: STEP, late: 0, before: 0, trial: 0, done: false };
+const pace = { lag: STEP, late: 0, before: 0, trial: 0, done: false };
 export function keepPace(dt, resize) {
   if (pace.done || dt > 0.25) return;
   pace.lag += (dt - pace.lag) * 0.05;

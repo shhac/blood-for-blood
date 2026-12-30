@@ -73,6 +73,36 @@ export function buildScores() {
   }));
   showGifts();
 }
+/// The word across the middle of the screen, if there is one, and whether it's a small one.
+function callNow(left, phase) {
+  const playing = screen === 'play';
+  let call = '', small = false;
+  if (playing && game.intro > 0) call = game.intro > 0.6 || run.practice ? '' : isSite(run.vessel) ? site.words().call : 'Bleed';
+  else if (playing && game.outro > 0) call = match(MATCH.winner) === 1 ? (run.vessel === HEART_VESSEL ? '' : isSite(run.vessel) ? 'Healed' : 'Yours') : isSite(run.vessel) && site.infected() >= 1 ? 'Infected' : match(MATCH.time) > 0 ? 'Drained' : 'Time';
+  else if (playing && left <= 3 && left > 0) call = String(left);
+  else if (screen === 'room' && game.prize && game.prize.age < 1.9) { call = GIFTS[game.prize.kind].name; small = true; }
+  else if (screen === 'pour' && phase === ARRIVING && run.vessel !== DISH && !game.pan?.out) { call = VESSELS[run.vessel].name; small = true; }
+  return [call, small];
+}
+/// The line at the bottom of the screen, and whether it's urgent. Trouble comes before lessons.
+function hintNow(you, left, lead, phase) {
+  const playing = screen === 'play';
+  let hint = '', urgent = false;
+  if (playing && run.practice) hint = game.intro > 0 ? 'Nothing here can hurt you' : practice.text();
+  else if (playing && game.intro <= 0 && game.outro <= 0 && !game.drawing) {
+    if (game.clock < game.carriedUntil) { hint = 'Your heart drained. You’re your twin now'; urgent = true; }
+    else if (you < WEAK) { hint = 'Nearly drained. Soak up loose blood'; urgent = true; }
+    else if (!isSite(run.vessel) && left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
+    else if (isSite(run.vessel)) [hint, urgent] = site.hint();
+    else hint = LESSONS[lesson]?.text() ?? rules();
+  } else if (screen === 'pour' && !game.pan) {
+    if (phase === TIPPING && match(MATCH.choice) === 0) hint = game.clock < game.givenUntil ? 'The hole gives back half the blood it took' : game.clock < game.cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? (run.exits.length > 1 ? 'Swim to the hole you want' : 'Swim to the hole. The jars are down there') : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
+    else if (phase === ARRIVING) hint = VESSELS[run.vessel].rule;
+  }
+  if (screen === 'room') hint = game.prize ? GIFTS[game.prize.kind].does[run.gifts[game.prize.kind] - 1] : VESSELS[DISH].rule;
+  return [hint, urgent];
+}
+/// Everything on the screen that isn't in the vessel.
 export function hud() {
   const you = yours(), top = strongest(), them = heart(top, HEART.held), left = Math.ceil(match(MATCH.time)), phase = match(MATCH.phase);
   // While you're between vessels, it says what you're taking with you.
@@ -101,30 +131,11 @@ export function hud() {
   $('danger').style.opacity = (fright * (calm.matches ? 0.7 : 0.45 + 0.55 * felt.pulse)).toFixed(3);
   $('vial-you').style.width = `${(you / total) * 100}%`;
   $('vial-loose').style.width = `${(Math.max(0, total - held - match(MATCH.gone)) / total) * 100}%`;
-  const playing = screen === 'play';
-  let call = '', small = false;
-  if (playing && game.intro > 0) call = game.intro > 0.6 || run.practice ? '' : isSite(run.vessel) ? site.words().call : 'Bleed';
-  else if (playing && game.outro > 0) call = match(MATCH.winner) === 1 ? (run.vessel === HEART_VESSEL ? '' : isSite(run.vessel) ? 'Healed' : 'Yours') : isSite(run.vessel) && site.infected() >= 1 ? 'Infected' : match(MATCH.time) > 0 ? 'Drained' : 'Time';
-  else if (playing && left <= 3 && left > 0) call = String(left);
-  else if (screen === 'room' && game.prize && game.prize.age < 1.9) { call = GIFTS[game.prize.kind].name; small = true; }
-  else if (screen === 'pour' && phase === ARRIVING && run.vessel !== DISH && !game.pan?.out) { call = VESSELS[run.vessel].name; small = true; }
+  const [call, small] = callNow(left, phase);
   if (call) put($('call'), call);
   $('call').classList.toggle('show', !!call);
   if (call) $('call').classList.toggle('small', small);
-  // Trouble comes before lessons.
-  let hint = '', urgent = false;
-  if (playing && run.practice) hint = game.intro > 0 ? 'Nothing here can hurt you' : practice.text();
-  else if (playing && game.intro <= 0 && game.outro <= 0 && !game.drawing) {
-    if (game.clock < game.carriedUntil) { hint = 'Your heart drained. You’re your twin now'; urgent = true; }
-    else if (you < WEAK) { hint = 'Nearly drained. Soak up loose blood'; urgent = true; }
-    else if (!isSite(run.vessel) && left <= 20 && lead < 0) { hint = `${-lead} behind. Your shots hit harder`; urgent = true; }
-    else if (isSite(run.vessel)) [hint, urgent] = site.hint();
-    else hint = LESSONS[lesson]?.text() ?? rules();
-  } else if (screen === 'pour' && !game.pan) {
-    if (phase === TIPPING && match(MATCH.choice) === 0) hint = game.clock < game.givenUntil ? 'The hole gives back half the blood it took' : game.clock < game.cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? (run.exits.length > 1 ? 'Swim to the hole you want' : 'Swim to the hole. The jars are down there') : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
-    else if (phase === ARRIVING) hint = VESSELS[run.vessel].rule;
-  }
-  if (screen === 'room') hint = game.prize ? GIFTS[game.prize.kind].does[run.gifts[game.prize.kind] - 1] : VESSELS[DISH].rule;
+  const [hint, urgent] = hintNow(you, left, lead, phase);
   document.body.classList.toggle('filling', screen === 'pour' && (phase === ARRIVING || !!game.pan));
   // Signs turn see-through while your heart is behind them.
   if ($('spouts').childElementCount) {

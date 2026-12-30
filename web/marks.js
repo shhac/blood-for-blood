@@ -120,9 +120,9 @@ function drawPads() {
     pen.globalAlpha = 1;
   }
 }
-export function drawMarks(back, dt) {
+/// A charge that has been spoilt: its ring snaps into pieces.
+function drawSnapped(dt) {
   const u = view.scale;
-  pen.clearRect(0, 0, marks.width, marks.height);
   for (const s of splashes) {
     s.age += dt;
     const t = s.age / 0.45, [x, y] = toScreen(s.x, s.y);
@@ -130,13 +130,16 @@ export function drawMarks(back, dt) {
     pen.globalAlpha = (1 - t) * 0.95;
     pen.lineCap = 'butt';
     if (s.broken) {
-      // The charge ring snaps into pieces.
       pen.strokeStyle = '#ffd9d2';
       pen.lineWidth = u * 2 * (1 - t);
       for (let i = 0; i < 6; i++) { const a = i * 1.047 + t; pen.beginPath(); pen.arc(x, y, u * (13 + 15 * t), a, a + 0.6 * (1 - t)); pen.stroke(); }
     }
   }
   pen.globalAlpha = 1;
+}
+/// Hearts that are out, shrinking where they fell.
+function drawFallen(dt) {
+  const u = view.scale;
   for (const f of fallen) {
     f.age += dt;
     const t = f.age / 0.8, [x, y] = toScreen(f.x, f.y), size = Math.max(u * 19, 30 * dpr) * (1 - t * 0.55), img = portraits(f.p)[1];
@@ -149,17 +152,11 @@ export function drawMarks(back, dt) {
     pen.restore();
   }
   pen.globalAlpha = 1;
-  drawEdges();
-  drawWarning();
-  drawJars(dt);
-  drawGoal();
-  if (isSite(run.vessel) && !game.demo && game.intro <= 0) site.guide({ pen, toScreen, u: view.scale, dpr, still: calm.matches, top: camera.top, foot: marks.height - camera.foot }, dt);
-  for (const p of rivals) drawHeart(p, back);
-  drawHeart(TWIN, back);
-  drawHeart(0, back);
-  drawShards(dt);
-  const placed = [];
-  if (!game.demo) for (const f of floats) {
+}
+/// Numbers and signs on their way up.
+function drawFloats(dt) {
+  const u = view.scale, placed = [];
+  for (const f of floats) {
     f.age += dt;
     const t = f.age / 1.2;
     if (t >= 1) continue;
@@ -184,29 +181,48 @@ export function drawMarks(back, dt) {
     pen.fillText(f.text, x + shift, y);
   }
   pen.globalAlpha = 1;
+}
+/// The picture closing in on the hole you went down.
+function drawHole() {
+  const [x, y] = toScreen(...game.pan.hole), far = Math.hypot(marks.width, marks.height), t = Math.min(1, game.pan.t);
+  pen.fillStyle = '#130a0b';
+  pen.beginPath();
+  pen.rect(0, 0, marks.width, marks.height);
+  pen.arc(x, y, far * (1 - t) ** 2.2, 0, 7, true);
+  pen.fill();
+}
+/// The mouse, as a gunsight in the colour of your shot.
+function drawPointer() {
+  const r = 9 * dpr, tone = heart(0, HEART.charge) > 0 ? SHOTS[match(MATCH.shot)].color : '#fff6ee';
+  for (const [w, c] of [[4.5, '#130a0b'], [2, tone]]) {
+    pen.lineWidth = w * dpr;
+    pen.strokeStyle = c;
+    pen.beginPath(); pen.arc(mouse.x, mouse.y, r, 0, 7);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { pen.moveTo(mouse.x + dx * r * 0.7, mouse.y + dy * r * 0.7); pen.lineTo(mouse.x + dx * r * 1.6, mouse.y + dy * r * 1.6); }
+    pen.stroke();
+  }
+}
+/// Everything on top of the liquid, from the back forwards.
+export function drawMarks(back, dt) {
+  pen.clearRect(0, 0, marks.width, marks.height);
+  drawSnapped(dt);
+  drawFallen(dt);
+  drawEdges();
+  drawWarning();
+  drawJars(dt);
+  drawGoal();
+  if (isSite(run.vessel) && !game.demo && game.intro <= 0) site.guide({ pen, toScreen, u: view.scale, dpr, still: calm.matches, top: camera.top, foot: marks.height - camera.foot }, dt);
+  for (const p of rivals) drawHeart(p, back);
+  drawHeart(TWIN, back);
+  drawHeart(0, back);
+  drawShards(dt);
+  if (!game.demo) drawFloats(dt);
   while (floats[0]?.age > 1.2) floats.shift();
   while (splashes[0]?.age > 0.45) splashes.shift();
   while (fallen[0]?.age > 0.8) fallen.shift();
-  if (game.pan?.hole) {
-    // The picture closes in on the hole you went down.
-    const [x, y] = toScreen(...game.pan.hole), far = Math.hypot(marks.width, marks.height), t = Math.min(1, game.pan.t);
-    pen.fillStyle = '#130a0b';
-    pen.beginPath();
-    pen.rect(0, 0, marks.width, marks.height);
-    pen.arc(x, y, far * (1 - t) ** 2.2, 0, 7, true);
-    pen.fill();
-  }
+  if (game.pan?.hole) drawHole();
   if (!live() || game.pan) return;
   spotlight();
   drawPads();
-  if (mouse.used && !touchy.matches && game.intro <= 0.6) {
-    const r = 9 * dpr, tone = heart(0, HEART.charge) > 0 ? SHOTS[match(MATCH.shot)].color : '#fff6ee';
-    for (const [w, c] of [[4.5, '#130a0b'], [2, tone]]) {
-      pen.lineWidth = w * dpr;
-      pen.strokeStyle = c;
-      pen.beginPath(); pen.arc(mouse.x, mouse.y, r, 0, 7);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { pen.moveTo(mouse.x + dx * r * 0.7, mouse.y + dy * r * 0.7); pen.lineTo(mouse.x + dx * r * 1.6, mouse.y + dy * r * 1.6); }
-      pen.stroke();
-    }
-  }
+  if (mouse.used && !touchy.matches && game.intro <= 0.6) drawPointer();
 }

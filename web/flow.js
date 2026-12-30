@@ -65,18 +65,24 @@ export function endPractice() {
   run.practice = false;
   square();
 }
-/// You came to practise, so nothing starts until you say so.
-function graduate() {
-  $('trophy').src = `art/${sides[0].art}.webp`;
-  $('verdict').textContent = 'You’re ready';
-  $('tally').textContent = 'That’s everything you need. In a real fight, whoever holds the most blood when time runs out wins.';
-  $('again').textContent = 'On to Bad Blood';
-  $('again').onclick = () => begin('battle');
-  $('over').hidden = $('recap').hidden = true;
-  $('home').onclick = home;
-  sound.bell(true);
+/// Puts up the result screen. `again` is its main button and `over` the one under it, if it has one: what each says
+/// and what it does. `cracked` breaks the heart over them, and `home` is what going back to the title does.
+function showResult({ cracked = false, verdict, tally, again, over = null, leave = home }) {
+  $('trophy').src = `art/${sides[0].art}${cracked ? '-cracked' : ''}.webp`;
+  $('verdict').textContent = verdict;
+  $('tally').textContent = tally;
+  [$('again').textContent, $('again').onclick] = again;
+  $('over').hidden = !over || !!over[2];
+  if (over) [$('over').textContent, $('over').onclick] = over;
+  $('home').onclick = leave;
   show('result');
   $('again').focus({ preventScroll: true });
+}
+/// You came to practise, so nothing starts until you say so.
+function graduate() {
+  $('recap').hidden = true;
+  sound.bell(true);
+  showResult({ verdict: 'You’re ready', tally: 'That’s everything you need. In a real fight, whoever holds the most blood when time runs out wins.', again: ['On to Bad Blood', () => begin('battle')] });
 }
 /// What was on before you paused.
 let before = 'play';
@@ -135,52 +141,40 @@ export function home() {
   resize();
   $(was).focus({ preventScroll: true });
 }
+/// A site was lost, which only costs you the time you spent on it.
+function loseSite() {
+  const dry = site.infected() < 1;
+  $('recap').hidden = true;
+  showResult({ cracked: true, verdict: dry ? 'Bled dry' : 'Infected', tally: `${dry ? '' : 'Too many germs got in. '}${site.words().short(site.mended(), site.all())}`, again: ['Try again', () => visit(run.vessel, 500)] });
+}
+/// How a duel that you didn't win went, or the last one if you did.
+function howItWent(you, them, winner) {
+  if (winner === 1) return `You beat everyone in it and came out with ${you} drops.`;
+  if (winner === 0) return !them ? 'Nobody had any blood left.' : you === them ? `You and ${sides[strongest()].name} both held ${you} drops.` : `Your rivals tied for first with ${them} drops. You held ${you}.`;
+  const next = run.stage === 0 ? '' : run.retry ? 'You have one more try, with the blood you came in with.' : 'That was your last try.';
+  return `${sides[winner - 1].name} won the ${VESSELS[run.vessel].name} with ${them} drops.${match(MATCH.time) > 0 ? '' : ` You held ${you}.`} ${next}`;
+}
+/// The round is over: on to the next vessel or site, or to the result.
 export function finish() {
-  const you = yours(), top = strongest(), them = heart(top, HEART.held), winner = match(MATCH.winner);
-  if (isSite(run.vessel)) {
-    if (winner === 1) { takeUp(); return; }
-    const dry = site.infected() < 1;
-    $('trophy').src = `art/${sides[0].art}-cracked.webp`;
-    $('verdict').textContent = dry ? 'Bled dry' : 'Infected';
-    $('tally').textContent = `${dry ? '' : 'Too many germs got in. '}${site.words().short(site.mended(), site.all())}`;
-    $('again').textContent = 'Try again';
-    $('again').onclick = () => visit(run.vessel, 500);
-    $('over').hidden = $('recap').hidden = true;
-    $('home').onclick = home;
-    show('result');
-    $('again').focus({ preventScroll: true });
-    return;
-  }
-  if (winner === 1 && run.vessel !== HEART_VESSEL) { tip(); return; }
-  const out = match(MATCH.time) > 0, tied = winner === 0, last = winner === 1;
-  $('trophy').src = `art/${sides[0].art}${last || tied ? '' : '-cracked'}.webp`;
-  $('verdict').textContent = last ? 'The Heart is yours' : tied ? 'Dead even' : out ? 'Bled dry' : 'You lose';
-  $('tally').textContent = last
-    ? `You beat everyone in it and came out with ${you} drops.`
-    : tied ? (them ? you === them ? `You and ${sides[top].name} both held ${you} drops.` : `Your rivals tied for first with ${them} drops. You held ${you}.` : 'Nobody had any blood left.')
-    : `${sides[winner - 1].name} won the ${VESSELS[run.vessel].name} with ${them} drops.${out ? '' : ` You held ${you}.`} ${run.stage === 0 ? '' : run.retry ? 'You have one more try, with the blood you came in with.' : 'That was your last try.'}`;
-  const more = !last && (tied || run.retry) && run.stage > 0;
+  const winner = match(MATCH.winner), last = winner === 1, tied = winner === 0;
+  if (isSite(run.vessel)) { if (last) takeUp(); else loseSite(); return; }
+  if (last && run.vessel !== HEART_VESSEL) { tip(); return; }
+  const tally = howItWent(yours(), heart(strongest(), HEART.held), winner), more = !last && (tied || run.retry) && run.stage > 0;
   run.again = more && !tied;
-  $('again').textContent = more ? 'Fight again' : last ? 'Play again' : run.stage ? 'Start a new run' : 'Try again';
-  $('again').onclick = more ? rematch : () => begin('battle', run.heart);
   // Whoever loses the first duel might like another go at the basics.
   const basics = !last && !more && run.stage === 0;
-  $('over').textContent = basics ? 'Practice first' : 'Start a new run';
-  // Giving up on a run ends it too.
-  $('over').onclick = () => { if (more) keep(run, false); if (basics) begin('practice'); else begin('battle', run.heart); };
-  $('home').onclick = () => { if (more) keep(run, false); home(); };
-  $('recap').hidden = more || (!last && run.stage === 0);
+  $('recap').hidden = more || basics;
   const opened = $('recap').hidden ? undefined : recap(last);
-  if (opened !== undefined) {
-    picked = opened;
-    $('again').textContent = `Play as ${HUMOURS[opened].name.toLowerCase()}`;
-    $('again').onclick = () => begin('battle', opened);
-  }
+  if (opened !== undefined) picked = opened;
   if (basics) keep(run, false);
-  $('over').hidden = !more && !basics && hearts().filter((h) => h.open).length < 2;
-  if (!more && !basics) { $('over').textContent = 'Choose a heart'; $('over').onclick = battle; }
-  show('result');
-  $('again').focus({ preventScroll: true });
+  // Giving up on a run ends it too.
+  const give = (then) => () => { if (more) keep(run, false); then(); }, fresh = () => begin('battle', run.heart);
+  showResult({
+    cracked: !last && !tied, tally, leave: give(home),
+    verdict: last ? 'The Heart is yours' : tied ? 'Dead even' : match(MATCH.time) > 0 ? 'Bled dry' : 'You lose',
+    again: more ? ['Fight again', rematch] : opened !== undefined ? [`Play as ${HUMOURS[opened].name.toLowerCase()}`, () => begin('battle', opened)] : [last ? 'Play again' : run.stage ? 'Start a new run' : 'Try again', fresh],
+    over: more ? ['Start a new run', give(fresh)] : basics ? ['Practice first', () => begin('practice')] : ['Choose a heart', battle, hearts().filter((h) => h.open).length < 2],
+  });
 }
 function rematch() {
   sound.start();

@@ -28,20 +28,25 @@ for (const type of ['gamepadconnected', 'gamepaddisconnected']) addEventListener
 });
 /// What to say as a duel starts: the vessel's rule, then anything about it you haven't met on this run.
 export function rules() {
-  const told = run.told ??= {}, list = [[VESSELS[run.vessel].rule, 8]];
+  const told = run.told ??= {}, { gifts, vessel } = run;
   // The red heart you used to be waits among the rivals.
   const old = run.heart ? rivals.find((p) => sides[p].kind === RED) : undefined;
-  if (old !== undefined && (told.old ??= run.vessel) === run.vessel) list.unshift(['Blood is your rival now. It likes to ram', 5]);
-  if (run.heart && (told.heart ??= run.vessel) === run.vessel) list.unshift([HUMOURS[run.heart].hint, 7]);
-  if (camera.roams && (told.edge ??= run.vessel) === run.vessel) list.push(['A glow at the edge shows where a rival is', 5]);
-  if (rivals.length > 1 && (told.many ??= run.vessel) === run.vessel) list.push(['Beat each rival’s score, not their total', 5]);
-  if (twinned() && (told.twin ??= run.vessel) === run.vessel) list.unshift(['Your twin fights beside you. Aim at it to share your blood', 6]);
-  if (run.gifts[ACID] && (told.acid ??= run.vessel) === run.vessel) list.unshift(['Your trail burns them. Swim across their path', 6]);
-  if (run.gifts[TEETH] && (told.teeth ??= run.vessel) === run.vessel) list.unshift([run.gifts[PROBOSCIS] ? 'Your teeth bite whoever you touch or lunge at' : 'Aim your teeth and swim into them. Hold and let go to snap', 7]);
-  if (run.gifts[HOUND] && (told.hound ??= run.vessel) === run.vessel) list.unshift([run.gifts[PROBOSCIS] ? 'Your tube bends round corners. Get stuck in, then hide' : run.gifts[TEETH] ? 'Your teeth turn towards the nearest heart by themselves' : 'Aim near a heart and your shot bends towards it', 6]);
-  if (run.gifts[PROBOSCIS] && (told.tube ??= run.vessel) === run.vessel) list.unshift(['Release to lunge. Swim to drag them, and press again to let go', 7]);
+  // What there is to say, when it applies, and for how long. Each is said in the first vessel it applies to.
+  const news = [
+    ['tube', gifts[PROBOSCIS], 'Release to lunge. Swim to drag them, and press again to let go', 7],
+    ['hound', gifts[HOUND], gifts[PROBOSCIS] ? 'Your tube bends round corners. Get stuck in, then hide' : gifts[TEETH] ? 'Your teeth turn towards the nearest heart by themselves' : 'Aim near a heart and your shot bends towards it', 6],
+    ['teeth', gifts[TEETH], gifts[PROBOSCIS] ? 'Your teeth bite whoever you touch or lunge at' : 'Aim your teeth and swim into them. Hold and let go to snap', 7],
+    ['acid', gifts[ACID], 'Your trail burns them. Swim across their path', 6],
+    ['twin', twinned(), 'Your twin fights beside you. Aim at it to share your blood', 6],
+    ['heart', run.heart, HUMOURS[run.heart].hint, 7],
+    ['old', old !== undefined, 'Blood is your rival now. It likes to ram', 5],
+    ['', true, VESSELS[vessel].rule, 8],
+    ['edge', camera.roams, 'A glow at the edge shows where a rival is', 5],
+    ['many', rivals.length > 1, 'Beat each rival’s score, not their total', 5],
+  ];
+  const list = news.filter(([key, applies]) => applies && (!key || (told[key] ??= vessel) === vessel));
   let at = game.ruleAge;
-  for (const [text, long] of list) { if (at < long) return text; at -= long; }
+  for (const [, , text, long] of list) { if (at < long) return text; at -= long; }
   return '';
 }
 /// How many hints to skip. Someone who learned before clots and smashes only needs the last two.
