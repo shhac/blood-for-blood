@@ -160,9 +160,17 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `duel/forecast.blood` | What the shot you're charging will do |
 | `duel/rival.blood` | The CPU rivals |
 | `duel/balance.blood` | Simulated matches for tuning |
-| `web/` | The page, renderer, input and sound |
-| `web/veins.js` | The shape of the proboscis, for the renderer to lay over the liquid |
-| `web/run.js` | The order of the vessels, their difficulty and their portraits |
+| `web/main.js` | The loop: input in, 60 steps a second through the Blood module, pictures and sound out |
+| `web/page.js`, `web/match.js`, `web/state.js` | What the rest of the page shares: the canvases, the duel as the Blood module tells it, and the run and round you're on |
+| `web/flow.js`, `web/rounds.js`, `web/between.js`, `web/trip.js`, `web/results.js` | The way through the game: starting a mode, a duel, the way between vessels, the syringe's trips in New Blood, and the end of a run |
+| `web/input.js`, `web/menus.js`, `web/settings.js`, `web/memory.js` | Steering, getting about the menus, your settings, and what's kept between visits |
+| `web/camera.js`, `web/layout.js` | Where everything is on the screen |
+| `web/feel.js`, `web/sound.js` | Shakes, freeze frames and numbers, and every sound |
+| `web/hud.js`, `web/signs.js`, `web/hints.js`, `web/practice.js` | The scores, the signs over the ways out, what's said to you, and the practice round |
+| `web/render.js`, `web/shaders.js` | Draws the liquid |
+| `web/works.js`, `web/gore.js`, `web/tubes.js`, `web/veins.js` | What the renderer lays over the liquid: moving parts, splashes and gashes, the proboscis, and the strips they're made of |
+| `web/marks.js`, `web/hearts.js`, `web/jars.js`, `web/art.js` | What's drawn on top: hearts and their aim, the jars, and the pictures |
+| `web/run.js` | The order of the vessels, their difficulty, their portraits and your record |
 | `web/site.js`, `web/body.js` | What's drawn at each place in New Blood, and the body and syringe between them |
 | `web/title.js` | Writes the title as liquid for the renderer |
 | `web/art/` | The four hearts, whole and cracked, the jar and the power-ups |
