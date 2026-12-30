@@ -1,6 +1,6 @@
 // The way through the game: starting each mode, pausing, leaving, and what follows a duel.
 import { remember } from './memory.js';
-import { BASIN, DISH, GIFTS, HEART_VESSEL, hearts, HUMOURS, isSite, keep, newRun, RED, SITES, span, THICK, twoJars, unopened, VESSELS } from './run.js';
+import { BASIN, DISH, feats, GIFTS, healing, HEART_VESSEL, hearts, HUMOURS, isSite, keep, newRun, noDeeds, RED, SITES, span, THICK, twoJars, unopened, VESSELS, whatItDoes } from './run.js';
 import { $, query, sound } from './page.js';
 import { heart, HEART, MATCH, match, sides, strongest, yours } from './match.js';
 import { felt, game, live, run, screen, show, site, startRun } from './state.js';
@@ -8,7 +8,7 @@ import { dropInput } from './input.js';
 import { practice, practised } from './hints.js';
 import { resize } from './layout.js';
 import { body, reset, square } from './rounds.js';
-import { takeUp, travel, visit } from './trip.js';
+import { choosePart, takeUp, travel, visit } from './trip.js';
 import { recap } from './results.js';
 import { tip } from './between.js';
 
@@ -27,7 +27,7 @@ export function begin(mode, as) {
   game.pan = null;
   $('spouts').replaceChildren();
   if (run.vessel === DISH) { run.jars = twoJars(run); reset(false, true); show('pour'); return; }
-  if (isSite(run.vessel)) { body.fetch(); travel(run.vessel); return; }
+  if (isSite(run.vessel)) { body.fetch(); if (!run.trial && Object.keys(healing().sites).length) choosePart(); else travel(run.vessel); return; }
   run.practice = mode === 'practice' || (!practised() && !run.trial && run.vessel === BASIN);
   $('skip').textContent = leaving();
   square();
@@ -51,6 +51,13 @@ export function battle() {
     if (open) { el.type = 'button'; el.dataset.kind = kind; el.onclick = () => { picked = kind; begin('battle', kind); }; }
     return el;
   }));
+  $('feats').replaceChildren(...feats().map(({ name, done }) => {
+    const li = document.createElement('li');
+    li.textContent = `Win with ${name}`;
+    li.className = done ? 'done' : '';
+    if (done) li.setAttribute('aria-label', `Done: win with ${name}`);
+    return li;
+  }));
   sound.start();
   show('hearts');
   ($('rack').querySelector(`[data-kind="${picked}"]`) ?? $('rack').firstChild).focus({ preventScroll: true });
@@ -63,6 +70,7 @@ export function endPractice() {
   sound.charging(0);
   if (run.mode === 'practice') { graduate(); return; }
   run.practice = false;
+  run.did = noDeeds();
   square();
 }
 /// Puts up the result screen. `again` is its main button and `over` the one under it, if it has one: what each says
@@ -96,7 +104,7 @@ export function pause() {
   felt.trauma = 0;
   // What you're carrying, spelled out. There's no time to read it in a fight.
   const held = run.heart ? [{ src: `art/${sides[0].art}.webp`, name: HUMOURS[run.heart].name, does: HUMOURS[run.heart].does }] : [];
-  held.push(...run.gifts.flatMap((n, k) => n ? [{ src: `art/${GIFTS[k].art}.webp`, name: GIFTS[k].name + (n > 1 ? ' ×2' : ''), does: GIFTS[k].does[n - 1] }] : []));
+  held.push(...run.gifts.flatMap((n, k) => n ? [{ src: `art/${GIFTS[k].art}.webp`, name: GIFTS[k].name + (n > 1 ? ' ×2' : ''), does: whatItDoes(k, n, run.gifts) }] : []));
   if (run.thick) held.push({ src: 'art/thick.svg', name: 'Thick blood', does: THICK.does });
   $('holding').replaceChildren(...held.map(({ src, name, does }) => {
     const li = document.createElement('li'), img = new Image(), text = document.createElement('p'), b = document.createElement('b');
@@ -119,7 +127,7 @@ function abandon() {
   if (run.practice) { skip(); return; }
   if (!sure) { sure = true; $('leave').textContent = isSite(run.vessel) ? 'Press again to leave' : 'Press again to end the run'; return; }
   // Leaving while the Heart is still turning to your blood doesn't lose you the win.
-  if (!isSite(run.vessel)) keep(run, game.conquered >= 0);
+  if (!isSite(run.vessel)) { run.did.drained = match(MATCH.time) > 0; keep(run, game.conquered >= 0); }
   home();
 }
 /// Practice you were given before a battle leads into it. Practice you chose leads back to the title.
@@ -144,6 +152,8 @@ export function home() {
 /// A site was lost, which only costs you the time you spent on it.
 function loseSite() {
   const dry = site.infected() < 1;
+  // A lost try still counts towards the whole body's time.
+  run.healing += Math.floor(600 - match(MATCH.time));
   $('recap').hidden = true;
   showResult({ cracked: true, verdict: dry ? 'Bled dry' : 'Infected', tally: `${dry ? '' : 'Too many germs got in. '}${site.words().short(site.mended(), site.all())}`, again: ['Try again', () => visit(run.vessel, 500)] });
 }
@@ -158,6 +168,8 @@ function howItWent(you, them, winner) {
 export function finish() {
   const winner = match(MATCH.winner), last = winner === 1, tied = winner === 0;
   if (isSite(run.vessel)) { if (last) takeUp(); else loseSite(); return; }
+  if (!last && !tied) run.did.lost++;
+  run.did.drained = match(MATCH.time) > 0;
   if (last && run.vessel !== HEART_VESSEL) { tip(); return; }
   const tally = howItWent(yours(), heart(strongest(), HEART.held), winner), more = !last && (tied || run.retry) && run.stage > 0;
   run.again = more && !tied;

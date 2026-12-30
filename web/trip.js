@@ -1,5 +1,5 @@
 // New Blood: the syringe that carries you from one site of the body to the next.
-import { newRun, SITES, span, VESSELS } from './run.js';
+import { healing, isGold, keepTime, newRun, SITES, span, VESSELS } from './run.js';
 import { $, calm, sound } from './page.js';
 import { blood, heart, HEART, MATCH, match, world, yours } from './match.js';
 import { CARRY_MAX, felt, game, run, screen, show, site, startRun } from './state.js';
@@ -43,24 +43,84 @@ export function takeUp() {
     { to: () => ({ ...outOf(overHeart()), full: 1 }), long: 0.38 * speed, then: showBody },
   ]);
 }
+/// How a time compares with your best before it, `was`. `gold` is the time to beat, if there is one.
+function compare(took, was, gold) {
+  const beat = !was || took < was, won = gold && took < gold, how = won ? 'That’s a gold time' : gold ? `Under ${span(gold)} is gold` : '';
+  if (!was) return how;
+  return [beat ? `Your fastest yet, by ${span(was - took)}` : `Your best is ${span(was)}`, how].filter(Boolean).join('. ');
+}
 /// What you did there. The words go up beside the body once the syringe has you.
 function tally() {
-  const words = site.words(), took = 600 - match(MATCH.time), burst = match(MATCH.burst), next = SITES.find((s) => !run.healed.includes(s) && s > run.vessel);
+  const words = site.words(), took = Math.floor(600 - match(MATCH.time)), burst = match(MATCH.burst), next = run.alone ? undefined : SITES.find((s) => !run.healed.includes(s) && s > run.vessel);
   run.healing += took;
   run.healed.push(run.vessel);
+  if (isGold(run.vessel, took)) run.golds.push(run.vessel);
   run.carried = Math.min(CARRY_MAX, Math.max(350, yours()));
-  $('well').textContent = next ? 'Healed' : 'Back to life';
-  $('done').textContent = `${words.done} in ${span(took)} and burst ${burst} ${burst === 1 ? 'germ' : 'germs'}.${next || run.healed.length < 2 ? '' : ` The whole body took you ${span(run.healing)}.`}`;
-  $('onward').textContent = next ? site.words(next).on : 'Go again';
-  $('onward').onclick = next ? () => travel(next) : () => { startRun(newRun()); run.mode = 'body'; travel(SITES[0]); };
+  const whole = run.healed.length === SITES.length, was = run.trial ? healing().sites[run.vessel] : keepTime(took, run.vessel);
+  $('well').textContent = whole ? 'Back to life' : 'Healed';
+  $('done').textContent = `${words.done} in ${span(took)} and burst ${burst} ${burst === 1 ? 'germ' : 'germs'}.${whole ? ` The whole body took you ${span(run.healing)}.` : ''}`;
+  $('best').textContent = whole ? compare(run.healing, run.trial ? healing().body : keepTime(run.healing)) : compare(took, was, VESSELS[run.vessel].gold);
+  $('best').classList.toggle('gold', isGold(run.vessel, took) && !whole);
+  offerParts(!next);
+  $('onward').textContent = next ? site.words(next).on : run.alone ? 'Again' : 'Go again';
+  $('onward').onclick = next ? () => travel(next) : run.alone ? () => alone(run.vessel) : afresh;
   run.next = next;
+}
+/// Starts on the whole body, or on one part of it on its own.
+function afresh() { startRun(newRun()); run.mode = 'body'; travel(SITES[0]); }
+function alone(site) {
+  const from = run.vessel;
+  startRun(newRun());
+  Object.assign(run, { mode: 'body', vessel: from, alone: true });
+  travel(site);
+}
+/// A button for each part of the body you've healed before, with your best time there.
+function offerParts(on) {
+  const { sites } = healing();
+  $('parts').hidden = !on;
+  if (on) $('parts').replaceChildren(...SITES.map((s) => {
+    const el = document.createElement('button'), name = document.createElement('b'), time = document.createElement('small');
+    name.textContent = VESSELS[s].name;
+    time.textContent = sites[s] ? span(sites[s]) : 'Not yet';
+    el.type = 'button';
+    el.disabled = !sites[s];
+    el.classList.toggle('gold', !!sites[s] && isGold(s, sites[s]));
+    el.title = `Gold is under ${span(VESSELS[s].gold)}`;
+    el.append(name, time);
+    el.onclick = () => alone(s);
+    return el;
+  }));
+  document.body.classList.toggle('picking', on);
+}
+/// Shows everywhere you've ever healed.
+function markBests() {
+  const { sites } = healing(), healed = SITES.filter((s) => sites[s]);
+  body.mark(healed, healed.filter((s) => isGold(s, sites[s])));
+}
+/// Somewhere to start from, once you've healed something before: the whole body, or a part of it.
+export function choosePart() {
+  const { body: whole } = healing();
+  run.vessel = SITES[0];
+  $('well').textContent = 'New Blood';
+  $('done').textContent = 'Heal the whole body, or go back to one part of it.';
+  $('best').textContent = whole ? `Your fastest for the whole body is ${span(whole)}` : '';
+  $('best').classList.remove('gold');
+  offerParts(true);
+  $('onward').textContent = 'The whole body';
+  $('onward').onclick = afresh;
+  body.stop();
+  body.dive(null);
+  markBests();
+  document.body.classList.remove('going');
+  show('body');
+  $('onward').focus({ preventScroll: true });
 }
 function showBody() {
   game.drawing = 0;
   sound.pour(0);
   body.stop();
   body.dive(null);
-  body.mark(run.healed, run.next);
+  if (run.alone) markBests(); else body.mark(run.healed, run.golds, run.next);
   document.body.classList.remove('going');
   show('body');
   // It hangs over where you've just been.
@@ -75,10 +135,11 @@ export function travel(next) {
   sound.start();
   dropInput();
   document.activeElement?.blur();
+  document.body.classList.remove('picking');
   const first = screen !== 'body', to = () => ({ ...body.spot(next), ...small(), full: 1 });
   if (calm.matches) { visit(next, run.carried); return; }
   body.dive(null);
-  body.mark(run.healed, next);
+  body.mark(run.healed, run.golds, next);
   $('well').textContent = VESSELS[next].name;
   document.body.classList.add('going');
   show('body');

@@ -118,14 +118,15 @@ pub fn World.step_teeth(mut w: World, dt: f32) {
     }
 }
 
-/// Turns a jaw towards where its heart is aiming, or with a bloodhound towards the nearest heart to that.
+/// Turns a jaw towards where its heart is aiming, or with a bloodhound towards the nearest heart to that. Two
+/// smell it from twice as far.
 priv fn World.face(mut w: World, p: u64, dt: f32) {
     let j: Jaw = w.jaws[p]
     let to_x: f32 = w.inputs[p].aim_x
     let to_y: f32 = w.inputs[p].aim_y
     let a: f32 = length(to_x, to_y)
     if a < 0.001 { return }
-    let mark: u32 = w.scented(p, to_x / a, to_y / a, w.reach(p) + 90.0)
+    let mark: u32 = w.scented(p, to_x / a, to_y / a, w.reach(p) + 90.0 * w.gift(p, HOUND))
     if mark > 0 && !kin(p, mark.to_u64() - 1) {
         to_x = w.hearts[mark.to_u64() - 1].x - w.hearts[p].x
         to_y = w.hearts[mark.to_u64() - 1].y - w.hearts[p].y

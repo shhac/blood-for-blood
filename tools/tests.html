@@ -18,11 +18,11 @@ const same = (got, want, what = '') => { const [a, b] = [got, want].map((v) => J
 const text = async (path) => (await fetch(path, { cache: 'no-store' })).text();
 
 // ── Your record ─────────────────────────────────────────────────────────────────────────────────
-const KEY = 'bfb-record', mine = localStorage.getItem(KEY);
+const KEY = 'bfb-record', TIMES = 'bfb-healing', kept = [KEY, TIMES].map((k) => [k, localStorage.getItem(k)]);
 const start = (record) => { if (record) localStorage.setItem(KEY, typeof record === 'string' ? record : JSON.stringify(record)); else localStorage.removeItem(KEY); };
 const saved = () => JSON.parse(localStorage.getItem(KEY));
 /// A finished run that got this far, as this humour, in this many seconds.
-const played = ({ stage = 4, vessel = run.TIERS[stage][0], heart = 0, seconds = 200, trial = false } = {}) => ({ ...run.newRun(), stage, vessel, heart, trial, did: { hearts: 0, smashes: 0, seconds } });
+const played = ({ stage = 4, vessel = run.TIERS[stage][0], heart = 0, seconds = 200, trial = false, did = {} } = {}) => ({ ...run.newRun(), stage, vessel, heart, trial, did: { ...run.noDeeds(), seconds, ...did } });
 const open = () => run.hearts().filter((h) => h.open).map((h) => h.kind);
 
 await test('Only blood is open to begin with', () => { start(); same(open(), [0]); same(run.unopened(), 2); });
@@ -46,7 +46,19 @@ await test('The best results are the ones that beat something', () => {
   same(run.keep(played({ stage: 1 }), false).best, true, 'getting further'); same(run.keep(played({ stage: 1 }), false).best, false, 'getting as far');
   same(run.keep(played({ seconds: 200 }), true).best, true, 'a first win'); same(run.keep(played({ seconds: 220 }), true).best, false, 'a slower win'); same(run.keep(played({ seconds: 190 }), true).best, true, 'a faster win');
 });
-if (mine === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, mine);
+await test('Each harder way to win is news once, and only when you win', () => {
+  const plain = { shots: 9, lost: 1, drained: false }, slow = { ...played({ seconds: 400, did: plain }), gifts: run.GIFTS.map((_, k) => k ? 0 : 1) }, done = () => run.feats().flatMap((f, n) => f.done ? [n] : []);
+  start(); same(run.keep(played({ did: { drained: true } }), false).firsts, [], 'losing'); same(run.keep(slow, true).firsts, [], 'a plain win'); same(done(), []);
+  same(run.keep({ ...slow, did: { ...slow.did, shots: 0 } }, true).firsts, ['no shots fired']); same(run.keep({ ...slow, did: { ...slow.did, shots: 0, drained: true } }, true).firsts, ['nobody left standing'], 'the next'); same(done(), [0, 3]);
+  start(); same(run.keep(played({ did: { drained: true } }), true).firsts.length, run.FEATS.length, 'a win with the lot');
+});
+await test('New Blood keeps your best time for each site and for the whole body', () => {
+  localStorage.removeItem(TIMES); same(run.healing(), { sites: {}, body: 0 });
+  same(run.keepTime(30, run.EYE), undefined); same(run.keepTime(34, run.EYE), 30, 'the time before'); same(run.keepTime(21, run.EYE), 30, 'the time before'); same(run.keepTime(200), undefined); same(run.keepTime(180), 200, 'the body before');
+  same(run.healing(), { sites: { [run.EYE]: 21 }, body: 180 }); same([17, 18].map((t) => run.isGold(run.EYE, t)), [true, false]);
+  for (const bad of ['', 'not json', 'null']) { localStorage.setItem(TIMES, bad); same(run.healing(), { sites: {}, body: 0 }, `with ${bad}`); }
+});
+for (const [k, was] of kept) if (was === null) localStorage.removeItem(k); else localStorage.setItem(k, was);
 
 // ── Runs ────────────────────────────────────────────────────────────────────────────────────────
 await test('Whichever heart you pick, everyone in the duel is a different humour', () => { for (const you of [0, 1, 2, 3]) { const [me, a, b, c, twin] = run.cast(you).map((s) => s.kind); same([me, a, b, c].sort(), [0, 1, 2, 3]); same(twin, you); } });
@@ -56,6 +68,11 @@ await test('The next vessels are two you haven’t been to, then the Heart', () 
 });
 await test('The jars hold two different things you can still use', () => {
   for (let n = 0; n < 200; n++) { const gifts = run.GIFTS.map((_, k) => k < 11 ? 2 : k % 3), [a, b] = run.twoJars({ gifts }); if (a === b || gifts[a] === 2 || gifts[b] === 2) throw new Error(`${a} and ${b}`); }
+});
+await test('A jar says what it does for the weapon you have', () => {
+  const none = run.GIFTS.map(() => 0), having = (...list) => none.map((_, k) => list.includes(k) ? 1 : 0), hound = (gifts) => run.whatItDoes(run.HOUND, 1, gifts), { does, lunge, bite } = run.GIFTS[run.HOUND];
+  same([hound(none), hound(having(run.PROBOSCIS)), hound(having(run.TEETH)), hound(having(run.PROBOSCIS, run.TEETH))], [does[0], lunge[0], bite[0], lunge[0]]); same(run.whatItDoes(run.RAM, 2, having(run.TEETH)), run.GIFTS[run.RAM].does[1]);
+  for (const g of run.GIFTS) for (const say of [g.does, g.lunge ?? g.does, g.bite ?? g.does]) same(say.length, 2, g.name);
 });
 await test('The address picks a vessel, blood, powers and a heart, within reason', () => {
   const r = run.newRun(new URLSearchParams('vessel=5&carry=400&gifts=0012&as=9&thick=1')); same([r.vessel, r.stage, r.carried, r.heart, r.thick, r.trial], [5, 2, 400, 3, true, true]); same(r.gifts.slice(0, 5), [0, 0, 1, 2, 0]);

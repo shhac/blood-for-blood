@@ -417,6 +417,37 @@ test "you can take your time over a way out, and change your mind on the way" {
     }
 }
 
+test "sliding to the lip of a spout doesn't pick it for you" {
+    for vessel: u32 in 0..11 {
+        if vessel == HEART || roams(vessel) { continue }
+        for tall: u32 in 0..2 {
+            let w = World.start(8, vessel, 500, tall)
+            w.tip(2)
+            // Left over from the fight: low down, still moving, and still steering for a moment.
+            let (x, y) = w.framed(-50.0, w.half_height() - 24.0)
+            let (dx, dy) = w.down()
+            w.hearts[0].x = x
+            w.hearts[0].y = y
+            w.hearts[0].vx = dx * 90.0
+            w.hearts[0].vy = dy * 90.0
+            w.inputs[0].move_x = dx
+            w.inputs[0].move_y = dy
+            w.play(12)
+            w.inputs[0].move_x = 0.0
+            w.inputs[0].move_y = 0.0
+            w.play(330)
+            assert w.choice == 0
+        }
+    }
+}
+
+test "every rival starts with enough blood to make a fight of it" {
+    for vessel: u32 in 0..11 {
+        let w = World.start(5, vessel, CARRY_MAX, 0)
+        for p: u64 in 1..RIVALS { assert !lives_in(vessel, p) || w.hearts[p].held >= RIVAL_MIN }
+    }
+}
+
 test "you pour into the next vessel with everything you carried" {
     for vessel: u32 in 1..11 {
         if vessel == DISH { continue }
@@ -1412,6 +1443,8 @@ priv fn World.chase(mut w: World, frames: u64) {
             let l: f32 = length(from_x - h.x, from_y - h.y) + 0.001
             goes = ((from_x - h.x) / l, (from_y - h.y) / l)
         }
+        // A clot takes a run-up as well.
+        if w.vessel == BRAIN && w.smothered(at) { goes = if f % 90 < 35 && d < 60.0 { (0.0 - dx / d, 0.0 - dy / d) } else { (dx / d, dy / d) } }
         let (gx, gy) = goes
         w.inputs[0].move_x = gx
         w.inputs[0].move_y = gy
@@ -1446,6 +1479,40 @@ test "a germ sitting on a dark nerve doesn't stop you lighting it" {
     w.hearts[0].x = x + 12.0
     w.tend_brain(0.01)
     assert w.healed(0) && w.knitted == 1
+}
+
+test "a nerve with a clot on it only lights once the clot is smashed, and at once if you hit it with a spark" {
+    for sparked: u32 in 0..2 {
+        let w = World.basin(2)
+        w.restart(2, BRAIN, 500, 0)
+        let s: u64 = clotted(0)
+        let (x, y) = w.place_at(s)
+        w.hearts[0].x = x + 12.0
+        w.hearts[0].y = y
+        w.spark = 1.0
+        w.tend_brain(0.01)
+        assert !w.healed(s)
+        w.spark = if sparked == 1 { 1.0 } else { 0.0 }
+        w.mend[NERVES] = 0.95
+        w.hearts[0].x = x + 18.0
+        w.hearts[0].vx = -150.0
+        w.tend_brain(0.01)
+        assert !w.smothered(s)
+        assert w.healed(s) == (sparked == 1)
+    }
+}
+
+test "ramming a lump bursts the germs dug into it" {
+    let w = World.basin(2)
+    w.restart(2, ARTERY, 500, 0)
+    let (x, y) = w.place_at(0)
+    w.germs[0] = Germ { x: x - 6.0, y, vx: 0.0, vy: 0.0, life: 1.0, age: 0.0, dug: 0.5, on: 1 }
+    w.hearts[0].x = x + 18.0
+    w.hearts[0].y = y
+    w.hearts[0].vx = -60.0
+    w.batter(0.01)
+    assert w.mend[0] > 0.0 && w.mend[0] < 1.0
+    assert w.germs[0].life <= 0.0
 }
 
 test "you go into the syringe and come out of it with all your blood" {

@@ -3,6 +3,8 @@
 namespace duel
 
 pub const LUMPS: u64 = 8
+/// Clots on the nerves of the brain are smashed the same way.
+pub const CLOTS: u64 = 3
 const LUMP: f32 = 13.0
 /// The slowest hit that cracks one, and how much faster than that breaks it outright.
 const LUMP_CRACKS: f32 = 18.0
@@ -10,6 +12,8 @@ const LUMP_BREAKS: f32 = 125.0
 /// How long before the next hit counts, and what each drop of a shot chips off.
 const REELS: f32 = 0.25
 const CHIPS: f32 = 0.007
+/// How much each of them hurts a germ that has dug in there.
+const STINGS: f32 = 0.09
 /// How hard the current pulls between beats, and how much harder on one.
 const RUNS: f32 = 48.0
 const SURGES: f32 = 130.0
@@ -28,6 +32,10 @@ pub fn lump(s: u64) -> (f32, f32) {
     }
 }
 
+/// How many lumps or clots there are here, and which place each of them is.
+priv fn World.lump_count(w: World) -> u64 { if w.vessel == BRAIN { CLOTS } else { LUMPS } }
+priv fn World.lump_place(w: World, k: u64) -> u64 { if w.vessel == BRAIN { NERVES + k } else { k } }
+
 /// The way the blood runs, harder with each beat.
 pub fn World.rushing(w: World) -> f32 {
     let t: f32 = (w.age * 1.05) % 1.0
@@ -35,21 +43,29 @@ pub fn World.rushing(w: World) -> f32 {
 }
 
 pub fn World.tend_artery(mut w: World, dt: f32) {
+    // What runs off one end comes round again at the other.
+    for i: u64 in 0..w.filled.to_u64() { if w.owner[i] == 0 && w.x[i] > w.wide - 9.0 { w.x[i] = 8.0 } }
+    w.batter(dt)
+}
+
+/// Whatever you throw at the lumps, your own heart or your blood.
+pub fn World.batter(mut w: World, dt: f32) {
     w.reel = std.f32.max(w.reel - dt, 0.0)
     for i: u64 in 0..w.filled.to_u64() {
-        // What runs off one end comes round again at the other.
-        if w.owner[i] == 0 && w.x[i] > w.wide - 9.0 { w.x[i] = 8.0 }
         if w.owner[i] != 1 || w.flight[i] <= 0.0 { continue }
-        for s: u64 in 0..LUMPS {
+        for k: u64 in 0..w.lump_count() {
+            let s: u64 = w.lump_place(k)
             if w.mend[s] >= 1.0 { continue }
             let (x, y) = w.place_at(s)
             if length(w.x[i] - x, w.y[i] - y) > LUMP { continue }
             w.loosen(i, w.vx[i] * -0.2, w.vy[i] * -0.2)
+            w.jolt(x, y, STINGS)
             w.chip_lump(s, CHIPS)
             break
         }
     }
-    for s: u64 in 0..LUMPS {
+    for k: u64 in 0..w.lump_count() {
+        let s: u64 = w.lump_place(k)
         if w.mend[s] >= 1.0 { continue }
         let (x, y) = w.place_at(s)
         let h: Heart = w.hearts[0]
@@ -72,8 +88,14 @@ pub fn World.tend_artery(mut w: World, dt: f32) {
         w.reel = REELS
         w.knocks += 1
         w.knock_by = into
+        w.jolt(x, y, 1.0)
         w.chip_lump(s, 0.24 + (into - LUMP_CRACKS) / LUMP_BREAKS)
     }
+}
+
+/// Hurts the germs dug into a lump. It's in the way of anything else that would reach them.
+priv fn World.jolt(mut w: World, x: f32, y: f32, much: f32) {
+    for g: u64 in 0..GERMS { if w.germs[g].on == 1 && length(w.germs[g].x - x, w.germs[g].y - y) < LUMP { w.germs[g].life -= much } }
 }
 
 /// Takes this much off a lump. Once there's nothing left the blood runs through.
@@ -82,5 +104,6 @@ priv fn World.chip_lump(mut w: World, s: u64, much: f32) {
     w.mend[s] += much
     w.clash_x = x
     w.clash_y = y
-    if w.mend[s] >= 1.0 { w.finish_place(s, 20.0) }
+    if w.mend[s] < 1.0 { return }
+    if w.vessel == BRAIN { w.clear_clot(s) } else { w.finish_place(s, 20.0) }
 }

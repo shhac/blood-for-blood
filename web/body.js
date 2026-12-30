@@ -21,9 +21,9 @@ export function makeBody($) {
   return {
     /// Fetches the pictures, which only this mode needs.
     fetch() { for (const img of document.querySelectorAll('#figure img, #needle img')) img.src ||= img.dataset.src; },
-    /// Marks what's healed, and `next`, the site you're off to.
-    mark(healed, next) {
-      for (const i of spots.children) { const s = Number(i.dataset.site); i.className = healed.includes(s) ? 'healed' : s === next ? 'next' : ''; }
+    /// Marks what's healed, which of those are `gold`, and `next`, the site you're off to.
+    mark(healed, gold, next) {
+      for (const i of spots.children) { const s = Number(i.dataset.site); i.className = s === next ? 'next' : gold.includes(s) ? 'healed gold' : healed.includes(s) ? 'healed' : ''; }
       // The head and neck are too close together to tell apart from a distance.
       const near = [ARTERY, EYE, BRAIN].includes(next);
       figure.style.setProperty('--near', near ? 2.5 : 1);

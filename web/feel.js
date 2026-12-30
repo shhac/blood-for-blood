@@ -59,6 +59,7 @@ function firing(all, jets, loud) {
     if (now === 0 && was > 0 && jets > seen.jets) {
       if (p === 0) {
         seen.fired = true;
+        run.did.shots++;
         practice.fired();
         seen.shot = { age: 0, dealt: heart(0, HEART.dealt), fed: heart(0, HEART.fed), shared: match(MATCH.shared), held: rivals.map((q) => heart(q, HEART.held)) };
       }
@@ -120,7 +121,7 @@ function mending(loud) {
 }
 /// You've swum into something that has to be knocked, without finishing it.
 function knocking(loud) {
-  if (run.vessel === ARTERY) { felt.trauma = Math.min(1, felt.trauma + 0.35); felt.freeze = Math.max(felt.freeze, 0.05); buzz(30); splashes.push({ x: match(MATCH.clashX), y: match(MATCH.clashY), age: 0 }); if (loud) sound.smashLump(Math.min(1, match(MATCH.knockBy) / 160)); }
+  if (run.vessel === ARTERY || (run.vessel === BRAIN && match(MATCH.knockBy) > 0)) { felt.trauma = Math.min(1, felt.trauma + 0.35); felt.freeze = Math.max(felt.freeze, 0.05); buzz(30); splashes.push({ x: match(MATCH.clashX), y: match(MATCH.clashY), age: 0 }); if (loud) sound.smashLump(Math.min(1, match(MATCH.knockBy) / 160)); }
   else if (loud) { if (run.vessel === BRAIN) sound.zap(0); else sound.clink(0); buzz(12); }
 }
 /// Germs bursting or getting in, and the site being mended.

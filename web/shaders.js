@@ -544,6 +544,12 @@ float vessels(vec2 q, float at, float thin) {
   float v = cloud(q * 0.021 + cloud(q * 0.052 + at) * 1.5 + at) + 0.10 * cloud(q * 0.17 + at), there = smoothstep(0.40, 0.62, cloud(q * 0.013 + at * 3.0));
   return (1.0 - smoothstep(thin * 0.35, thin, abs(v - 0.55))) * there;
 }
+// How raw the stomach is here, from 0.
+float sores(vec2 w) {
+  float left = 0.0;
+  for (int k = 0; k < 16; k++) { vec2 d = w - places[k].xy; left += exp(-dot(d, d) / 170.0) * clamp(1.0 - places[k].z, 0.0, 1.0); }
+  return left;
+}
 // The stomach's lining, slick with mucus. The raw patches heal over where you sweep, with gold round the join.
 vec3 stomach(vec2 w) {
   vec2 q = w - world * 0.5, run = vec2(0.045, 0.135), g = mat2(0.80, 0.60, -0.60, 0.80) * q; g += vec2(cloud(g * 0.13), cloud(g * 0.13 + 9.0)) * 7.0;
@@ -957,6 +963,8 @@ void main() {
       }
       // Blood thins to nothing where it runs over the edge of a hole.
       for (int i = 0; i < holeCount; i++) if (holes[i].z > 0.0) cover *= smoothstep(holes[i].z * 0.45, holes[i].z * 0.95, length(w - holes[i].xy));
+      // Blood doesn't take to a raw patch of stomach, so you can see what's still to cover under your own pool.
+      if (vessel == 15 && cover > 0.0) cover *= 1.0 - 0.62 * smoothstep(0.36, 0.60, sores(w));
       if (cover > 0.0) c = mix(c, liquid(lw, f, t), cover * mix(0.93, 0.80, f.b / max(t, 0.001)));
       if (mouthCount > 0) {
         vec4 near = fang(w + light * 2.4), bite = fang(w);
@@ -1069,7 +1077,7 @@ void main() {
     return;
   }
   if (kind > 12.5) {
-    // Plaque: a waxy yellow lump, chalky on top, that cracks a little more with every knock.
+    // Plaque, or a clot in the brain: a waxy lump, chalky on top, that cracks a little more with every knock.
     float way = atan(side.y, side.x), r = length(side), rim = 0.90 + 0.07 * sin(way * 3.0 + bone * 2.1) + 0.045 * sin(way * 5.0 + bone * 3.7) + (cloud(side * 5.0 + bone * 3.0) - 0.5) * 0.10, k = r / rim;
     if (shadow) { color = vec4(0.0, 0.0, 0.0, 0.60 * (1.0 - smoothstep(0.75, 1.30, k)) * fade); return; }
     float inside = 1.0 - smoothstep(1.0 - px / half_, 1.0 + px / half_, k);
@@ -1081,8 +1089,8 @@ void main() {
     slope -= break_.xy * smoothstep(0.35, 0.9, break_.z) * full * 0.8;
     vec3 n = normalize(vec3(norm * slope.x + vec2(-norm.y, norm.x) * slope.y, 1.0));
     float lit = max(dot(n, l), 0.0);
-    vec3 fat = mix(vec3(0.82, 0.52, 0.17), vec3(0.985, 0.875, 0.560), smoothstep(0.25, 0.75, lump_ * 0.7 + small * 0.3));
-    fat = mix(fat, vec3(0.98, 0.955, 0.88), smoothstep(0.55, 0.80, small) * 0.65);
+    vec3 fat = mix(tint * vec3(0.832, 0.594, 0.304), tint, smoothstep(0.25, 0.75, lump_ * 0.7 + small * 0.3));
+    fat = mix(fat, tint * vec3(0.995, 1.091, 1.571), smoothstep(0.55, 0.80, small) * 0.65);
     vec3 body = fat * (0.40 + 0.80 * lit) * (1.0 - 0.38 * smoothstep(0.72, 1.0, k)) + pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 34.0) * 0.30;
     color = vec4(mix(body, vec3(0.30, 0.02, 0.02), gap * 0.9), 1.0) * inside * fade;
     return;

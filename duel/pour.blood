@@ -14,6 +14,8 @@ const EASES: f32 = 3.0
 const LONGEST: f32 = 20.0
 /// How long you have to keep swimming down a spout before it takes you, so brushing past one doesn't count.
 const LEAN: f32 = 0.45
+/// Steering before this long into a pour is only left over from the fight.
+const AFRESH: f32 = 0.6
 /// How far above the bottom of the screen a spout holds you while you make up your mind.
 const LIP: f32 = 4.0
 
@@ -162,8 +164,9 @@ pub fn World.tip_step(mut w: World, dt: f32) {
         let lip: f32 = w.half_height() - LIP
         let (down_x, down_y) = w.down()
         let wants: bool = w.lure > 0.0 || w.inputs[0].move_x * down_x + w.inputs[0].move_y * down_y > 0.4
-        // Letting go there counts too, only slower.
-        w.lean = if deep <= lip - 4.0 { 0.0 } else if wants { w.lean + dt } else if w.idle > 0.0 { w.lean + dt * 0.4 } else { 0.0 }
+        // Letting go there counts too, only slower, but not if you've yet to steer and only slid there.
+        let steered: bool = w.age - w.idle > AFRESH
+        w.lean = if deep <= lip - 4.0 { 0.0 } else if wants { w.lean + dt } else if w.idle > 0.0 && steered { w.lean + dt * 0.4 } else { 0.0 }
         if deep > lip {
             let (x, y) = w.framed(over, lip)
             w.hearts[0].x = x

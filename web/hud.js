@@ -1,5 +1,5 @@
 // The scores, the vial, the clock and what's being said to you.
-import { DISH, GIFTS, HEART_VESSEL, isSite, LAST, THICK, TIERS, VESSELS } from './run.js';
+import { DISH, GIFTS, HEART_VESSEL, isSite, LAST, THICK, TIERS, VESSELS, whatItDoes } from './run.js';
 import { $, calm } from './page.js';
 import { ARRIVING, blood, heart, HEART, MATCH, match, PLAYING, rivals, sides, strongest, TIPPING, world, yours } from './match.js';
 import { CARRY_MAX, felt, game, run, screen, site } from './state.js';
@@ -21,7 +21,7 @@ function relic(src, n, text) {
 export function showGifts() {
   $('gifts').replaceChildren(...run.gifts.flatMap((n, k) => {
     if (!n) return [];
-    const li = relic(`art/${GIFTS[k].art}.webp`, n, `${GIFTS[k].name}${n > 1 ? ' ×2' : ''}: ${GIFTS[k].does[n - 1]}`);
+    const li = relic(`art/${GIFTS[k].art}.webp`, n, `${GIFTS[k].name}${n > 1 ? ' ×2' : ''}: ${whatItDoes(k, n, run.gifts)}`);
     if (game.prize?.kind === k) li.classList.add('new');
     return [li];
   }));
@@ -99,7 +99,7 @@ function hintNow(you, left, lead, phase) {
     if (phase === TIPPING && match(MATCH.choice) === 0) hint = game.clock < game.givenUntil ? 'The hole gives back half the blood it took' : game.clock < game.cappedUntil ? `You can carry ${CARRY_MAX} drops at most` : match(MATCH.holes) ? (run.exits.length > 1 ? 'Swim to the hole you want' : 'Swim to the hole. The jars are down there') : run.exits.length > 1 ? 'Keep swimming into the spout you want' : run.exits[0].to === DISH ? 'Swim down to the jars' : 'Swim down to the Heart';
     else if (phase === ARRIVING) hint = VESSELS[run.vessel].rule;
   }
-  if (screen === 'room') hint = game.prize ? GIFTS[game.prize.kind].does[run.gifts[game.prize.kind] - 1] : VESSELS[DISH].rule;
+  if (screen === 'room') hint = game.prize ? whatItDoes(game.prize.kind, run.gifts[game.prize.kind], run.gifts) : VESSELS[DISH].rule;
   return [hint, urgent];
 }
 /// Everything on the screen that isn't in the vessel.

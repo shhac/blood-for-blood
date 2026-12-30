@@ -37,6 +37,8 @@ pub const GONE: u8 = 9
 /// The least and most you can bring from one duel into the next.
 pub const CARRY_MIN: u32 = 300
 pub const CARRY_MAX: u32 = 620
+/// The least a rival starts with.
+pub const RIVAL_MIN: u32 = 280
 
 @repr(C)
 pub struct Heart {
@@ -386,6 +388,8 @@ priv fn World.set_up(mut w: World, carried: u32) {
     for p: u64 in 1..RIVALS { if lives_in(vessel, p) { rivals += 1 } }
     let loose: u32 = if vessel == HEART { 200 } else if vessel == CENTRIFUGE { 360 } else if vessel == STAR { 340 } else if vessel == WOUND { 580 } else if is_site(vessel) { 150 } else { 200 }
     let mine: u32 = std.num.min(std.num.max(carried, CARRY_MIN), CARRY_MAX)
+    // A crowded vessel holds more, so nobody in it is an easy kill however much you bring.
+    if rivals > 0 { w.filled = std.num.min(std.num.max(w.filled, loose + mine + rivals * RIVAL_MIN), DROPS.to_u32()) }
     let each: u32 = if rivals > 0 { (w.filled - loose - mine) / rivals } else { 0 }
     let from: u64 = w.place_heart(0, 0, mine, 0)
     let nth: u64 = 1

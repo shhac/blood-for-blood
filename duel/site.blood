@@ -44,7 +44,8 @@ pub fn World.place_at(w: World, s: u64) -> (f32, f32) {
         14 => lump(s)
         15 => sore_spot(s)
         16 => splinter(s)
-        _ => nerve(s)
+        // A clot is where its nerve is.
+        _ => nerve(if s < NERVES { s } else { clotted(s - NERVES) })
     }
     (w.wide * 0.5 + x, w.high * 0.5 + y)
 }
@@ -307,9 +308,9 @@ priv fn World.reaches(w: World, power: f32, x: f32, y: f32, wide: f32) -> bool {
 /// Whether it'll do any good, for the colour of the aim line: a germ, a piece of bone, a flat air sac or a lump.
 pub fn World.worth_firing(w: World, power: f32) -> bool {
     for g: u64 in 0..GERMS { if w.germs[g].on == 1 && w.reaches(power, w.germs[g].x, w.germs[g].y, 8.0) { return true } }
-    if w.vessel != BONE && w.vessel != LUNGS && w.vessel != ARTERY { return false }
+    if w.vessel != BONE && w.vessel != LUNGS && w.vessel != ARTERY && w.vessel != BRAIN { return false }
     for s: u64 in 0..w.places() {
-        if w.healed(s) { continue }
+        if w.healed(s) || (w.vessel == BRAIN && !w.smothered(s)) { continue }
         let (x, y) = if w.vessel == BONE { (w.shards[s].x, w.shards[s].y) } else { w.place_at(s) }
         if w.reaches(power, x, y, 11.0) { return true }
     }

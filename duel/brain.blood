@@ -1,5 +1,5 @@
 /// The brain: the last site. One nerve still fires and the rest have gone dark. Pick up its spark and get it to
-/// the next before it dies, then on from there.
+/// the next before it dies, then on from there. Clots have set hard over some, and those have to be smashed first.
 namespace duel
 
 /// The last of these is the one that never went out.
@@ -23,20 +23,45 @@ pub fn nerve(s: u64) -> (f32, f32) {
     }
 }
 
+/// Which nerve the `k`th clot is on.
+pub fn clotted(k: u64) -> u64 { if k == 0 { 2 } else if k == 1 { 4 } else { 6 } }
+
+/// Whether there's still a clot on this nerve.
+pub fn World.smothered(w: World, s: u64) -> bool {
+    for k: u64 in 0..CLOTS { if clotted(k) == s && w.mend[NERVES + k] < 1.0 { return true } }
+    false
+}
+
+/// A clot has broken up. If you had a spark when you hit it, the nerve under it lights at once.
+pub fn World.clear_clot(mut w: World, place: u64) {
+    let s: u64 = clotted(place - NERVES)
+    w.mend[place] = 1.0
+    if w.spark > 0.0 { w.light(s) }
+}
+
+priv fn World.light(mut w: World, s: u64) {
+    w.wired[s] = w.spark_from
+    w.finish_place(s, 16.0)
+    w.spark = SPARK
+    w.spark_from = s.to_u32()
+}
+
 pub fn World.tend_brain(mut w: World, dt: f32) {
-    let h: Heart = w.hearts[0]
     let had: bool = w.spark > 0.0
     w.spark = std.f32.max(w.spark - dt, 0.0)
+    w.batter(dt)
+    let h: Heart = w.hearts[0]
     for s: u64 in 0..NERVES {
         let (x, y) = w.place_at(s)
         if length(h.x - x, h.y - y) > NERVE_NEAR { continue }
         if w.mend[s] < 1.0 {
-            if w.spark <= 0.0 { continue }
-            w.mend[s] = 1.0
-            w.wired[s] = w.spark_from
-            w.finish_place(s, 16.0)
+            if w.spark > 0.0 && !w.smothered(s) { w.light(s) }
+            continue
         }
-        if w.spark <= 0.0 { w.knocks += 1 }
+        if w.spark <= 0.0 {
+            w.knocks += 1
+            w.knock_by = 0.0
+        }
         w.spark = SPARK
         w.spark_from = s.to_u32()
     }

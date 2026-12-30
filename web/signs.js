@@ -1,5 +1,5 @@
 // The signs over the ways out of a vessel and over the jars.
-import { DISH, GIFTS, portrait, THICK, VESSELS } from './run.js';
+import { DISH, GIFTS, portrait, THICK, VESSELS, whatItDoes } from './run.js';
 import { $, touchy } from './page.js';
 import { blood, HEART, MATCH, match, sides, spare, survey, views, world } from './match.js';
 import { game, run } from './state.js';
@@ -67,7 +67,7 @@ export function offerJars() {
   const u = view.scale / dpr;
   game.going = 0;
   $('spouts').replaceChildren(...run.jars.map((kind, n) => {
-    const { name, does } = GIFTS[kind], had = run.gifts[kind], el = card(n, name, does[had]);
+    const had = run.gifts[kind], el = card(n, GIFTS[kind].name, whatItDoes(kind, had + 1, run.gifts));
     el.classList.add('label');
     if (had) el.classList.add('twice');
     const [x, y] = fromMiddle((n ? 1 : -1) * (view.turned ? 42 : 62), view.turned ? -49 : -38);

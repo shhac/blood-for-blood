@@ -5,6 +5,7 @@ import { blood, spare, survey, views } from './match.js';
 import { run } from './state.js';
 import { dpr, view } from './camera.js';
 
+const listed = (words) => words.length < 2 ? words.join() : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 /// Small maps of the vessels you fought in, in order, with how each went. What you never reached stays a drop.
 function drawTrail(won) {
   const mark = (path) => `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`, drop = $('route').querySelector('svg').outerHTML, end = $('route').lastElementChild.querySelector('svg').outerHTML;
@@ -23,11 +24,12 @@ function drawTrail(won) {
 }
 /// The end of a run: where it took you, what you did, and how that compares. Returns the heart it opened, if it did.
 export function recap(won) {
-  const { hearts: struck, smashes, seconds } = run.did, some = (n, one, many) => `${n} ${n === 1 ? one : many}`, { best, text, opened } = keep(run, won), next = opened ?? unopened();
+  const { hearts: struck, smashes, seconds } = run.did, some = (n, one, many) => `${n} ${n === 1 ? one : many}`, { best, text, opened, firsts } = keep(run, won), next = opened ?? unopened();
   drawTrail(won);
   $('did').textContent = [some(struck, 'heart hit', 'heart hits'), some(smashes, 'smash', 'smashes'), `${span(seconds)} of fighting`].join(' · ');
   $('record').textContent = text;
   $('record').classList.toggle('best', best);
+  $('firsts').textContent = firsts.length ? `Your first win with ${listed(firsts)}` : '';
   $('opens').hidden = next === undefined;
   if (next === undefined) return undefined;
   const { art, name, ring } = HUMOURS[next];

@@ -2,8 +2,10 @@
 // it. The rules are in ../duel/site.blood, skin.blood and the files named after the others.
 import { SKIN, BONE, LUNGS, ARTERY, STOMACH, EYE, BRAIN } from './run.js';
 
-const FIRST = 9, GERMS = 24, PUS = [0.42, 0.62, 0.10], ROOTED = 0.12, SAC = 15, LUMP = 15.5, SPARK = 2.3, RUN_UP = 24;
+const FIRST = 9, GERMS = 24, PUS = [0.42, 0.62, 0.10], FAT = [0.985, 0.875, 0.560], CLOT = [0.47, 0.045, 0.10], ROOTED = 0.12, SAC = 15, LUMP = 15.5, SPARK = 2.3, RUN_UP = 24;
 const INFECTS = 10;
+// In the brain, the places after the nerves are clots: which place each is, and the nerve it's on.
+const CLOTS = [[9, 2], [10, 4], [11, 6]];
 const some = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /// What's different about each site in words.
 const WORDS = {
@@ -27,6 +29,8 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
   let last = -1, tied = [], snagged = -9, now = 0, aim = -1, swell = [], had = [], jolts = [], bits = [], grown = [], flown = [];
   /// Straight out from the middle of the eye, which is how every splinter lies.
   const lean = (s) => { const [cx, cy] = middle(), [x, y] = place(s), l = Math.hypot(x - cx, y - cy) || 1; return [(x - cx) / l, (y - cy) / l]; };
+  /// Whether there's still a clot on this nerve.
+  const smothered = (s) => kind() === BRAIN && CLOTS.some(([c, n]) => n === s && spot(c, 2) < 1);
   const gripped = () => match(MATCH.gripped) - 1, sparkLeft = () => match(MATCH.spark) / SPARK;
 
   // ── Skin ───────────────────────────────────────────────────────────────────────────────────
@@ -100,27 +104,29 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
     pen.fillStyle = '#ffe3a8';
     pen.fillText(words, x, y);
   }
+  /// Lumps to smash, or clots: the places `list`, in the colour `tint`.
+  function drawLumps(disc, dt, list, tint) {
+    for (const s of list) {
+      const m = spot(s, 2), [x, y] = place(s);
+      jolts[s] = Math.max(0, jolts[s] - dt * 3.2);
+      if (m > had[s] + 0.1) jolts[s] = 1;
+      // It breaks into bits, and the blood carries them off.
+      if (m >= 1 && had[s] < 1 && had[s] >= 0) for (let i = 0; i < 9; i++) { const a = i * 0.7 + s, v = 60 + ((i * 37) % 60); bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 3.4 + ((i * 13) % 5) * 0.9, seed: i + s * 3, age: 0 }); }
+      had[s] = m;
+      if (m >= 1) continue;
+      const shiver = jolts[s] ** 2 * 1.6;
+      disc(x + Math.sin(now * 90) * shiver, y + Math.cos(now * 73) * shiver, LUMP * (1 - 0.10 * m - 0.10 * jolts[s] ** 3), { what: 'lump', seed: Math.max(0, m), life: s + 1, high: 0.8, tint });
+    }
+    bits = bits.filter((b) => (b.age += dt) < 1.1);
+    for (const b of bits) {
+      b.vx += (match(MATCH.rushing) * 1.3 - b.vx) * Math.min(1, dt * 2.6); b.vy *= 1 - Math.min(1, dt * 2.6);
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      disc(b.x, b.y, b.r * (1 - 0.5 * b.age), { what: 'lump', seed: 0.2, life: b.seed, high: 1.6 * (1 - b.age), to: [Math.cos(b.seed + b.age * 5), Math.sin(b.seed + b.age * 5)], fade: Math.min(1, (1.1 - b.age) * 3), tint });
+    }
+  }
   /// What the other sites put on top of their surfaces.
   const DRAW = {
-    [ARTERY](strip, disc, dt) {
-      for (const s of range(all())) {
-        const m = spot(s, 2), [x, y] = place(s);
-        jolts[s] = Math.max(0, jolts[s] - dt * 3.2);
-        if (m > had[s] + 0.1) jolts[s] = 1;
-        // It breaks into bits, and the blood carries them off.
-        if (m >= 1 && had[s] < 1 && had[s] >= 0) for (let i = 0; i < 9; i++) { const a = i * 0.7 + s, v = 60 + ((i * 37) % 60); bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 3.4 + ((i * 13) % 5) * 0.9, seed: i + s * 3, age: 0 }); }
-        had[s] = m;
-        if (m >= 1) continue;
-        const shiver = jolts[s] ** 2 * 1.6;
-        disc(x + Math.sin(now * 90) * shiver, y + Math.cos(now * 73) * shiver, LUMP * (1 - 0.10 * m - 0.10 * jolts[s] ** 3), { what: 'lump', seed: Math.max(0, m), life: s + 1, high: 0.8 });
-      }
-      bits = bits.filter((b) => (b.age += dt) < 1.1);
-      for (const b of bits) {
-        b.vx += (match(MATCH.rushing) * 1.3 - b.vx) * Math.min(1, dt * 2.6); b.vy *= 1 - Math.min(1, dt * 2.6);
-        b.x += b.vx * dt; b.y += b.vy * dt;
-        disc(b.x, b.y, b.r * (1 - 0.5 * b.age), { what: 'lump', seed: 0.2, life: b.seed, high: 1.6 * (1 - b.age), to: [Math.cos(b.seed + b.age * 5), Math.sin(b.seed + b.age * 5)], fade: Math.min(1, (1.1 - b.age) * 3) });
-      }
-    },
+    [ARTERY]: (strip, disc, dt) => drawLumps(disc, dt, range(all()), FAT),
     [EYE](strip, disc, dt) {
       for (const s of range(all())) {
         const m = spot(s, 2), [x, y] = place(s), [lx, ly] = lean(s);
@@ -143,6 +149,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
         swell[s] += (lit - swell[s]) * (1 - Math.exp(-dt * 7));
         disc(...place(s), 17 * (1 + 0.28 * Math.sin(Math.PI * Math.min(1, swell[s]))), { what: 'nerve', seed: swell[s], life: s + 1 });
       }
+      drawLumps(disc, dt, CLOTS.map(([c]) => c), CLOT);
       if (sparkLeft() > 0 && !match(MATCH.phase)) disc(heart(0, HEART.x), heart(0, HEART.y), 34, { what: 'spark', seed: sparkLeft(), life: 1 });
     },
   };
@@ -250,17 +257,27 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
     [BRAIN](g) {
       const { pen, toScreen, u } = g, done = match(MATCH.knitted), k = sparkLeft(), hx = heart(0, HEART.x), hy = heart(0, HEART.y), lit = range(all()).filter((s) => spot(s, 2) >= 1), gap = (a, b) => Math.hypot(place(a)[0] - place(b)[0], place(a)[1] - place(b)[1]);
       if (!open().length) return;
+      // A clot in the way comes first, unless there's a nerve near enough to light on the way.
+      const bare = open().filter((s) => !smothered(s)), clot = nearest(open().filter(smothered), place), smash = clot !== undefined && (!bare.length || (k <= 0 && away(place(clot)) < 60));
+      if (smash) {
+        const [x, y] = place(clot), l = Math.hypot(x - hx, y - hy) || 1, ux = (x - hx) / l, uy = (y - hy) / l, broken = CLOTS.filter(([c]) => spot(c, 2) >= 1).length;
+        if (l < 46 && Math.hypot(heart(0, HEART.vx), heart(0, HEART.vy)) < RUN_UP) arrow(g, toScreen(hx - ux * 14, hy - uy * 14), toScreen(hx - ux * 42, hy - uy * 42));
+        else if (l > 34) arrow(g, toScreen(x - ux * Math.min(66, l - 14), y - uy * Math.min(66, l - 14)), toScreen(x - ux * 23, y - uy * 23));
+        if (broken < 2) label(g, broken ? 'And this clot' : 'Smash this clot at full speed', above(g, x, y, 17), [0, -1]);
+        if (k <= 0) return;
+      }
       if (k > 0) {
-        aim = nearest(open(), place);
+        aim = nearest(bare.length ? bare : open(), place);
         const [x, y] = place(aim), l = Math.hypot(x - hx, y - hy) || 1, ux = (x - hx) / l, uy = (y - hy) / l, [cx, cy] = toScreen(hx, hy);
         pen.globalAlpha = 0.95;
         for (const [w, c, part] of [[4.2, 'rgb(43 8 12 / .75)', 1], [2.3, k < 0.35 ? '#ff7b7f' : '#ffe08a', k]]) { pen.strokeStyle = c; pen.lineWidth = w * u; pen.beginPath(); pen.arc(cx, cy, 14.5 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * part); pen.stroke(); }
+        if (smash) return;
         if (l > 44) arrow(g, toScreen(hx + ux * 19, hy + uy * 19), toScreen(x - ux * 20, y - uy * 20));
         if (done < 3) label(g, done ? 'Now this one' : 'Rush it to this nerve', above(g, x, y, 17), [0, -1]);
         return;
       }
       // The lit nerve that's nearest one still dark.
-      const [from] = lit.map((s) => [s, Math.min(...open().map((o) => gap(s, o))) + away(place(s)) * 0.6]).sort((a, b) => a[1] - b[1])[0], [x, y] = place(from), l = Math.hypot(x - hx, y - hy) || 1, ux = (x - hx) / l, uy = (y - hy) / l;
+      const [from] = lit.map((s) => [s, Math.min(...bare.map((o) => gap(s, o))) + away(place(s)) * 0.6]).sort((a, b) => a[1] - b[1])[0], [x, y] = place(from), l = Math.hypot(x - hx, y - hy) || 1, ux = (x - hx) / l, uy = (y - hy) / l;
       if (l > 34) arrow(g, toScreen(x - ux * Math.min(70, l - 14), y - uy * Math.min(70, l - 14)), toScreen(x - ux * 21, y - uy * 21));
       if (done < 3) label(g, done ? 'Get another spark' : 'Touch this nerve for a spark', above(g, x, y, 17), [0, -1]);
     },
@@ -273,7 +290,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
     [ARTERY]: ['Swim into the lumps at full speed to smash them', 'Germs are digging into the lumps. Shoot or ram them', 'The current speeds you up. Hit them from upstream'],
     [STOMACH]: ['Swim back and forth over the raw patches to cover them', 'Germs are digging into the raw patches. Shoot or ram them', 'What you’ve covered stays covered'],
     [EYE]: ['Swim up to a splinter, then pull it out', 'Germs are digging in by the splinters. Shoot or ram them', 'Pull it straight out, away from the pupil'],
-    [BRAIN]: ['Carry a spark from the lit nerve to a dark one', 'Germs are digging into the dark nerves. Shoot or ram them', 'Every nerve you light gives you another spark'],
+    [BRAIN]: ['Carry a spark from the lit nerve to a dark one', 'Germs are digging into the dark nerves. Shoot or ram them', 'Hit a clot with a spark and the nerve lights at once'],
   };
 
   return {
@@ -286,7 +303,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
     snag() { snagged = now; },
     /// What a plain press aims at: the nearest germ or, where that's how you heal, the nearest thing to fire at.
     target() {
-      const list = [...germs().map((g) => [germ(g, 0), germ(g, 1)]), ...([BONE, LUNGS, ARTERY].includes(kind()) ? open().map(kind() === BONE ? loose : place) : [])];
+      const list = [...germs().map((g) => [germ(g, 0), germ(g, 1)]), ...([BONE, LUNGS, ARTERY].includes(kind()) ? open().map(kind() === BONE ? loose : place) : open().filter(smothered).map(place))];
       return nearest(list, (at) => at) ?? [heart(0, HEART.x) + 1, heart(0, HEART.y)];
     },
     /// Every place for the renderer: where it is and how far it has mended. Below 0, it's the one to glow.

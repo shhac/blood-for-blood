@@ -25,7 +25,7 @@ Then open <http://localhost:8137>.
 ## Three modes
 
 - **Bad Blood** is the main game: five duels, from the Basin to the Heart.
-- **New Blood** injects you into a body with seven places to heal: skin, bone, lungs, artery, stomach, eye and brain. Each is healed its own way, while germs dig into whatever's still open. Let ten in and it's infected. A syringe carries you from one to the next. Add `?body=eye` to the address to start at one of them.
+- **New Blood** injects you into a body with seven places to heal: skin, bone, lungs, artery, stomach, eye and brain. Each is healed its own way, while germs dig into whatever's still open. Let ten in and it's infected. A syringe carries you from one to the next. Add `?body=eye` to the address to start at one of them. It keeps your best time for each of them, and you can go back to any one you've healed. A fast enough time turns it gold on the body.
 - **First Blood** is practice, where nothing can hurt you. If you've never played, you get it before your first duel too.
 
 ## Bad Blood
@@ -58,7 +58,7 @@ To start part of the way along, add `?vessel=4&carry=450` to the address. The ve
 
 ## Hearts
 
-You start as blood. Every time you win a run, another humour opens to play as, up to all four. Whichever you pick, blood takes its place among the rivals, brings a Ram's horn and likes to ram. Each heart keeps its own wins and fastest time.
+You start as blood. Every time you win a run, another humour opens to play as, up to all four. Whichever you pick, blood takes its place among the rivals, brings a Ram's horn and likes to ram. Each heart keeps its own wins and fastest time. There are five harder ways to win to tick off too, such as with no shots fired or no jars broken.
 
 | Heart | Opens after | Plays |
 |---|---|---|

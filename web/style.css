@@ -158,13 +158,25 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
 #figure img { display: block; width: 100%; height: 100%; }
 #figure.whole img { filter: drop-shadow(0 0 34px rgb(255 198 90 / .55)); }
 #spots i { position: absolute; width: calc(17px / var(--near, 1)); height: calc(17px / var(--near, 1)); margin: calc(-8.5px / var(--near, 1)); border-radius: 50%; background: rgb(74 16 22 / .8); box-shadow: 0 0 0 calc(2px / var(--near, 1)) rgb(120 40 44 / .55); }
-#spots .healed { background: radial-gradient(circle at 35% 30%, #fff3cf, var(--gold) 45%, #a86f18); box-shadow: 0 0 calc(18px / var(--near, 1)) calc(4px / var(--near, 1)) rgb(255 198 90 / .75); }
+#spots .healed { background: radial-gradient(circle at 35% 30%, #fff, #ffd9cf 45%, #d9786c); box-shadow: 0 0 calc(12px / var(--near, 1)) calc(3px / var(--near, 1)) rgb(255 190 176 / .55); }
+#spots .gold { background: radial-gradient(circle at 35% 30%, #fff3cf, var(--gold) 45%, #a86f18); box-shadow: 0 0 calc(18px / var(--near, 1)) calc(4px / var(--near, 1)) rgb(255 198 90 / .75); }
 #spots .next { background: var(--crimson); animation: throb 1.05s infinite; }
 @keyframes throb { 0%, 100% { box-shadow: 0 0 0 0 rgb(208 20 42 / .9); } 70% { box-shadow: 0 0 0 calc(17px / var(--near, 1)) rgb(208 20 42 / 0); } }
 #body .words { position: relative; z-index: 1; width: min(420px, 40vw); display: grid; gap: 16px; justify-items: start; text-align: left; transition: opacity .2s; }
 .going #body .words > :not(h2) { visibility: hidden; }
 #body .words::before { content: ""; position: absolute; z-index: -1; inset: -40px -60px; background: radial-gradient(closest-side, rgb(19 10 11 / .8) 30%, transparent); }
 #body .words h2 { font-size: clamp(44px, 9vmin, 84px); text-shadow: 0 2px 18px var(--table); }
+#best:empty, #parts[hidden] { display: none; }
+#best { font-size: 16px; color: var(--bone); text-shadow: 0 1px 8px var(--table); }
+#best.gold { color: var(--gold); font-weight: 650; }
+#parts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; }
+#parts button { display: grid; gap: 1px; justify-items: center; margin: 0; padding: 7px 4px 8px; min-height: 48px; border-radius: 12px; background: rgb(60 32 34 / .75); box-shadow: inset 0 0 0 1.5px rgb(179 164 151 / .28); color: var(--bone); font-size: 13px; line-height: 1.2; }
+#parts button:is(:hover, :focus-visible):enabled { background: rgb(84 42 44 / .9); box-shadow: inset 0 0 0 2.5px var(--bone); outline: 0; }
+#parts button:disabled { opacity: .5; cursor: default; }
+#parts b { font: italic 700 18px/1.1 var(--display); }
+#parts small { font-variant-numeric: tabular-nums; }
+#parts .gold { box-shadow: inset 0 0 0 1.5px var(--gold); }
+#parts .gold small { color: var(--gold); font-weight: 650; }
 #body .words .pitch { text-shadow: 0 1px 8px var(--table); }
 #needle { position: fixed; left: 0; top: 0; opacity: 0; pointer-events: none; transform-origin: 50% 99.46%; filter: drop-shadow(0 14px 18px rgb(20 0 4 / .5)); }
 #needle img { position: relative; display: block; width: 100%; height: 100%; }
@@ -274,6 +286,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #opens.shut img { filter: brightness(.2) drop-shadow(0 0 1px var(--bone)); }
 #opens.shut { color: var(--bone-dim); font-weight: 500; }
 #rack .shut img { filter: brightness(.2) drop-shadow(0 0 1px var(--bone)); }
+#firsts { color: var(--gold); font-weight: 650; text-wrap: balance; }
+#firsts:empty { display: none; }
+#feats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; max-width: 900px; margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--bone-dim); }
+#feats li { padding: 5px 13px; border-radius: 15px; box-shadow: inset 0 0 0 1.5px rgb(179 164 151 / .28); }
+#feats .done { color: var(--gold); box-shadow: inset 0 0 0 1.5px var(--gold); font-weight: 650; }
+#feats .done::before { content: "✓ "; }
 /* The hearts you can play as. The ones still to open are only outlines. */
 #hearts { overflow-y: auto; justify-content: safe center; background: radial-gradient(ellipse at center, rgb(19 10 11 / .95) 35%, rgb(19 10 11 / .82)); }
 #hearts > * { flex: none; }
@@ -329,6 +347,8 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   #rivals:not([data-count="1"]) b { font-size: 19px !important; }
   #body { flex-direction: column; gap: 10px; padding-top: 12px; }
   #figure { height: min(58vh, 58dvh); }
+  .picking #figure { height: min(36vh, 36dvh); }
+  .picking #body .words > button { margin: 2px 0; }
   #body .words { width: min(100%, 360px); justify-items: center; text-align: center; gap: 8px; }
   #trail li { width: 54px; height: 62px; }
   #trail li + li { margin-left: 14px; }
@@ -349,6 +369,7 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   .dials { gap: 0 36px; }
   .spout { padding: 8px 6px 10px; border-radius: 12px; }
   .spout canvas { width: 56%; }
+  .spout.label b { font-size: 20px; }
   .inked #title { gap: 14px; }
   .inked #title .pitch { display: none; }
   .modes, .inked #title .modes { flex-direction: column; gap: calc(var(--u, 1.5px) * 4.5); }
@@ -386,6 +407,13 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   #rack small { margin-top: 2px; font-size: 12.5px; }
   #unpick { padding: 9px 26px; margin: 0; }
   #paused button { margin: 0; padding: 9px 26px; }
+  #body .words { width: min(400px, 46vw); gap: 7px; }
+  #body .words h2 { font-size: 34px; }
+  #body .words .pitch { font-size: 15px; line-height: 1.3; }
+  #body .words > button { margin: 0; padding: 9px 26px; }
+  #best { font-size: 14px; }
+  #parts { gap: 6px; }
+  #parts button { min-height: 44px; padding: 4px 2px 5px; }
   #holding { width: min(100%, 720px); gap: 5px 22px; }
   #holding li { font-size: 13px; }
   #holding img { width: 34px; height: 34px; }
