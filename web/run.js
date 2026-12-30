@@ -1,5 +1,7 @@
 // A run through the vessels: what they're called, who waits in them, and which come next.
 // Numbers match the constants in ../duel/vessel.blood and ../duel/gifts.blood.
+import { recallAll, remember } from './memory.js';
+
 export const SKIN = 11, BONE = 12, LUNGS = 13, ARTERY = 14, STOMACH = 15, EYE = 16, BRAIN = 17, BASIN = 0, DRAIN = 1, CENTRIFUGE = 4, STAR = 5, CRADLE = 6, HEART_VESSEL = 7, DISH = 8, SYRINGE = 9, WOUND = 10;
 // `skill` runs from 0 to 100. See tools/balance.ps1 for how a casual player fares in each.
 export const VESSELS = [
@@ -82,9 +84,7 @@ export function newRun(query) {
 export const span = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /// Your record: runs, wins, how far you've been and your fastest win, then the wins and fastest win of each humour.
 function record() {
-  let old = null;
-  try { old = JSON.parse(localStorage.getItem('bfb-record')); } catch { /* private window, or not ours */ }
-  const had = { runs: 0, wins: 0, far: 0, fast: 0, ...old };
+  const had = { runs: 0, wins: 0, far: 0, fast: 0, ...recallAll('record') };
   // Before there were other hearts to play as, every win was blood's.
   had.as = HUMOURS.map((_, k) => ({ wins: 0, fast: 0, ...(had.as?.[k] ?? (k === RED && { wins: had.wins, fast: had.fast })) }));
   return had;
@@ -102,7 +102,7 @@ export function keep(run, won) {
   const had = record(), next = unopened(), time = Math.round(run.did.seconds), reached = VESSELS[run.vessel].name, mine = had.as[run.heart];
   const quickest = (fast) => Math.min(fast || Infinity, time);
   const now = { runs: had.runs + 1, wins: had.wins + (won ? 1 : 0), far: Math.max(had.far, run.stage), fast: won ? quickest(had.fast) : had.fast, as: had.as.map((a, k) => won && k === run.heart ? { wins: a.wins + 1, fast: quickest(a.fast) } : a) };
-  if (!run.trial) try { localStorage.setItem('bfb-record', JSON.stringify(now)); } catch { /* private window */ }
+  if (!run.trial) remember('record', now);
   const opened = won && !run.trial ? next : undefined, wins = `${now.wins} ${now.wins === 1 ? 'win' : 'wins'} in ${now.runs} ${now.runs === 1 ? 'run' : 'runs'}`;
   const said = (best, text) => ({ best, text, opened });
   if (won && !had.wins) return said(true, `Your first win. The time to beat is ${span(time)}`);

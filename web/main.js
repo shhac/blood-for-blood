@@ -1,7 +1,9 @@
 // Runs the match: input in, 60 fixed steps a second through the Blood module, pictures and sound out.
 // All the rules live in ../duel/*.blood.
-import { makeRenderer, WIDTH, HEIGHT } from './render.js';
+import { makeRenderer } from './render.js';
+import { WIDTH, HEIGHT } from './shaders.js';
 import { makeSound } from './sound.js';
+import { recall, recallAll, remember } from './memory.js';
 import { makePractice } from './practice.js';
 import { makeSite } from './site.js';
 import { makeBody } from './body.js';
@@ -497,7 +499,7 @@ function travel(next) {
 }
 /// Practice is over, or you've had enough of it, so this time it counts.
 function endPractice() {
-  try { localStorage.setItem('bfb-practised', '1'); } catch { /* private window */ }
+  remember('practised', '1');
   sound.start();
   dropInput();
   sound.charging(0);
@@ -707,8 +709,7 @@ function rematch() {
   document.activeElement?.blur();
 }
 // Your settings, kept for next time.
-const prefs = { volume: 100, shake: 100, muted: false };
-try { Object.assign(prefs, JSON.parse(localStorage.getItem('bfb-prefs'))); } catch { /* private window, or not ours */ }
+const prefs = { volume: 100, shake: 100, muted: false, ...recallAll('prefs') };
 function settle() {
   for (const k of ['volume', 'shake']) {
     const n = Number(prefs[k]);
@@ -720,7 +721,7 @@ function settle() {
   $('mute').setAttribute('aria-pressed', !!prefs.muted);
   sound.mute(!!prefs.muted);
   sound.volume(prefs.volume / 100);
-  try { localStorage.setItem('bfb-prefs', JSON.stringify(prefs)); } catch { /* private window */ }
+  remember('prefs', prefs);
 }
 function toggleMute() { prefs.muted = !prefs.muted; settle(); }
 $('volume').oninput = () => { prefs.volume = Number($('volume').value); prefs.muted = false; settle(); };
@@ -731,7 +732,7 @@ $('leave').onclick = abandon;
 $('leave').onblur = () => { sure = false; $('leave').textContent = leaving(); };
 settle();
 /// Whether you've been through the basics before, in practice or in earlier duels.
-const practised = () => { try { return !!(localStorage.getItem('bfb-practised') || localStorage.getItem('bfb-learned-3')); } catch { return false; } };
+const practised = () => !!(recall('practised') || recall('learned-3'));
 $('start').onclick = battle;
 $('unpick').onclick = () => home();
 $('heal').onclick = () => begin('body');
@@ -785,7 +786,7 @@ function rules() {
 }
 /// How many hints to skip. Someone who learned before clots and smashes only needs the last two.
 function learned() {
-  try { return localStorage.getItem('bfb-learned-3') ? LESSONS.length : localStorage.getItem('bfb-learned-2') ? LESSONS.length - 2 : 0; } catch { return 0; }
+  return recall('learned-3') ? LESSONS.length : recall('learned-2') ? LESSONS.length - 2 : 0;
 }
 function teach(input) {
   if (run.practice) {
@@ -801,7 +802,7 @@ function teach(input) {
   if (lesson < LESSONS.length && (LESSONS[lesson].done(input) || (LESSONS[lesson].drilled && practised()))) {
     lesson++;
     lessonAge = 0;
-    if (lesson === LESSONS.length) try { localStorage.setItem('bfb-learned-3', '1'); } catch { /* private window */ }
+    if (lesson === LESSONS.length) remember('learned-3', '1');
   }
 }
 

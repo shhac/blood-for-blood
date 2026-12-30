@@ -1,6 +1,6 @@
 // Writes the title as a height map of liquid, which the renderer then lights like any other blood:
 // your red in the red channel, the rival's black in green, and blood that's nobody's in blue.
-import { WIDTH, HEIGHT } from './render.js';
+import { WIDTH, HEIGHT } from './shaders.js';
 
 const FINE = 3, W = WIDTH * FINE, H = HEIGHT * FINE;
 const FONT = '"Bodoni Moda", "Bodoni MT", Didot, Georgia, serif';
