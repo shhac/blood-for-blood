@@ -423,7 +423,7 @@ export function makeSound() {
     // A needle going in: a quick prick, then a small wet give.
     jab() { if (ready()) { const at = ctx.currentTime; thump(at, 2400, 900, 0.035, 0.22, 'triangle'); wet(1900, 380, 0.12, 0.5, 1.6, 0, { at: at + 0.02, into: front }); thump(at + 0.02, 150, 70, 0.10, 0.4); } },
     // Hard fat giving way: a thud, with more grit in it the harder it's hit.
-    crack(k) { if (ready()) { const at = ctx.currentTime; thump(at, 170 + k * 60, 48, 0.17, 0.5 + k * 0.3); for (let i = 0; i < 3 + k * 4; i++) thump(at + 0.012 + i * 0.021, 1300 - i * 120, 320, 0.03, (0.16 + k * 0.14) / (1 + i * 0.3), 'triangle'); wet(1400, 420, 0.16, 0.22 + k * 0.25, 1.1, 0, { at, into: front }); } },
+    smashLump(k) { if (ready()) { const at = ctx.currentTime; thump(at, 170 + k * 60, 48, 0.17, 0.5 + k * 0.3); for (let i = 0; i < 3 + k * 4; i++) thump(at + 0.012 + i * 0.021, 1300 - i * 120, 320, 0.03, (0.16 + k * 0.14) / (1 + i * 0.3), 'triangle'); wet(1400, 420, 0.16, 0.22 + k * 0.25, 1.1, 0, { at, into: front }); } },
     // A nerve firing. `on` is 1 when a new one lights, and 0 for picking up a spark.
     zap(on) { if (ready()) { const at = ctx.currentTime; for (let i = 0; i < 4 + on * 3; i++) thump(at + i * 0.018, 2600 - i * 210, 700, 0.022, 0.13 / (1 + i * 0.25), 'sawtooth'); if (on) ring(at + 0.07, 1320, 0.16); } },
     puff(n) { if (ready() && ctx.currentTime > nextPuff) { nextPuff = ctx.currentTime + 0.07; const f = 380 + (n % 44) * 22; wet(f, f * 1.5, 0.11, 0.34, 2.2, 0, { into: front }); } },

@@ -595,7 +595,8 @@ const leaving = () => run.practice ? (run.mode === 'practice' ? 'Leave practice'
 function abandon() {
   if (run.practice) { skip(); return; }
   if (!sure) { sure = true; $('leave').textContent = isSite(run.vessel) ? 'Press again to leave' : 'Press again to end the run'; return; }
-  if (!isSite(run.vessel)) keep(run, false);
+  // Leaving while the Heart is still turning to your blood doesn't lose you the win.
+  if (!isSite(run.vessel)) keep(run, conquered >= 0);
   home();
 }
 /// Practice you were given before a battle leads into it. Practice you chose leads back to the title.
@@ -908,14 +909,14 @@ function feel() {
       buzz(small_ ? 12 : 35);
       if (!small_) { splashes.push({ x: match(MATCH.clashX), y: match(MATCH.clashY), age: 0 }); trauma = Math.min(1, trauma + (run.vessel === ARTERY ? 0.5 : 0.28)); }
       if (loud && run.vessel === BONE) sound.clink(1);
-      if (loud && run.vessel === ARTERY) sound.crack(1);
+      if (loud && run.vessel === ARTERY) sound.smashLump(1);
       if (loud && run.vessel === EYE) sound.snap();
       if (loud && run.vessel === BRAIN) sound.zap(1);
       if (run.vessel === ARTERY) spatter(match(MATCH.clashX), match(MATCH.clashY), 0, 3.14, 14, [[0.93, 0.76, 0.40]], 150);
     }
     const knocks = match(MATCH.knocks);
     if (knocks > seen.knocks) {
-      if (run.vessel === ARTERY) { trauma = Math.min(1, trauma + 0.35); freeze = Math.max(freeze, 0.05); buzz(30); splashes.push({ x: match(MATCH.clashX), y: match(MATCH.clashY), age: 0 }); if (loud) sound.crack(Math.min(1, match(MATCH.knockBy) / 160)); }
+      if (run.vessel === ARTERY) { trauma = Math.min(1, trauma + 0.35); freeze = Math.max(freeze, 0.05); buzz(30); splashes.push({ x: match(MATCH.clashX), y: match(MATCH.clashY), age: 0 }); if (loud) sound.smashLump(Math.min(1, match(MATCH.knockBy) / 160)); }
       else if (loud) { if (run.vessel === BRAIN) sound.zap(0); else sound.clink(0); buzz(12); }
     }
     const puffs = match(MATCH.puffs);
