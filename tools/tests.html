@@ -98,6 +98,18 @@ await test('Nothing asks for a field that isn’t there', async () => {
   const lists = Object.fromEntries(['HEART', 'MATCH'].map((n) => [n, new Function(`return ${scripts.match.match(new RegExp(`const ${n} = (\\{.*\\});`))[1]}`)()]));
   for (const n of all) for (const [, list, field] of (await text(`../web/${n}.js`)).matchAll(/\b(HEART|MATCH)\.(\w+)/g)) if (!(field in lists[list])) throw new Error(`${n}.js asks for ${list}.${field}`);
 });
+await test('The page asks for every script up front', async () => {
+  const all = new Set(['main']);
+  for (const n of all) for (const m of (await text(`../web/${n}.js`)).matchAll(/from '\.\/(\w+)\.js'/g)) all.add(m[1]);
+  all.delete('main');
+  same([...(await text('../web/index.html')).matchAll(/rel="modulepreload" href="(\w+)\.js"/g)].map((m) => m[1]).sort(), [...all].sort(), 'The list in index.html');
+});
+await test('Each vessel gets a shader of its own, and the modes lead to them all', async () => {
+  const { lookFs, TITLE_FS } = await import('../web/shaders.js');
+  same([...new Set([...run.ahead('battle'), ...run.ahead('body')])].sort((a, b) => a - b), run.VESSELS.map((_, v) => v), 'Where the modes lead');
+  for (const [v] of run.VESSELS.entries()) if (!lookFs(v).includes(`const int vessel = ${v};`)) throw new Error(`Vessel ${v} isn’t settled`);
+  if (/uniform[^;]*\b(vessel|floating)\b/.test(lookFs(0)) || !TITLE_FS.includes('floating = true')) throw new Error('Something settled is still a uniform');
+});
 const p = document.createElement('p');
 p.id = 'done';
 p.className = failed ? 'bad' : '';

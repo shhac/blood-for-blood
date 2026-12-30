@@ -1,8 +1,8 @@
 // The way from one vessel to the next, and the dish with the jars on the way.
-import { BIG, DISH, HEART_VESSEL, LAST, nextUp, twoJars } from './run.js';
+import { ahead, BIG, DISH, HEART_VESSEL, LAST, nextUp, twoJars } from './run.js';
 import { $, calm, liquid, sound, STEP } from './page.js';
 import { ARRIVING, blood, heart, HEART, MATCH, match, TIPPING, world, yours } from './match.js';
-import { CARRY_MAX, felt, game, run, show } from './state.js';
+import { CARRY_MAX, drawable, felt, game, run, show } from './state.js';
 import { base, spread, toScreen, view } from './camera.js';
 import { buzz, readInput } from './input.js';
 import { splashes } from './gore.js';
@@ -22,6 +22,7 @@ export function tip() {
     run.exits = [{ to: DISH }];
     if (BIG.includes(run.vessel) && run.stage === LAST - 1) run.exits.splice(Math.random() < 0.5 ? 0 : 1, 0, { to: HEART_VESSEL, thick: true });
   }
+  game.renderer.want([...run.exits.map(({ to }) => to), ...ahead('battle')]);
   blood.duel_tip(world, run.exits.length, view.turned ? 1 : 0);
   // The Drain owes you some of what it swallowed, and it's yours however fast you leave.
   const owed = match(MATCH.pending);
@@ -48,9 +49,11 @@ function leave() {
   game.pan = { t: 0, out: true, x: x - view.x + base.x };
   $('spouts').replaceChildren();
 }
+/// The way out you took.
+const chosen = () => run.exits[Math.min(match(MATCH.choice), run.exits.length) - 1];
 /// Swaps in the next vessel while only the pipe is in view, lined up so the blood never breaks.
 function arrive() {
-  const { to, thick } = run.exits[Math.min(match(MATCH.choice), run.exits.length) - 1];
+  const { to, thick } = chosen();
   run.vessel = to;
   if (thick) run.thick = true;
   if (to === DISH) run.jars = twoJars(run);
@@ -132,7 +135,9 @@ export function slide(dt) {
   game.pan.t += dt / (calm.matches ? 0.001 : game.pan.out ? 0.75 : 0.85);
   const tall = spread()[1] * view.scale, rim = 24 * view.scale;
   if (game.pan.out) {
-    if (game.pan.t >= 1) { arrive(); return slide(0); }
+    // You're in the pipe for as long as the next vessel takes to be ready.
+    if (game.pan.t >= 1 && drawable(chosen().to)) { arrive(); return slide(0); }
+    game.pan.t = Math.min(game.pan.t, 1);
     if (game.pan.hole) return [0, 0];
     return [0, -(base.y + tall + rim) * game.pan.t ** 2];
   }

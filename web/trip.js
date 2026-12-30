@@ -2,7 +2,7 @@
 import { healing, isGold, keepTime, newRun, SITES, span, VESSELS } from './run.js';
 import { $, calm, sound } from './page.js';
 import { blood, heart, HEART, MATCH, match, world, yours } from './match.js';
-import { CARRY_MAX, felt, game, run, screen, show, site, startRun } from './state.js';
+import { CARRY_MAX, drawable, felt, game, run, screen, show, site, startRun } from './state.js';
 import { dpr, toScreen, view } from './camera.js';
 import { buzz, dropInput } from './input.js';
 import { body, square } from './rounds.js';
@@ -130,6 +130,7 @@ function showBody() {
   $('onward').focus({ preventScroll: true });
 }
 const hover = (at) => ({ ...outOf({ ...at, ...small() }, 0.10) });
+const offstage = () => ({ ...outOf(overHeart()), full: 1, show: 0 });
 /// The syringe carries you over the body to the next site, and in.
 export function travel(next) {
   sound.start();
@@ -137,7 +138,9 @@ export function travel(next) {
   document.activeElement?.blur();
   document.body.classList.remove('picking');
   const first = screen !== 'body', to = () => ({ ...body.spot(next), ...small(), full: 1 });
-  if (calm.matches) { visit(next, run.carried); return; }
+  // The syringe waits over a site that isn't ready to be drawn yet.
+  const ready = () => drawable(next);
+  if (calm.matches) { body.play([{ start: offstage, to: offstage, until: ready, then: () => visit(next, run.carried) }]); return; }
   body.dive(null);
   body.mark(run.healed, run.golds, next);
   $('well').textContent = VESSELS[next].name;
@@ -146,6 +149,7 @@ export function travel(next) {
   const here = first ? null : run.vessel;
   body.play([
     { start: () => first ? { ...outOf(hover(body.spot(next)), 1.3), full: 1 } : { ...hover(body.spot(here)), full: 1 }, to: () => ({ ...hover(body.spot(next)), full: 1 }), long: first ? 1.1 : 1.0, over: first ? 0 : innerHeight * 0.07 },
+    { to: () => ({ ...hover(body.spot(next)), full: 1 }), until: ready },
     { to: () => ({ ...outOf(to(), 0.15), full: 1 }), long: 0.16 },
     { to, long: 0.09, curve: (t) => t, then: () => {
       // The site is ready underneath by the time you're through the skin.

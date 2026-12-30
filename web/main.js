@@ -2,7 +2,7 @@
 // All the rules live in ../duel/*.blood.
 import { makeRenderer } from './render.js';
 import { fontReady } from './title.js';
-import { CRADLE, HEART_VESSEL, isSite } from './run.js';
+import { CRADLE, DISH, HEART_VESSEL, isSite, SKIN } from './run.js';
 import { $, calm, liquid, query, sound, STEP } from './page.js';
 import { blood, drops, heart, HEART, land, living, load, MATCH, match, plain, PLAYING, sides, TIPPING, tube, views, world } from './match.js';
 import { felt, game, run, screen, show } from './state.js';
@@ -117,13 +117,20 @@ function loop(now) {
 try {
   game.renderer = makeRenderer(liquid);
   if (!game.renderer) throw plain('This game needs WebGL 2. Turn on hardware acceleration or try another browser.');
-  await Promise.all([load(), fontReady()]);
+  // The heart on the loading screen fills as each of these comes in. How long a shader takes is anyone's guess.
+  const parts = 9;
+  let had = 0;
+  const tick = () => { $('loading').style.setProperty('--full', Math.min(1, ++had / parts)); };
+  tick();
+  await Promise.all([load().then(tick), fontReady().then(tick), game.renderer.load(run.vessel, tick)]);
   document.body.classList.add('inked');
   addEventListener('resize', resize);
   resize();
   reset(true, false);
   if (query.has('body')) body.fetch();
   show('title');
+  // What either mode needs first, then all the rest once you've picked one.
+  game.renderer.want([SKIN, DISH]);
   $(query.has('body') ? 'heal' : 'start').focus({ preventScroll: true });
   // For tests and for poking at the match from the console. Set `duel.pilot` to a function to steer with it.
   window.duel = { heart, match, tube, vein: (n, f) => blood.duel_vein(world, n, f), stitch: (s, f) => blood.duel_stitch(world, s, f), shard: (s, f) => blood.duel_shard(world, s, f), wired: (s) => blood.duel_wired(world, s), germ: (g, f) => blood.duel_germ(world, g, f), land: () => land, HEART, MATCH, views, begin, slot: () => run, run: (n) => { while (n-- > 0) step(); }, get screen() { return screen; } };

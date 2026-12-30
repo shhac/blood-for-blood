@@ -169,7 +169,7 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `web/camera.js`, `web/layout.js` | Where everything is on the screen |
 | `web/feel.js`, `web/sound.js` | Shakes, freeze frames and numbers, and every sound |
 | `web/hud.js`, `web/signs.js`, `web/hints.js`, `web/practice.js` | The scores, the signs over the ways out, what's said to you, and the practice round |
-| `web/render.js`, `web/shaders.js` | Draws the liquid |
+| `web/render.js`, `web/shaders.js`, `web/programs.js` | Draws the liquid, with a shader for each vessel that's compiled in the background before you get there |
 | `web/works.js`, `web/gore.js`, `web/tubes.js`, `web/veins.js` | What the renderer lays over the liquid: moving parts, splashes and gashes, the proboscis, and the strips they're made of |
 | `web/marks.js`, `web/hearts.js`, `web/jars.js`, `web/art.js` | What's drawn on top: hearts and their aim, the jars, and the pictures |
 | `web/run.js` | The order of the vessels, their difficulty, their portraits and your record |

@@ -80,6 +80,9 @@ const SMALL = [DRAIN, 2, 3, SYRINGE], WIDE = [CENTRIFUGE, STAR, CRADLE, WOUND];
 /// Where each duel can happen: the Basin, one rival, two rivals twice over, then the Heart.
 export const TIERS = [[BASIN], SMALL, WIDE, WIDE, [HEART_VESSEL]], LAST = TIERS.length - 1;
 
+/// Everywhere a mode can take you, soonest first, starting with the dish in Bad Blood.
+export const ahead = (mode) => mode === 'body' ? SITES : [DISH, ...new Set(TIERS.flat())];
+
 /// What you've done on a run so far. `drained` is whether you ended the last duel by leaving nobody else in it.
 export const noDeeds = () => ({ hearts: 0, smashes: 0, seconds: 0, shots: 0, lost: 0, drained: false });
 /// Harder ways to win a run. Each reads on from "a win with".

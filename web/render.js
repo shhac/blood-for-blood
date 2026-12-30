@@ -1,33 +1,18 @@
 // Draws the liquid: every drop is splatted into a soft field, then a second pass turns the field
 // into glossy blood lying in a porcelain basin.
-import { FULL_VS, HEIGHT, INK_FS, LOOK_FS, SPLAT_FS, SPLAT_VS, STAIN_FS, VEIN_FLOATS, VEIN_FS, VEIN_VS, WARE_FS, WIDTH } from './shaders.js';
+import { HEIGHT, VEIN_FLOATS, WIDTH } from './shaders.js';
+import { makePrograms } from './programs.js';
 
 const FIELD_SCALE = 3;
+/// The shaders it takes to draw the title, and a vessel under it.
+const FIRST = ['splat', 'mark', 'ink', 'ware', 'title'];
 
 /// Sets up the renderer on a canvas, or returns nothing where there's no WebGL 2.
 export function makeRenderer(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return null;
 
-  const program = (vs, fs) => {
-    const p = gl.createProgram();
-    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-      gl.attachShader(p, s);
-    }
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    const u = {};
-    for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
-      const { name } = gl.getActiveUniform(p, i);
-      u[name] = gl.getUniformLocation(p, name);
-    }
-    return { p, u };
-  };
-
+  const programs = makePrograms(gl);
   const fw = WIDTH * FIELD_SCALE, fh = HEIGHT * FIELD_SCALE;
   // The world being drawn, which is as big as the vessel, and the whole of a small one.
   let land = { wide: WIDTH, high: HEIGHT, cols: 1, rows: 1 };
@@ -48,13 +33,8 @@ export function makeRenderer(canvas) {
     return { tex: all[0], rest: all[1], fb, w, h, ok: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE };
   };
 
-  let splat, look, mark, ink, vein, strips, threads, letters, page, over, field, shape, walls, stain, ware, gain, quad, buffers, vao, plain;
+  let strips, threads, letters, page, over, field, shape, walls, stain, ware, gain, quad, buffers, vao, plain;
   const setup = () => {
-    splat = program(SPLAT_VS, SPLAT_FS);
-    look = program(FULL_VS, LOOK_FS);
-    mark = program(FULL_VS, STAIN_FS);
-    ink = program(FULL_VS, INK_FS);
-    vein = program(VEIN_VS, VEIN_FS);
     threads = gl.createBuffer();
     strips = gl.createVertexArray();
     gl.bindVertexArray(strips);
@@ -113,21 +93,20 @@ export function makeRenderer(canvas) {
     const big = land.wide * land.high > WIDTH * HEIGHT, fine = big ? 1.5 : 2, glaze = big ? 2.5 : 4;
     stain = target(gl.RGBA8, gl.UNSIGNED_BYTE, land.wide * fine, land.high * fine);
     clean();
-    const p = program(FULL_VS, WARE_FS);
+    const china = programs.get('ware');
     ware = target(gl.RGBA8, gl.UNSIGNED_BYTE, land.wide * glaze, land.high * glaze);
     gl.bindFramebuffer(gl.FRAMEBUFFER, ware.fb);
     gl.viewport(0, 0, ware.w, ware.h);
-    gl.useProgram(p.p);
-    gl.uniform2f(p.u.size, ware.w, ware.h);
-    gl.uniform2f(p.u.world, land.wide, land.high);
+    gl.useProgram(china.p);
+    gl.uniform2f(china.u.size, ware.w, ware.h);
+    gl.uniform2f(china.u.world, land.wide, land.high);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(plain);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.deleteProgram(p.p);
   };
   let lost = false, tick = 0;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
-  canvas.addEventListener('webglcontextrestored', () => { setup(); if (page) write(page); shape = stain = ware = null; if (walls) build(walls, land); lost = false; });
+  canvas.addEventListener('webglcontextrestored', () => { programs.again(); setup(); if (page) write(page); shape = stain = ware = null; if (walls) build(walls, land); lost = false; });
 
   const clean = () => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
@@ -138,6 +117,7 @@ export function makeRenderer(canvas) {
 
   /// Every drop, splatted into the field: who owns the blood in one texture and how it's moving in the other.
   const splatDrops = (arrays, back, seen, works) => {
+    const splat = programs.get('splat');
     arrays.forEach((a, i) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[i]);
       gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW);
@@ -162,6 +142,7 @@ export function makeRenderer(canvas) {
   };
   /// Blood dries on to the china where it lies, and fades a little every few frames.
   const dryStains = (view, seen, works) => {
+    const mark = programs.get('mark');
     gl.bindFramebuffer(gl.FRAMEBUFFER, stain.fb);
     gl.viewport(0, 0, stain.w, stain.h);
     gl.useProgram(mark.p);
@@ -189,6 +170,7 @@ export function makeRenderer(canvas) {
   };
   /// The title gets a field of its own, so it floats over the match instead of mixing into it.
   const inkTitle = (title, still) => {
+    const ink = programs.get('ink'), mark = programs.get('mark');
     gl.bindFramebuffer(gl.FRAMEBUFFER, over.fb);
     gl.viewport(0, 0, over.w, over.h);
     gl.useProgram(ink.p);
@@ -214,8 +196,9 @@ export function makeRenderer(canvas) {
     }
     gl.bindTexture(gl.TEXTURE_2D, field.tex);
   };
+  const clock = () => (performance.now() / 1000) % 1000;
   /// Everything about the vessel's moving parts and what you're carrying.
-  const setWorks = (works) => {
+  const setWorks = (look, works) => {
     gl.uniform1i(look.u.vessel, works.vessel);
     gl.uniform1i(look.u.dye, works.dye);
     gl.uniform1f(look.u.thick, works.thick);
@@ -245,42 +228,43 @@ export function makeRenderer(canvas) {
     gl.uniform3fv(look.u.warned, works.warned);
     gl.uniform3fv(look.u.flushed, works.flushed);
   };
-  /// Lights the field: glossy blood, lying in china.
-  const light = (view, seen, flash, hearts, title, works) => {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+  /// Picks up a shader that lights a field, and tells it about the vessel and where that is on screen.
+  const lighting = (name, view, seen, works) => {
+    const look = programs.get(name);
     gl.useProgram(look.p);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, stain.tex);
     gl.uniform1i(look.u.field, 0);
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, ware.tex);
-    gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, shape);
+    gl.uniform1i(look.u.stain, 1);
+    gl.uniform1i(look.u.ware, 2);
     gl.uniform1i(look.u.rest, 3);
     gl.uniform1i(look.u.shape, 4);
     gl.uniform2f(look.u.world, land.wide, land.high);
     gl.uniform2f(look.u.grid, land.cols, land.rows);
     gl.uniform4fv(look.u.seen, seen);
-    setWorks(works);
-    gl.uniform1i(look.u.stain, 1);
-    gl.uniform1i(look.u.ware, 2);
+    setWorks(look, works);
     gl.uniform1f(look.u.gain, gain);
-    gl.uniform1f(look.u.flash, flash);
-    gl.uniform1f(look.u.time, (performance.now() / 1000) % 1000);
-    gl.uniform4fv(look.u['hearts[0]'], hearts);
+    gl.uniform1f(look.u.time, clock());
     gl.uniform1f(look.u.px, 0.75 / view.scale);
     // gl_FragCoord counts up from the bottom; screen and world both count down from the top.
     const H = canvas.height, [ox, oy] = view.toWorld(0, H), [ax, ay] = view.toWorld(1, H), [bx, by] = view.toWorld(0, H - 1);
     gl.uniformMatrix2fv(look.u.toWorld, false, [ax - ox, ay - oy, bx - ox, by - oy]);
     gl.uniform2f(look.u.origin, ox, oy);
     gl.uniform2fv(look.u.light, view.light);
+    return look;
+  };
+  /// Lights the field: glossy blood, lying in china.
+  const light = (view, seen, flash, hearts, title, works) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    for (const [unit, tex] of [[1, stain.tex], [2, ware.tex], [4, shape]]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); }
+    const look = lighting(works.vessel, view, seen, works);
+    gl.uniform1f(look.u.flash, flash);
+    gl.uniform4fv(look.u['hearts[0]'], hearts);
     gl.uniform1f(look.u.veil, title.veil);
-    gl.uniform1i(look.u.floating, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
   /// The strips from veins.js, laid over the liquid with a shadow under each.
   const layVeins = (view, seen, works) => {
+    const vein = programs.get('vein');
     gl.bindVertexArray(strips);
     gl.bindBuffer(gl.ARRAY_BUFFER, threads);
     gl.bufferData(gl.ARRAY_BUFFER, works.veins, gl.DYNAMIC_DRAW);
@@ -292,7 +276,7 @@ export function makeRenderer(canvas) {
     gl.uniform2f(vein.u.screen, canvas.width, canvas.height);
     gl.uniform2f(vein.u.light, -0.65, -0.76);
     gl.uniform1f(vein.u.gain, gain);
-    gl.uniform1f(vein.u.time, (performance.now() / 1000) % 1000);
+    gl.uniform1f(vein.u.time, clock());
     gl.uniform1f(vein.u.px, 0.75 / view.scale);
     gl.uniform1f(vein.u.ember, works.ember);
     gl.uniform1f(vein.u.collars, works.collars);
@@ -308,11 +292,10 @@ export function makeRenderer(canvas) {
     gl.bindVertexArray(plain);
   };
   /// The title, lit like the blood and laid over everything else.
-  const floatTitle = (title) => {
-    gl.useProgram(look.p);
+  const floatTitle = (view, seen, title, works) => {
+    const look = lighting('title', view, seen, works);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, over.tex);
-    gl.uniform1i(look.u.floating, 1);
     gl.uniform1i(look.u.dye, 0);
     gl.uniform4fv(look.u['hearts[0]'], title.hearts);
     gl.enable(gl.BLEND);
@@ -328,6 +311,9 @@ export function makeRenderer(canvas) {
   // `view.seen` is the part of the world to draw, or nothing for all of it.
   const draw = (arrays, back, view, flash, still, hearts, title, works) => {
     if (lost) return;
+    programs.next();
+    // The last picture stays up for as long as this vessel takes to be ready.
+    if (!programs.ready([works.vessel])) return;
     const seen = view.seen ?? whole, titled = title.amount > 0 && letters && !view.seen;
     splatDrops(arrays, back, seen, works);
     gl.bindVertexArray(plain);
@@ -339,8 +325,15 @@ export function makeRenderer(canvas) {
     gl.disable(gl.BLEND);
     if (titled) inkTitle(title, still);
     light(view, seen, flash, hearts, title, works);
-    if (works.veins.length) layVeins(view, seen, works);
-    if (titled) floatTitle(title);
+    // They'd only be missed for the first second or two of a first visit.
+    if (works.veins.length && programs.done('vein')) layVeins(view, seen, works);
+    if (titled) floatTitle(view, seen, title, works);
   };
-  return { draw, clean, write, build };
+  /// `load` compiles what the title needs, `want` lines up vessels in the background and `ready` says if one's done.
+  return {
+    draw, clean, write, build,
+    load: (vessel, tick) => programs.load([...FIRST, vessel, ...(programs.quiet ? [] : ['vein'])], tick),
+    want: (vessels) => programs.want(['vein', ...vessels]),
+    ready: (vessel) => lost || programs.ready([vessel, 'vein']),
+  };
 }

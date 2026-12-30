@@ -1,6 +1,6 @@
 // The way through the game: starting each mode, pausing, leaving, and what follows a duel.
 import { remember } from './memory.js';
-import { BASIN, DISH, feats, GIFTS, healing, HEART_VESSEL, hearts, HUMOURS, isSite, keep, newRun, noDeeds, RED, SITES, span, THICK, twoJars, unopened, VESSELS, whatItDoes } from './run.js';
+import { ahead, BASIN, DISH, feats, GIFTS, healing, HEART_VESSEL, hearts, HUMOURS, isSite, keep, newRun, noDeeds, RED, SITES, span, THICK, twoJars, unopened, VESSELS, whatItDoes } from './run.js';
 import { $, query, sound } from './page.js';
 import { heart, HEART, MATCH, match, sides, strongest, yours } from './match.js';
 import { felt, game, live, run, screen, show, site, startRun } from './state.js';
@@ -23,6 +23,7 @@ export function begin(mode, as) {
   if (isSite(run.vessel) !== (mode === 'body')) startRun(newRun());
   if (mode === 'body' && !isSite(run.vessel)) run.vessel = SITES[0];
   run.mode = mode;
+  game.renderer.want(ahead(mode));
   run.heart = mode === 'battle' ? as ?? run.heart : RED;
   game.pan = null;
   $('spouts').replaceChildren();

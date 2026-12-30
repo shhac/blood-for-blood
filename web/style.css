@@ -329,6 +329,25 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #mute .off, #mute[aria-pressed="true"] .on { display: none; }
 #mute[aria-pressed="true"] .off { display: inline; }
 body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #pause { display: none; }
+/* Up until the title can be drawn. A heart fills with blood, which stands for how much has loaded. */
+#loading { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; background: var(--table); transition: opacity .5s, visibility .5s; }
+body:not([data-screen="loading"]) #loading { opacity: 0; visibility: hidden; pointer-events: none; }
+/* It holds back a moment, so it doesn't flash past when everything's already here. */
+#loading > * { animation: surface .5s .25s both; }
+@keyframes surface { from { opacity: 0; } }
+#loading p { font: italic 600 clamp(38px, 9vmin, 92px)/1 var(--display); letter-spacing: -.02em; }
+#loading svg { height: min(38vh, 300px); overflow: visible; }
+#loading path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#loading > svg > path:first-of-type { fill: url(#glass); }
+#loading clipPath path { fill: #000; }
+/* Each part to come in lifts the level, which is slow to settle, so it's always on the move. */
+#loading .level { transform: translateY(calc(620px - 600px * var(--full, .06))); transition: transform 2.4s cubic-bezier(.12, .7, .25, 1); }
+#loading .wave { fill: url(#fill); animation: lap 1.7s linear infinite; }
+#loading .wave.back { fill: #ff6a78; opacity: .55; animation-duration: 2.6s; animation-direction: reverse; }
+@keyframes lap { to { transform: translateX(200px); } }
+#loading .gold { stroke: #d49a3a; stroke-width: 13; }
+#loading .rim { stroke: #efe6da; stroke-width: 15; }
+#loading .shine { stroke: #fff; stroke-width: 20; opacity: .75; }
 [data-screen="loading"] #hud, [data-screen="title"] #hud, [data-screen="hearts"] #hud { opacity: 0; }
 @media (max-width: 720px) and (orientation: portrait) {
   .score span { display: none; }

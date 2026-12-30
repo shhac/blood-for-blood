@@ -19,6 +19,42 @@
 <link rel="apple-touch-icon" href="icon-180.png?v=3">
 <link rel="preload" href="fonts/bodoni-moda-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="duel.wasm" as="fetch" crossorigin>
+<!-- Every script the page needs, so they come together and not one after another. tools/tests.html checks the list. -->
+<link rel="modulepreload" href="art.js">
+<link rel="modulepreload" href="between.js">
+<link rel="modulepreload" href="body.js">
+<link rel="modulepreload" href="camera.js">
+<link rel="modulepreload" href="feel.js">
+<link rel="modulepreload" href="flow.js">
+<link rel="modulepreload" href="gore.js">
+<link rel="modulepreload" href="hearts.js">
+<link rel="modulepreload" href="hints.js">
+<link rel="modulepreload" href="hud.js">
+<link rel="modulepreload" href="input.js">
+<link rel="modulepreload" href="jars.js">
+<link rel="modulepreload" href="layout.js">
+<link rel="modulepreload" href="marks.js">
+<link rel="modulepreload" href="match.js">
+<link rel="modulepreload" href="memory.js">
+<link rel="modulepreload" href="menus.js">
+<link rel="modulepreload" href="page.js">
+<link rel="modulepreload" href="practice.js">
+<link rel="modulepreload" href="programs.js">
+<link rel="modulepreload" href="render.js">
+<link rel="modulepreload" href="results.js">
+<link rel="modulepreload" href="rounds.js">
+<link rel="modulepreload" href="run.js">
+<link rel="modulepreload" href="settings.js">
+<link rel="modulepreload" href="shaders.js">
+<link rel="modulepreload" href="signs.js">
+<link rel="modulepreload" href="site.js">
+<link rel="modulepreload" href="sound.js">
+<link rel="modulepreload" href="state.js">
+<link rel="modulepreload" href="title.js">
+<link rel="modulepreload" href="trip.js">
+<link rel="modulepreload" href="tubes.js">
+<link rel="modulepreload" href="veins.js">
+<link rel="modulepreload" href="works.js">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-screen="loading">
@@ -26,6 +62,22 @@
 <canvas id="marks" aria-hidden="true"></canvas>
 
 <div id="danger" aria-hidden="true"></div>
+
+<div id="loading" role="progressbar" aria-label="Loading">
+  <p>Blood for Blood</p>
+  <svg viewBox="84 24 452 600" aria-hidden="true">
+    <defs>
+      <clipPath id="chamber"><path d="M270 600C200 540 165 470 160 405 105 365 105 240 165 205c30-15 42-32 40-58l-10-29c5-24 72-34 79-16l5 22c17-17 21-34 19-64 2-26 92-26 99 2-1 23-17 58-12 95 17 3 40-9 55-33 10-10 60 15 57 33-17 27-27 42-19 67 47 42 60 124 7 181-15 75-85 135-150 185-20 15-50 15-65 10z"/></clipPath>
+      <linearGradient id="fill" x2="0" y2="1"><stop stop-color="#ff3349"/><stop offset=".18" stop-color="#d0142a"/><stop offset="1" stop-color="#6d0010"/></linearGradient>
+      <linearGradient id="glass" x2="1" y2="1"><stop stop-color="#4a2a2d"/><stop offset="1" stop-color="#1e1012"/></linearGradient>
+    </defs>
+    <path d="M270 600C200 540 165 470 160 405 105 365 105 240 165 205c30-15 42-32 40-58l-10-29c5-24 72-34 79-16l5 22c17-17 21-34 19-64 2-26 92-26 99 2-1 23-17 58-12 95 17 3 40-9 55-33 10-10 60 15 57 33-17 27-27 42-19 67 47 42 60 124 7 181-15 75-85 135-150 185-20 15-50 15-65 10z" fill="url(#glass)"/>
+    <g clip-path="url(#chamber)"><g class="level"><path class="wave back" d="M-400 20q50-30 100 0t100 0 100 0 100 0 100 0 100 0 100 0 100 0 100 0 100 0V700H-400z"/><path class="wave" d="M-400 20q50-30 100 0t100 0 100 0 100 0 100 0 100 0 100 0 100 0 100 0 100 0V700H-400z"/></g></g>
+    <path class="gold" d="M280 135c-6 78 40 80 55 135 7 30 10 45 17 63l33 47c-15 20-10 60-45 82-40 18-25 68-68 83M163 412c52-32 77-22 122-57 25-15 50-10 67-22M385 380c35 5 65 20 100 25"/>
+    <path class="rim" d="M270 600C200 540 165 470 160 405 105 365 105 240 165 205c30-15 42-32 40-58l-10-29c5-24 72-34 79-16l5 22c17-17 21-34 19-64 2-26 92-26 99 2-1 23-17 58-12 95 17 3 40-9 55-33 10-10 60 15 57 33-17 27-27 42-19 67 47 42 60 124 7 181-15 75-85 135-150 185-20 15-50 15-65 10z"/>
+    <path class="shine" d="M165 290c5-32 25-50 55-55M405 290c5-20 20-32 40-34"/>
+  </svg>
+</div>
 
 <header id="hud">
   <div class="score you"><img src="art/heart-you.webp" alt=""><span>You</span><b id="held-you">500</b><svg class="crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg></div>

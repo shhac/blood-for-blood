@@ -215,12 +215,15 @@ vec3 room(vec3 r) {
   return vec3(1.0, 0.97, 0.93) * (pane * 0.85 + glow * 0.16) + vec3(1.0, 0.62, 0.36) * lamp * 0.30;
 }`;
 
-export const LOOK_FS = `#version 300 es
+// Lights everything. `fixed` settles which vessel it's for, and whether it's only for the title, so the compiler can
+// leave out the rest. As one shader that could do any of it, this took nine seconds to compile on a fast computer.
+const look = (fixed) => `#version 300 es
 precision highp float;
+${fixed}
 uniform sampler2D field, rest, stain, ware, shape;
-uniform vec2 origin; uniform mat2 toWorld; uniform vec2 light; uniform float gain, px, flash, time, veil; uniform bool floating;
+uniform vec2 origin; uniform mat2 toWorld; uniform vec2 light; uniform float gain, px, flash, time, veil;
 uniform vec4 hearts[5]; // x, y, seconds since the last beat, strength. The last is your twin.
-uniform int vessel, pipeCount, gateCount;
+uniform int pipeCount, gateCount;
 uniform vec2 world, grid; uniform vec4 seen;
 uniform vec4 pipes[3]; // x, y, way, width
 uniform vec4 gates[4]; uniform float gap[4]; // two hinges, and how far open
@@ -980,6 +983,11 @@ void main() {
   c += (hash(gl_FragCoord.xy) - 0.5) / 160.0;
   color = vec4(c, 1.0);
 }`;
+
+/// Lights one vessel, by its number.
+export const lookFs = (vessel) => look(`const int vessel = ${vessel}; const bool floating = false;`);
+/// Lights the title, which floats over whichever vessel you're in.
+export const TITLE_FS = look('uniform int vessel; const bool floating = true;');
 
 // Veins: the proboscis, its needle, a leech's roots, a hole someone's drinking from and the drops that fly
 // off when it breaks. They're strips and discs built by veins.js, laid over the liquid once it's drawn.
