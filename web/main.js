@@ -214,8 +214,8 @@ let lastAim = [1, 0], padFire = false, padHeld = new Set(), padAt = -1e9;
 
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  // On a menu, up and down go between the choices, and left and right are for the sliders.
-  if (!live()) { if (/^Arrow(Up|Down)$/.test(e.code)) { e.preventDefault(); choose(e.code === 'ArrowDown' ? 1 : -1); return; } }
+  // On a menu, the arrows go between the choices, though left and right move a slider you're on.
+  if (!live()) { if (/^Arrow/.test(e.code) && !(document.activeElement?.type === 'range' && /Left|Right/.test(e.code))) { e.preventDefault(); choose(/Down|Right/.test(e.code) ? 1 : -1); return; } }
   else if (e.code in MOVES || e.code === 'Space') e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
@@ -273,7 +273,7 @@ function readInput() {
   return { ix, iy, ax: lastAim[0], ay: lastAim[1], fire: fire ? 1 : 0 };
 }
 /// What there is to pick on the menu that's up.
-const choices = () => [...document.querySelectorAll(`#${screen} :is(button, input)${screen === 'title' ? ', #practise' : ''}`)].filter((el) => el.getClientRects().length);
+const choices = () => [...document.querySelectorAll(`#${screen} :is(button, input)`)].filter((el) => el.getClientRects().length);
 function choose(by) {
   const all = choices(), at = all.indexOf(document.activeElement);
   all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by + all.length) % all.length]?.focus({ focusVisible: true });
@@ -290,7 +290,7 @@ function padMenus() {
   if (now('up')) choose(-1);
   if (now('down')) choose(1);
   const at = choices().find((el) => el === document.activeElement), by = now('right') - now('left');
-  if (by && at?.type === 'range') { at[by > 0 ? 'stepUp' : 'stepDown'](); at.dispatchEvent(new Event('input')); at.dispatchEvent(new Event('change')); }
+  if (by && at?.type === 'range') { at[by > 0 ? 'stepUp' : 'stepDown'](); at.dispatchEvent(new Event('input')); at.dispatchEvent(new Event('change')); } else if (by) choose(by);
   if (now('a') || now('start')) { if (!at) choose(1); else if (at.type !== 'range') at.click(); }
 }
 
@@ -342,16 +342,22 @@ function reset(isDemo, pour) {
   renderer.clean();
   buildScores();
 }
-/// Starts a run. Someone who has never played gets the practice round first.
-function begin(practise = !practised() && !query.has('vessel')) {
+/// Starts one of the three modes: 'battle' is Bad Blood, 'body' is New Blood and 'practice' is First Blood.
+/// Someone who has never played gets the practice round before their first battle.
+function begin(mode) {
   sound.start();
   dropInput();
-  run = newRun(query);
+  run = newRun(mode === 'practice' ? undefined : query);
+  // The address can pick a vessel or a site, but only for the mode it belongs to.
+  if (isSite(run.vessel) !== (mode === 'body')) run = newRun();
+  if (mode === 'body' && !isSite(run.vessel)) run.vessel = SITES[0];
+  run.mode = mode;
   pan = null;
   $('spouts').replaceChildren();
   if (run.vessel === DISH) { run.jars = twoJars(run); reset(false, true); show('pour'); return; }
   if (isSite(run.vessel)) { body.fetch(); travel(run.vessel); return; }
-  run.practice = practise && run.vessel === BASIN;
+  run.practice = mode === 'practice' || (!practised() && !run.trial && run.vessel === BASIN);
+  $('skip').textContent = leaving();
   square();
   if (run.practice) practice.start();
 }
@@ -413,7 +419,7 @@ function tally() {
   $('well').textContent = next ? 'Healed' : 'Back to life';
   $('done').textContent = `${words.done} in ${span(took)} and burst ${burst} ${burst === 1 ? 'germ' : 'germs'}.${next || run.healed.length < 2 ? '' : ` The whole body took you ${span(run.healing)}.`}`;
   $('onward').textContent = next ? site.words(next).on : 'Go again';
-  $('onward').onclick = next ? () => travel(next) : () => { run = newRun(query); travel(SITES[0]); };
+  $('onward').onclick = next ? () => travel(next) : () => { run = newRun(); run.mode = 'body'; travel(SITES[0]); };
   run.next = next;
 }
 function showBody() {
@@ -459,9 +465,22 @@ function endPractice() {
   sound.start();
   dropInput();
   sound.charging(0);
+  if (run.mode === 'practice') { graduate(); return; }
   run.practice = false;
-  $('practise').hidden = false;
   square();
+}
+/// You came to practise, so nothing starts until you say so.
+function graduate() {
+  $('trophy').src = `art/${SIDES[0].art}.webp`;
+  $('verdict').textContent = 'You’re ready';
+  $('tally').textContent = 'That’s everything you need. In a real fight, whoever holds the most blood when time runs out wins.';
+  $('again').textContent = 'On to Bad Blood';
+  $('again').onclick = () => begin('battle');
+  $('over').hidden = $('recap').hidden = true;
+  $('home').onclick = home;
+  sound.bell(true);
+  show('result');
+  $('again').focus({ preventScroll: true });
 }
 /// The duel is won or a jar is broken, so the vessel lets you out. A win leads to the jars. A big vessel
 /// has a second way out that fills you up instead, and the dish leads on to the next duel.
@@ -534,21 +553,32 @@ function pause() {
   $('resume').focus({ preventScroll: true });
 }
 let sure = false;
-const leaving = () => run.practice ? 'Skip practice' : isSite(run.vessel) ? 'Leave' : 'Leave this run';
+const leaving = () => run.practice ? (run.mode === 'practice' ? 'Leave practice' : 'Skip practice') : isSite(run.vessel) ? 'Leave' : 'Leave this run';
 /// Back to the title. It ends the run, so it takes two presses.
 function abandon() {
-  if (run.practice) { endPractice(); return; }
+  if (run.practice) { skip(); return; }
   if (!sure) { sure = true; $('leave').textContent = isSite(run.vessel) ? 'Press again to leave' : 'Press again to end the run'; return; }
   if (!isSite(run.vessel)) keep(run, false);
+  home();
+}
+/// Practice you were given before a battle leads into it. Practice you chose leads back to the title.
+function skip() {
+  if (run.mode !== 'practice') { endPractice(); return; }
+  sound.charging(0);
+  home();
+}
+/// Back to the title, on the mode you were just playing.
+function home() {
+  const was = { body: 'heal', practice: 'practise' }[run.mode] ?? 'start';
   run = newRun();
   pan = null;
   $('spouts').replaceChildren();
-  $('practise').hidden = !practised();
+  document.body.classList.remove('going', 'diving');
   dropInput();
   reset(true, false);
   show('title');
   resize();
-  $('start').focus({ preventScroll: true });
+  $(was).focus({ preventScroll: true });
 }
 function resume() { dropInput(); clock = performance.now(); show(before); $('resume').blur(); }
 const left = () => { const s = Math.ceil(match(MATCH.time)); return s === 1 ? '1 second' : `${s} seconds`; };
@@ -587,6 +617,7 @@ function finish() {
     $('again').textContent = 'Try again';
     $('again').onclick = () => visit(run.vessel, 500);
     $('over').hidden = $('recap').hidden = true;
+    $('home').onclick = home;
     show('result');
     $('again').focus({ preventScroll: true });
     return;
@@ -602,13 +633,14 @@ function finish() {
   const more = !last && (tied || run.retry) && run.stage > 0;
   run.again = more && !tied;
   $('again').textContent = more ? 'Fight again' : last ? 'Play again' : run.stage ? 'Start a new run' : 'Try again';
-  $('again').onclick = more ? rematch : () => begin();
+  $('again').onclick = more ? rematch : () => begin('battle');
   // Whoever loses the first duel might like another go at the basics.
   const basics = !last && !more && run.stage === 0;
   $('over').hidden = !more && !basics;
-  $('over').textContent = basics ? 'Practice round' : 'Start a new run';
+  $('over').textContent = basics ? 'Practice first' : 'Start a new run';
   // Giving up on a run ends it too.
-  $('over').onclick = () => { if (more) keep(run, false); begin(basics); };
+  $('over').onclick = () => { if (more) keep(run, false); begin(basics ? 'practice' : 'battle'); };
+  $('home').onclick = () => { if (more) keep(run, false); home(); };
   $('recap').hidden = more || (!last && run.stage === 0);
   if (!$('recap').hidden) recap(last); else if (basics) keep(run, false);
   show('result');
@@ -650,10 +682,11 @@ $('leave').onblur = () => { sure = false; $('leave').textContent = leaving(); };
 settle();
 /// Whether you've been through the basics before, in practice or in earlier duels.
 const practised = () => { try { return !!(localStorage.getItem('bfb-practised') || localStorage.getItem('bfb-learned-3')); } catch { return false; } };
-$('start').onclick = () => begin();
-$('practise').onclick = () => begin(true);
-$('practise').hidden = !practised();
-$('skip').onclick = endPractice;
+$('start').onclick = () => begin('battle');
+$('heal').onclick = () => begin('body');
+$('practise').onclick = () => begin('practice');
+$('surface').onclick = () => home();
+$('skip').onclick = skip;
 $('resume').onclick = resume;
 $('pause').onclick = () => { $('pause').blur(); pause(); };
 $('mute').onclick = () => { toggleMute(); $('mute').blur(); };
@@ -2212,7 +2245,7 @@ try {
   reset(true, false);
   if (query.has('body')) body.fetch();
   show('title');
-  $('start').focus({ preventScroll: true });
+  $(query.has('body') ? 'heal' : 'start').focus({ preventScroll: true });
   // For tests and for poking at the match from the console. Set `duel.pilot` to a function to steer with it.
   window.duel = { heart, match, tube, vein: (n, f) => blood.duel_vein(world, n, f), stitch: (s, f) => blood.duel_stitch(world, s, f), shard: (s, f) => blood.duel_shard(world, s, f), wired: (s) => blood.duel_wired(world, s), germ: (g, f) => blood.duel_germ(world, g, f), land: () => land, HEART, MATCH, views, begin, slot: () => run, run: (n) => { while (n-- > 0) step(); }, get screen() { return screen; } };
   clock = performance.now();
@@ -2221,5 +2254,5 @@ try {
   show('title');
   document.querySelector('#title .pitch').textContent = e.plain ? e.message : 'The duel couldn’t load. Refresh the page to try again.';
   console.error(e);
-  $('start').hidden = true;
+  document.querySelector('.modes').hidden = true;
 }

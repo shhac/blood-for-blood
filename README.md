@@ -22,7 +22,14 @@ Then open <http://localhost:8137>.
 
 `P` pauses, `M` mutes and `R` fights again after a loss. The pause screen says what your jars do and has the volume, the screen shake and the way out of a run. The arrow keys or a gamepad work every menu.
 
-## The run
+## Three modes
+
+- **Bad Blood** is the main game: five duels, from the Basin to the Heart.
+- **New Blood** injects you into a body with seven places to heal: skin, bone, lungs, artery, stomach, eye and brain. Each is healed its own way, while germs dig into whatever's still open. Let ten in and it's infected. A syringe carries you from one to the next. Add `?body=eye` to the address to start at one of them.
+- **First Blood** is practice, where nothing can hurt you. If you've never played, you get it before your first duel too.
+
+## Bad Blood
+
 
 You start in the Basin. After each win you pour into the dish, a quiet room with two jars in it. Break one and keep the power-up inside. Then the dish tips over two spouts, and you swim down to the vessel you want. Take your time: a spout only takes you once you've leaned into it for a moment, and you can turn back until then. You won't be offered the same vessel twice, and the last pour always leads to the Heart.
 
@@ -143,6 +150,7 @@ powershell -ExecutionPolicy Bypass -File tools/balance.ps1  # simulated matches
 | `web/` | The page, renderer, input and sound |
 | `web/veins.js` | The shape of the proboscis, for the renderer to lay over the liquid |
 | `web/run.js` | The order of the vessels, their difficulty and their portraits |
+| `web/site.js`, `web/body.js` | What's drawn at each place in New Blood, and the body and syringe between them |
 | `web/title.js` | Writes the title as liquid for the renderer |
 | `web/art/` | The four hearts, whole and cracked, the jar and the power-ups |
 

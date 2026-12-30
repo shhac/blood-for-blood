@@ -41,8 +41,12 @@
 
 <main id="title" class="panel">
   <h1>Blood for Blood</h1>
-  <p class="pitch">Your blood is your health, your ammo and your score. Hold the most when time runs out.</p>
-  <button id="start" type="button">Start the duel</button>
+  <p class="pitch">Your blood is your health, your ammo and your score.</p>
+  <div class="modes">
+    <button id="start" type="button"><b>Bad Blood</b> <span>Fight to the Heart</span></button>
+    <button id="heal" type="button"><b>New Blood</b> <span>Heal a body</span></button>
+    <button id="practise" type="button"><b>First Blood</b> <span>Learn the basics</span></button>
+  </div>
   <dl class="keys">
     <div><dt><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/></svg>Swim</dt><dd class="keyboard">WASD or arrow keys</dd><dd class="thumbs">Left thumb</dd><dd class="sticks">Left stick</dd></div>
     <div><dt><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>Aim</dt><dd class="keyboard">Mouse</dd><dd class="thumbs">Right thumb</dd><dd class="sticks">Right stick</dd></div>
@@ -60,7 +64,10 @@
     <p id="record"></p>
   </div>
   <button id="again" type="button">Fight again</button>
-  <button id="over" class="quiet" type="button">Start a new run</button>
+  <div class="others">
+    <button id="over" class="quiet" type="button">Start a new run</button>
+    <button id="home" class="quiet" type="button">Back to the title</button>
+  </div>
 </section>
 
 <section id="body" class="panel">
@@ -69,6 +76,7 @@
     <h2 id="well"></h2>
     <p class="pitch" id="done"></p>
     <button id="onward" type="button">On to the bone</button>
+    <button id="surface" class="quiet" type="button">Back to the title</button>
   </div>
 </section>
 <div id="needle" aria-hidden="true"><i id="drawn"></i><img data-src="art/syringe.webp" alt=""></div>
@@ -86,7 +94,6 @@
 
 <div id="spouts"></div>
 
-<button id="practise" class="aside" type="button" hidden>Practice round</button>
 <button id="skip" class="aside" type="button">Skip practice</button>
 
 <nav id="tools">

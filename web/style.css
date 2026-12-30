@@ -182,7 +182,20 @@ h2 { font-size: clamp(44px, 8vmin, 92px); }
 .inked #title { justify-content: flex-start; padding-top: var(--below); gap: 8px; background: none; }
 .inked #title h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .inked #title .pitch { color: #3a1017; text-shadow: 0 0 6px #f1eae0, 0 0 14px #f1eae0, 0 0 14px #f1eae0; font-weight: 600; font-size: clamp(16px, calc(var(--u) * 5.6), 32px); max-width: min(36em, 76vw); }
-.inked #title button { font-size: clamp(17px, calc(var(--u) * 5.6), 32px); padding: .75em 1.7em; }
+.others { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 14px; }
+/* The three modes, each in its own colour: the fight in blood, the healing in gold, and practice left plain. */
+.modes { display: flex; justify-content: center; gap: 14px; }
+.modes[hidden] { display: none; }
+#title .modes button { display: grid; align-content: center; gap: .15em; min-width: 190px; min-height: 64px; margin: 0; padding: 4px 8px; border-radius: 22px; font-size: 15px; line-height: 1.15; box-shadow: 0 5px 14px rgb(70 20 20 / .32), inset 0 1.5px 0 rgb(255 255 255 / .35); }
+.modes b { font: italic 700 1.85em/1 var(--display); letter-spacing: -.01em; white-space: nowrap; -webkit-text-stroke: .35px; }
+.modes span { font-weight: 600; }
+#title #heal { background: linear-gradient(#ffd98a, #eeac3e); color: #3a1017; }
+#title #heal:hover { background: linear-gradient(#ffe3a4, #f6bb55); }
+#title #practise { background: #fbf5ea; color: #3a1017; box-shadow: 0 5px 14px rgb(70 20 20 / .22), inset 0 0 0 2px #7d3a3e; }
+#title #practise:hover { background: #fff; }
+.inked #title .modes { gap: calc(var(--u) * 6); }
+.inked #title .modes button { width: calc(var(--u) * 82); min-width: 0; min-height: max(48px, calc(var(--u) * 24)); font-size: clamp(12px, calc(var(--u) * 5.1), 27px); border-radius: calc(var(--u) * 9); }
+.inked .modes :focus-visible { outline-color: #3a1017; }
 .inked #title .keys { font-size: clamp(14px, calc(var(--u) * 4.5), 20px); }
 .inked #title .keys { position: absolute; top: var(--foot); left: 0; right: 0; }
 .inked #title .keys div { display: flex; align-items: center; gap: 10px; }
@@ -266,7 +279,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #hint.urgent { color: #ff7b80; font-weight: 700; }
 .aside { display: none; position: fixed; left: var(--edge); bottom: max(14px, env(safe-area-inset-bottom)); min-height: 44px; padding: 0 16px; border-radius: 99px; background: rgb(19 10 11 / .7); box-shadow: inset 0 0 0 1.5px var(--bone-dim); color: var(--bone); touch-action: manipulation; }
 .aside:hover { box-shadow: inset 0 0 0 1.5px var(--bone); }
-.practising[data-screen="play"] #skip, [data-screen="title"] #practise:not([hidden]) { display: block; }
+.practising[data-screen="play"] #skip { display: block; }
 /* The practice round has no clock to watch or run to follow. */
 .practising #route, .site #route, .site .crown { visibility: hidden; }
 .practising #clock, .site #clock { font-size: 28px; }
@@ -287,7 +300,6 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   .score img { width: 38px; height: 38px; }
   .score .crown { width: 18px; }
   #tools { right: auto; left: 50%; transform: translateX(-50%); }
-  #practise { inset: max(16px, env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); }
   #skip { inset: calc(max(10px, env(safe-area-inset-top)) + 46px) auto auto 50%; transform: translateX(-50%); min-height: 38px; }
   #rivals { gap: 4px !important; }
   #rivals:not([data-count="1"]) .score { flex-direction: column-reverse; gap: 0; }
@@ -308,7 +320,9 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   .spout { padding: 8px 6px 10px; border-radius: 12px; }
   .spout canvas { width: 56%; }
   .inked #title { gap: 14px; }
-  .inked #title .pitch { max-width: 15em; font-size: min(16px, 4.2vw); }
+  .inked #title .pitch { display: none; }
+  .modes, .inked #title .modes { flex-direction: column; gap: calc(var(--u, 1.5px) * 4.5); }
+  .inked #title .modes button { width: calc(var(--u) * 138); min-height: calc(var(--u) * 36); font-size: clamp(11.5px, calc(var(--u) * 8.6), 17px); border-radius: calc(var(--u) * 13); }
   .inked #title .keys { gap: 10px 26px; padding-top: 10px; }
   .inked #title .keys div { display: block; }
   #hint { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 114px); font-size: 16px; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
@@ -330,7 +344,8 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   .panel { gap: 8px; }
   .inked #title { gap: 2px; }
   .inked #title .pitch { max-width: 26em; font-size: 15px; }
-  .inked #title button { padding: 11px 28px; margin: 6px 0; }
+  .inked #title .modes { margin-top: 8px; }
+  .inked #title .modes button { width: calc(var(--u) * 88); min-height: calc(var(--u) * 37); font-size: clamp(11.5px, calc(var(--u) * 7.6), 15px); border-radius: calc(var(--u) * 12); }
   .inked #title .keys { gap: 4px 28px; font-size: 13px; }
   #trophy { width: 84px; height: 84px; }
   #paused h2 { font-size: 34px; }
@@ -339,6 +354,7 @@ body:not([data-screen="play"], [data-screen="pour"], [data-screen="room"]) #paus
   #holding li { font-size: 13px; }
   #holding img { width: 34px; height: 34px; }
   #result:has(#recap:not([hidden])) #trophy { display: none; }
+  [data-screen="result"]:has(#recap:not([hidden])) #hud { visibility: hidden; }
   #recap { gap: 4px; }
   #trail li { width: 74px; height: 52px; }
   #trail canvas { max-width: 74px; max-height: 44px; }
