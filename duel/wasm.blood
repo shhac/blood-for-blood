@@ -213,7 +213,6 @@ pub fn duel_jaw(w: duel.World, side: u32, field: u32) -> f32 {
         3 => j.bit
         4 => j.full.to_f32()
         5 => w.gift(p, duel.TEETH)
-        6 => w.stung[p].to_f32()
         _ => if field >= 10 { w.rims[p * duel.FANGS + field.to_u64() - 10] } else { 0.0 }
     }
 }

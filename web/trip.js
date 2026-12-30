@@ -45,7 +45,7 @@ export function takeUp() {
 }
 /// What you did there. The words go up beside the body once the syringe has you.
 function tally() {
-  const words = site.words(), took = 600 - match(MATCH.time), burst = match(MATCH.burst), next = SITES.find((s) => !run.healed.includes(s) && s !== run.vessel && s > run.vessel);
+  const words = site.words(), took = 600 - match(MATCH.time), burst = match(MATCH.burst), next = SITES.find((s) => !run.healed.includes(s) && s > run.vessel);
   run.healing += took;
   run.healed.push(run.vessel);
   run.carried = Math.min(CARRY_MAX, Math.max(350, yours()));

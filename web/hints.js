@@ -21,7 +21,8 @@ export const LESSONS = [
   { text: () => 'Hold still to clot, and shots take less from you', done: () => lessonAge > 5 },
   { drilled: true, text: () => 'Smash into a heart at speed to steal its blood', done: () => lessonAge > 5 },
 ];
-export let lesson = 0, lessonAge = 0, gamepad = false;
+export let lesson = 0;
+let lessonAge = 0, gamepad = false;
 for (const type of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(type, () => {
   gamepad = [...navigator.getGamepads()].some((p) => p?.connected && p.axes.length >= 4);
   document.body.classList.toggle('gamepad', gamepad);

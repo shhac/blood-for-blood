@@ -85,13 +85,13 @@ function branches(x, y, way, long, tail, n, now) {
   return [{ ...twig, thick: 0.34 }, one, two, { line: stem, before: 0, long, thick: 1 }];
 }
 /// A leech's root of `yours`, drinking `theirs`, with this much `tail` back in your own blood: a bead of it runs in from every tip at once, back to where the root starts.
-export function taproot(strip, yours, theirs, { x, y, way, long, thick, n, now, tail = 0, fade = 1, still = 1 }) {
+export function taproot(strip, yours, theirs, { x, y, way, long, thick, n, now, tail = 0, still = 1 }) {
   const bead = long * 1.12 * (1 - ((now * 1.1 + n * 0.37) % 1));
   for (const b of branches(x, y, way, long, tail, n, now * still)) {
     strip(b.line, (from, left) => {
       const gulp = still * Math.exp(-(((b.before + from - bead) / 2.4) ** 2)), girth = thick * b.thick ** 0.6;
       // Fat where it leaves your blood, down to a hair at the tip, and round behind.
       return { half: 0.22 + girth * (left / (from + left || 1)) ** 0.75 * (1 + 0.5 * gulp) * (b.before ? 1 : Math.sqrt(ease(-0.4, 5, from))) + (b.before ? 0 : thick * 0.6 * Math.exp(-(((from - tail) / 3) ** 2))), full: 0.95, tint: mix(yours.map((v) => Math.min(1, v * 1.25 + 0.02)), theirs, 0.9 * gulp) };
-    }, { what: 'root', fade });
+    }, { what: 'root' });
   }
 }

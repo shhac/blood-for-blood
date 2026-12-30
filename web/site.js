@@ -3,7 +3,7 @@
 import { SKIN, BONE, LUNGS, ARTERY, STOMACH, EYE, BRAIN } from './run.js';
 
 const FIRST = 9, GERMS = 24, PUS = [0.42, 0.62, 0.10], ROOTED = 0.12, SAC = 15, LUMP = 15.5, SPARK = 2.3, RUN_UP = 24;
-export const INFECTS = 10;
+const INFECTS = 10;
 const some = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /// What's different about each site in words.
 const WORDS = {
@@ -206,7 +206,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
   Object.assign(GUIDES, {
     // Where to charge from, and at what.
     [ARTERY](g) {
-      const { pen, toScreen, u } = g, done = match(MATCH.knitted);
+      const { pen, toScreen } = g, done = match(MATCH.knitted);
       settle(nearest(open(), place), place, (s) => spot(s, 2) < 1);
       if (aim < 0 || (done >= 4 && spot(aim, 2) <= 0)) return;
       const [x, y] = place(aim), hx = heart(0, HEART.x), hy = heart(0, HEART.y), l = Math.hypot(x - hx, y - hy) || 1, ux = (x - hx) / l, uy = (y - hy) / l, speed = Math.hypot(heart(0, HEART.vx), heart(0, HEART.vy)), close = l < 52 && speed < RUN_UP;
@@ -234,7 +234,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
     [EYE](g) {
       const { pen, toScreen, u } = g, done = match(MATCH.knitted), held_ = gripped();
       if (held_ >= 0) {
-        const [x, y] = place(held_), [lx, ly] = lean(held_), m = spot(held_, 2), hx = heart(0, HEART.x), hy = heart(0, HEART.y), way = arrow(g, toScreen(hx + lx * 14, hy + ly * 14), toScreen(hx + lx * 46, hy + ly * 46));
+        const [lx, ly] = lean(held_), m = spot(held_, 2), hx = heart(0, HEART.x), hy = heart(0, HEART.y), way = arrow(g, toScreen(hx + lx * 14, hy + ly * 14), toScreen(hx + lx * 46, hy + ly * 46));
         pen.globalAlpha = 0.95;
         const [cx, cy] = toScreen(hx, hy);
         for (const [w, c, part] of [[4.4, 'rgb(43 8 12 / .75)', 1], [2.4, 'rgb(255 241 220 / .35)', 1], [2.4, '#ffc65a', m]]) if (part > 0) { pen.strokeStyle = c; pen.lineWidth = w * u; pen.beginPath(); pen.arc(cx, cy, 14.5 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * part); pen.stroke(); }

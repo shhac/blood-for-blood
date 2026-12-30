@@ -45,7 +45,8 @@ export const GIFTS = [
   { name: 'Acid', art: 'relic-acid', does: ['Leave a trail of acid that burns rivals’ blood loose', 'Your acid burns harder and lasts longer'] },
   { name: 'Teeth', art: 'relic-teeth', does: ['Bite instead of shooting. Your fangs grow where you aim, and eat whoever they touch', 'A wider jaw, with bites a third as big again'] },
 ];
-export const GIFT_MOST = 2, RAM = 0, BACKDRAFT = 4, LEECH = 8, PROBOSCIS = 10, HOUND = 11, ACID = 12, TEETH = 13;
+const GIFT_MOST = 2;
+export const RAM = 0, BACKDRAFT = 4, LEECH = 8, PROBOSCIS = 10, HOUND = 11, ACID = 12, TEETH = 13;
 /// Your second heart's place in the duel, after you and the three rivals. Only the Twin jar gives you one.
 export const TWIN = 4;
 // What you get if you leave the jars alone. `worth` is the same as THICK_WORTH in ../duel/gifts.blood.

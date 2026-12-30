@@ -23,7 +23,8 @@ function trace(path, n) {
 /// when they swim at you, goes thin, straight and pale as it's pulled, and pinches when it's about to break.
 /// `gulps` are swallows on their way down each one, and `drunkTo` how far their blood has come. `lines` is
 /// where each one last lay, and `broken` the halves left in somebody.
-export const gulps = { 0: [], [TWIN]: [] }, drunkTo = { 0: 0, [TWIN]: 0 }, lines = {}, broken = [];
+export const gulps = { 0: [], [TWIN]: [] }, broken = [];
+const drunkTo = { 0: 0, [TWIN]: 0 }, lines = {};
 /// It breaks at the pinch: both ends whip back, and what was in it goes everywhere.
 export function breakTube(p) {
   const was = lines[p];

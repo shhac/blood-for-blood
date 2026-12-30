@@ -1163,7 +1163,6 @@ void main() {
       if (shadow) { color = vec4(0.0); return; }
       float s = side.x, a = abs(s) + (cloud(vec2(side.y * 0.16, sign(s) * 4.0)) - 0.5) * 0.30, gap = mix(0.50, 0.0, smoothstep(0.0, 0.95, full));
       float grain = cloud(vec2(side.y * 0.55, s * 2.6)), shut_ = smoothstep(0.80, 1.0, full), wander = s + (cloud(vec2(side.y * 0.34, 7.0)) - 0.5) * 0.5, seam = shut_ * (1.0 - smoothstep(0.13, 0.13 + 2.0 * px / half_, abs(wander)));
-      float lip = smoothstep(gap - 0.06, gap + 0.10, a) * (1.0 - smoothstep(gap + 0.16, 0.98, a));
       float slope = (1.0 - smoothstep(gap + 0.05, gap + 0.22, a)) * -1.7 * smoothstep(gap - 0.08, gap, a) + smoothstep(gap + 0.2, 0.75, a) * (1.0 - smoothstep(0.75, 1.0, a)) * 1.3;
       vec3 n = normalize(vec3(normalize(norm) * sign(s) * slope * (1.0 - 0.6 * shut_), 1.0));
       float lit = max(dot(n, l), 0.0);

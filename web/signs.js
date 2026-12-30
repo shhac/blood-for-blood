@@ -11,11 +11,10 @@ export function offerSpouts() {
   const u = view.scale / dpr, apart = view.turned ? 42 : 62, two = run.exits.length > 1, floor = match(MATCH.holes) > 0;
   $('spouts').replaceChildren(...run.exits.map(({ to: v, thick }, n) => {
     if (thick || v === DISH) {
-      const [art, name, rule] = thick ? ['thick', 'Thick blood', `No jar. ${THICK.does}`] : ['jar', 'The jars', 'Break one. Its power lasts the whole run'];
+      const [name, rule] = thick ? ['Thick blood', `No jar. ${THICK.does}`] : ['The jars', 'Break one. Its power lasts the whole run'];
       const picture = new Image(), el = card(n, name, rule);
-      picture.src = thick ? 'art/thick.svg' : `art/${art}.webp`;
+      picture.src = thick ? 'art/thick.svg' : 'art/jar.webp';
       picture.alt = '';
-      el.classList.add('way');
       el.prepend(picture);
       if (floor) { el.classList.add('hole'); el.style.width = `${Math.min(170, innerWidth * 0.36)}px`; return el; }
       const [x, y] = fromMiddle(0, view.turned ? -58 : -30);

@@ -38,7 +38,6 @@ export function makeBody($) {
     /// how `long` it takes in seconds, and what happens `then`.
     play(moves) { queue = [...moves]; now = null; },
     stop() { queue = []; now = null; needle.style.opacity = 0; },
-    get busy() { return !!now || queue.length > 0; },
     step(dt) {
       if (!now) { if (!queue.length) return; now = { ...queue.shift(), age: 0 }; if (now.start) from = now.start(); }
       now.age += dt;

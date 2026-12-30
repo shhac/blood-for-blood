@@ -1,4 +1,4 @@
-// Your settings, kept for next time.
+// The volume, the shake and the mute button.
 import { recallAll, remember } from './memory.js';
 import { $, sound } from './page.js';
 

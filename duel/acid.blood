@@ -88,7 +88,6 @@ pub fn World.step_acid(mut w: World, dt: f32) {
         if w.random(0.0, 1.0) * lying[o - 1].to_f32() < 1.0 { pick[o - 1] = i.to_u32() }
     }
     for q: u64 in 0..SIDES {
-        w.stung[q] = lying[q]
         if lying[q] == 0 { continue }
         let p: u64 = whose[q].to_u64() - 1
         let hard: f32 = (1.0 + BURNS_MORE * (w.gift(p, ACID) - 1.0)) * (if w.twinned() { TWO_TRAILS } else { 1.0 }) * bleeds(w.hearts[q].clot)
