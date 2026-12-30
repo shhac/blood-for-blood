@@ -444,7 +444,9 @@ test "sliding to the lip of a spout doesn't pick it for you" {
 test "every rival starts with enough blood to make a fight of it" {
     for vessel: u32 in 0..11 {
         let w = World.start(5, vessel, CARRY_MAX, 0)
-        for p: u64 in 1..RIVALS { assert !lives_in(vessel, p) || w.hearts[p].held >= RIVAL_MIN }
+        let rivals: u32 = 0
+        for p: u64 in 1..RIVALS { if lives_in(vessel, p) { rivals += 1 } }
+        for p: u64 in 1..RIVALS { assert !lives_in(vessel, p) || w.hearts[p].held >= (if rivals == 1 { LONE_MIN } else { RIVAL_MIN }) }
     }
 }
 
