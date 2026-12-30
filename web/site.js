@@ -51,7 +51,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
         // Each stitch pulls its own stretch together, and two side by side close the gap between them.
         const mend = Math.max(0, Math.min(1, cut.reduce((sum, s, i) => sum + spot(s, 2) * Math.max(0, 1 - Math.abs(t - i)) + (i === 0 && t < 0 ? spot(s, 2) * -t : 0) + (i === n - 1 && t > i ? spot(s, 2) * (t - i) : 0), 0)));
         return { half: 0.4 + 11 * Math.min(1, Math.sin(Math.PI * k) * 2.6) ** 0.7 * (1 - 0.30 * mend), full: mend };
-      }, { kind: 8 });
+      }, { what: 'cut' });
     }
     for (const s of range(all())) {
       const tight = spot(s, 2);
@@ -59,7 +59,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
       if (!tied[s]) { tied[s] = true; last = s; }
       // It's thrown across first, then pulled down flat.
       const wide = 10.5 - 2.5 * tight, slack = (1 - tight) * 5;
-      strip(range(9).map((i) => { const t = i / 4 - 1; return beside(s, t * 3.4 + (1 - t * t) * slack, t * wide); }), () => ({ half: 1.15 }), { kind: 10 });
+      strip(range(9).map((i) => { const t = i / 4 - 1; return beside(s, t * 3.4 + (1 - t * t) * slack, t * wide); }), () => ({ half: 1.15 }), { what: 'thread' });
     }
   }
   /// The thread runs from your heart back to the last stitch.
@@ -69,7 +69,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
     const side = Math.sign((hx - spot(last, 0)) * across(last)[0] + (hy - spot(last, 1)) * across(last)[1]) || 1, [ax, ay] = beside(last, 3.4 * side, 8 * side), far = Math.hypot(hx - ax, hy - ay);
     if (far < 9 || far > 150) return;
     const ux = (hx - ax) / far, uy = (hy - ay) / far, slack = Math.min(9, far * 0.16) * Math.max(0, 1 - far / 130);
-    strip(range(17).map((i) => { const t = i / 16, sag = Math.sin(Math.PI * t) * slack * Math.sin(performance.now() / 700 + t * 3); return [ax + ux * (far - 5) * t - uy * sag, ay + uy * (far - 5) * t + ux * sag]; }), () => ({ half: 0.85 }), { kind: 10, fade: Math.min(1, (150 - far) / 40) });
+    strip(range(17).map((i) => { const t = i / 16, sag = Math.sin(Math.PI * t) * slack * Math.sin(performance.now() / 700 + t * 3); return [ax + ux * (far - 5) * t - uy * sag, ay + uy * (far - 5) * t + ux * sag]; }), () => ({ half: 0.85 }), { what: 'thread', fade: Math.min(1, (150 - far) / 40) });
   }
 
   // ── Showing you what to do ─────────────────────────────────────────────────────────────────
@@ -128,7 +128,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
         // It comes out bit by bit, then flies.
         const gone = m >= 1 ? flown[s] : 0, out = Math.min(m, 1) * 17 + gone * 190, spin = gone * 5 * (s % 2 ? 1 : -1), long = 25 + (s % 3) * 3, creak = gripped() === s ? Math.sin(now * 60) * 0.35 : 0;
         const cx = x + lx * out - ly * creak, cy = y + ly * out + lx * creak, c = Math.cos(spin), n = Math.sin(spin), ux = lx * c - ly * n, uy = lx * n + ly * c, inside = m >= 1 ? 0 : 1;
-        strip(range(9).map((i) => { const t = i / 8, d = -11 * (1 - inside) - 7 * inside + long * t; return [cx + ux * d, cy + uy * d]; }), (far, left) => ({ half: 0.5 + 2.9 * Math.min(1, far / 13) * Math.min(1, (left + 2.4) / 7), bone: s + 1 }), { kind: 14, fade: Math.max(0, Math.min(1, (0.8 - gone) * 3)), horn: 0.6 + gone * 5 });
+        strip(range(9).map((i) => { const t = i / 8, d = -11 * (1 - inside) - 7 * inside + long * t; return [cx + ux * d, cy + uy * d]; }), (far, left) => ({ half: 0.5 + 2.9 * Math.min(1, far / 13) * Math.min(1, (left + 2.4) / 7), bone: s + 1 }), { what: 'splinter', fade: Math.max(0, Math.min(1, (0.8 - gone) * 3)), horn: 0.6 + gone * 5 });
       }
     },
     [BRAIN](strip, disc, dt) {
@@ -136,7 +136,7 @@ export function makeSite({ spot, shard, germ, wired, match, heart, kind, middle,
         if (spot(s, 2) < 1) { grown[s] = 0; continue; }
         grown[s] = Math.min(1, grown[s] + dt * 2.6);
         const [ax, ay] = place(wired(s)), [bx, by] = place(s), bend = (((s * 0.618) % 1) - 0.5) * 0.5, n = 28, most = Math.max(2, Math.round(n * grown[s]));
-        strip(range(most + 1).map((i) => { const t = i / n, off = 4 * t * (1 - t) * bend * 0.55 + Math.sin(t * 9 + s) * 0.018 * Math.sin(Math.PI * t); return [ax + (bx - ax) * t - (by - ay) * off, ay + (by - ay) * t + (bx - ax) * off]; }), (far, left) => ({ half: 1.9 + 1.4 * Math.exp(-far / 7) + (grown[s] >= 1 ? 1.4 * Math.exp(-left / 7) : 0) }), { kind: 17 });
+        strip(range(most + 1).map((i) => { const t = i / n, off = 4 * t * (1 - t) * bend * 0.55 + Math.sin(t * 9 + s) * 0.018 * Math.sin(Math.PI * t); return [ax + (bx - ax) * t - (by - ay) * off, ay + (by - ay) * t + (bx - ax) * off]; }), (far, left) => ({ half: 1.9 + 1.4 * Math.exp(-far / 7) + (grown[s] >= 1 ? 1.4 * Math.exp(-left / 7) : 0) }), { what: 'arm' });
       }
       for (const s of range(all())) {
         const lit = spot(s, 2) >= 1 ? 1 : 0;

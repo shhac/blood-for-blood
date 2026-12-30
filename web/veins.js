@@ -1,21 +1,24 @@
 // Builds the strips and discs that render.js draws over the liquid: the proboscis and everything about it.
 // Places are in the world, and widths in its units.
+import { VEIN_FLOATS } from './shaders.js';
+
+/// What a strip or a disc can be. The shader in shaders.js draws each its own way.
+const KINDS = { root: -1, tube: 0, drop: 1, hole: 2, glow: 3, flake: 4, gash: 5, wave: 6, tongue: 7, cut: 8, germ: 9, thread: 10, sac: 11, shard: 12, lump: 13, splinter: 14, nerve: 15, spark: 16, arm: 17 };
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 export const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /// Every corner drawn this frame, one after another. It's kept from frame to frame, and only ever grows.
 let corners = new Float32Array(1 << 16);
-const FLOATS = 19;
 /// A fresh set. `toScreen` and `toWorld` are the page's, and `yours` is the colour of your blood.
 export function weave(toScreen, toWorld, scale, yours) {
   const reach = 1.25; // A strip is drawn wider than itself, for its shadow.
   let used = 0;
   const put = (...list) => {
-    if (used + list.length * FLOATS > corners.length) { const more = new Float32Array(corners.length * 2); more.set(corners); corners = more; }
-    for (const c of list) { for (let i = 0; i < FLOATS; i++) corners[used + i] = c[i]; used += FLOATS; }
+    if (used + list.length * VEIN_FLOATS > corners.length) { const more = new Float32Array(corners.length * 2); more.set(corners); corners = more; }
+    for (const c of list) { for (let i = 0; i < VEIN_FLOATS; i++) corners[used + i] = c[i]; used += VEIN_FLOATS; }
   };
   /// A tube along `points`. `at(from, left)` says what it's like some way along, with this much of it left:
-  /// `half` its width, and how `full` and `bony` it is, with the `tint` of what's inside.
-  const strip = (points, at, { tight = 0, horn = 0, reel = 0, fade = 1, kind = 0 } = {}) => {
+  /// `half` its width, and how `full` and `bony` it is, with the `tint` of what's inside. `what` picks one of KINDS.
+  const strip = (points, at, { tight = 0, horn = 0, reel = 0, fade = 1, what = 'tube' } = {}) => {
     const seen = points.map(([x, y]) => toScreen(x, y)), n = points.length - 1, far = [0];
     for (let i = 1; i <= n; i++) far.push(far[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
     const rows = seen.map(([x, y], i) => {
@@ -23,7 +26,7 @@ export function weave(toScreen, toWorld, scale, yours) {
       const nx = -(by - ay) / l, ny = (bx - ax) / l, { half, full = 0, bone = 0, tint = yours } = at(far[i], far[n] - far[i]);
       return [-reach, reach].map((s) => {
         const px = x + nx * half * s * scale, py = y + ny * half * s * scale;
-        return [px, py, ...toWorld(px, py), s, far[i], nx, ny, full, bone, tight, horn, kind, reel, fade, half, ...tint];
+        return [px, py, ...toWorld(px, py), s, far[i], nx, ny, full, bone, tight, horn, KINDS[what], reel, fade, half, ...tint];
       });
     });
     for (let i = 0; i < n; i++) { const [a, b] = rows[i], [c, d] = rows[i + 1]; put(a, b, c, c, b, d); }
@@ -31,8 +34,8 @@ export function weave(toScreen, toWorld, scale, yours) {
   /// A drop, which can be `long` in the direction it's going, a 'hole' in somebody's
   /// blood, a 'glow', or a 'wave' running out through whatever's there. `high` lifts it off its shadow.
   const disc = (x, y, r, { tint = yours, fade = 1, what = 'drop', to = [1, 0], long = 1, seed = 0, life = 0, high = 0 } = {}) => {
-    const [cx, cy] = toScreen(x, y), [tx, ty] = toScreen(x + to[0], y + to[1]), l = Math.hypot(tx - cx, ty - cy) || 1, ax = (tx - cx) / l, ay = (ty - cy) / l, kind = { drop: 1, hole: 2, glow: 3, wave: 6, germ: 9, sac: 11, shard: 12, lump: 13, nerve: 15, spark: 16 }[what];
-    const corner = ([u, v]) => { const a = u * r * scale * long, b = (v * r * scale) / Math.sqrt(long), px = cx + ax * a - ay * b, py = cy + ay * a + ax * b; return [px, py, ...toWorld(px, py), u, v, ax, ay, seed, life, 0, high, kind, 0, fade, r, ...tint]; };
+    const [cx, cy] = toScreen(x, y), [tx, ty] = toScreen(x + to[0], y + to[1]), l = Math.hypot(tx - cx, ty - cy) || 1, ax = (tx - cx) / l, ay = (ty - cy) / l;
+    const corner = ([u, v]) => { const a = u * r * scale * long, b = (v * r * scale) / Math.sqrt(long), px = cx + ax * a - ay * b, py = cy + ay * a + ax * b; return [px, py, ...toWorld(px, py), u, v, ax, ay, seed, life, 0, high, KINDS[what], 0, fade, r, ...tint]; };
     const [a, b, c, d] = [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(corner);
     put(a, b, c, c, b, d);
   };
@@ -42,7 +45,7 @@ export function weave(toScreen, toWorld, scale, yours) {
     const [cx, cy] = toScreen(x, y), [tx, ty] = toScreen(x + to[0], y + to[1]), l = Math.hypot(tx - cx, ty - cy) || 1, ax = (tx - cx) / l, ay = (ty - cy) / l, c = Math.cos(turn), s = Math.sin(turn);
     // Edge on, it still has some thickness to it.
     const flat = Math.max(Math.abs(c), 0.16) * r * scale, up = high * 1.3 * scale;
-    const [a, b, d, e] = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => { const px = cx + ax * u * flat - ay * v * r * long * scale, py = cy + ay * u * flat + ax * v * r * long * scale - up; return [px, py, ...toWorld(px, py), u, v, ax, ay, seed, c, s, high, 4, 0, fade, r, 0, 0, 0]; });
+    const [a, b, d, e] = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => { const px = cx + ax * u * flat - ay * v * r * long * scale, py = cy + ay * u * flat + ax * v * r * long * scale - up; return [px, py, ...toWorld(px, py), u, v, ax, ay, seed, c, s, high, KINDS.flake, 0, fade, r, 0, 0, 0]; });
     put(a, b, d, d, b, e);
   };
   return { flake, done: () => corners.subarray(0, used), strip, disc };
@@ -89,6 +92,6 @@ export function taproot(strip, yours, theirs, { x, y, way, long, thick, n, now, 
       const gulp = still * Math.exp(-(((b.before + from - bead) / 2.4) ** 2)), girth = thick * b.thick ** 0.6;
       // Fat where it leaves your blood, down to a hair at the tip, and round behind.
       return { half: 0.22 + girth * (left / (from + left || 1)) ** 0.75 * (1 + 0.5 * gulp) * (b.before ? 1 : Math.sqrt(ease(-0.4, 5, from))) + (b.before ? 0 : thick * 0.6 * Math.exp(-(((from - tail) / 3) ** 2))), full: 0.95, tint: mix(yours.map((v) => Math.min(1, v * 1.25 + 0.02)), theirs, 0.9 * gulp) };
-    }, { kind: -1, fade });
+    }, { what: 'root', fade });
   }
 }

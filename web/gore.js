@@ -32,7 +32,7 @@ export function drawSplashes(strip, disc) {
       // A thread with a bead on the end. The tip races ahead, then the root lets go and follows it.
       const tip = 7 + q.long * (1 - (1 - t) ** 2.4), root = 5 + q.long * 0.86 * t ** 1.7, ux = Math.cos(q.a), uy = Math.sin(q.a);
       strip(Array.from({ length: 15 }, (_, i) => { const k = i / 14, l = root + (tip - root) * k, off = Math.sin(k * 2.4) * q.bend * t; return [s.x + ux * l - uy * off, s.y + uy * l + ux * off]; }),
-        (far, left) => { const k = far / (far + left || 1); return { half: 0.3 + q.wide * (1 - t) ** 0.6 * (1.15 * (1 - k) ** 1.3 * Math.min(1, 0.3 + far / 3) + 0.62 * Math.exp(-(((left - 2.2) / 1.9) ** 2)) + 0.12), full: q.seed, tint: sides[s.from].inside }; }, { kind: 7, fade: 1 - ease(0.6, 0.95, t) });
+        (far, left) => { const k = far / (far + left || 1); return { half: 0.3 + q.wide * (1 - t) ** 0.6 * (1.15 * (1 - k) ** 1.3 * Math.min(1, 0.3 + far / 3) + 0.62 * Math.exp(-(((left - 2.2) / 1.9) ** 2)) + 0.12), full: q.seed, tint: sides[s.from].inside }; }, { what: 'tongue', fade: 1 - ease(0.6, 0.95, t) });
     }
   }
 }
@@ -58,7 +58,7 @@ export function drawGashes(strip, dt) {
     const pull = 1 - (1 - Math.min(1, g.age / 0.13)) ** 2, shut = ease(0.35, 1, k), wx = Math.cos(g.way), wy = Math.sin(g.way), ox = heart(g.foe, HEART.x) + g.x, oy = heart(g.foe, HEART.y) + g.y, long = g.long * pull * (1 - 0.35 * shut);
     if (long < 2) continue;
     const points = Array.from({ length: 13 }, (_, n) => { const t = n / 12, l = g.from - g.long * 0.175 * shut - long * t, o = g.off * (1 - 0.3 * t) + Math.sin(t * Math.PI) * g.bend * 0.5; return [ox + wx * l - wy * o, oy + wy * l + wx * o]; });
-    strip(points, (far, left) => { const t = far / (far + left || 1); return { half: 0.2 + g.wide * Math.sin(Math.PI * t ** 0.7) ** 0.8 * (1 - 0.75 * shut), full: g.seed, tint: sides[g.foe].inside }; }, { kind: 5, fade: 1 - ease(0.7, 1, k) });
+    strip(points, (far, left) => { const t = far / (far + left || 1); return { half: 0.2 + g.wide * Math.sin(Math.PI * t ** 0.7) ** 0.8 * (1 - 0.75 * shut), full: g.seed, tint: sides[g.foe].inside }; }, { what: 'gash', fade: 1 - ease(0.7, 1, k) });
   }
 }
 /// A shot has cracked the callus round `p`, so chips of it break off the rim: most where the shot came in,
